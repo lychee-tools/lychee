@@ -16,6 +16,7 @@
     "check:legal": "node scripts/legal-files.mjs check"
   },
   "devDependencies": {
+    "@changesets/cli": "3.1.0",
     "@types/node": "24.19.4",
     "typescript": "6.0.3"
   }
