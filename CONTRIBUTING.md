@@ -31,6 +31,29 @@ npm run typecheck
 
 Extend these checks with the project-specific acceptance described in each project's documentation.
 
+## Release
+
+Packages are versioned with [Changesets](https://changesets.dev) and published to npm by [`.github/workflows/release.yml`](.github/workflows/release.yml). Configuration is in [`.changeset/config.json`](.changeset/config.json).
+
+### Add a changeset
+
+A pull request that changes a published package's behavior, types, or documentation adds a changeset. From the repository root, run:
+
+```bash
+npx changeset
+```
+
+Select the changed packages, choose the bump (`patch`, `minor`, or `major`, following semantic versioning), and write a summary for the changelog. Commit the generated `.changeset/*.md` file with the pull request. A pull request that releases nothing, such as one that changes only tests, CI, or repository documentation, needs no changeset.
+
+`npx changeset status` lists the pending changesets and the resulting bumps.
+
+### How a release happens
+
+1. After a pull request with changesets merges into `main`, the workflow opens or updates a **Version Packages** pull request. It bumps each package version, bumps internal dependents of a bumped package, updates `CHANGELOG.md`, and deletes the consumed changesets.
+2. Merging the Version Packages pull request into `main` makes the workflow build and pack the packages whose version is not yet on npm, publish them publicly, push a `<name>@<version>` tag (for example `@lychee-tools/contract@0.1.1`), and create a GitHub Release for each.
+
+Publishing uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers) through OIDC with provenance; the repository holds no npm token. Each published package lists this repository and `release.yml` as its trusted publisher on npmjs.com, and only the `publish` job holds `id-token: write`.
+
 ## Collaboration
 
 [AGENTS.md](AGENTS.md) states the repository's documentation, code, and review principles. They apply to human and agent contributors alike.
