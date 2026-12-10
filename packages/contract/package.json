@@ -17,7 +17,7 @@
   "engines": {
     "node": ">=24"
   },
-  "files": ["dist", "README.md", "OPEN-RESPONSES.md"],
+  "files": ["dist", "README.md", "OPEN-RESPONSES.md", "LICENSE", "NOTICE"],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -29,6 +29,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepack": "node ../../scripts/legal-files.mjs copy",
+    "postpack": "node ../../scripts/legal-files.mjs clean",
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
   },
   "peerDependencies": {
