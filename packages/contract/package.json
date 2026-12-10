@@ -17,7 +17,7 @@
   "engines": {
     "node": ">=24"
   },
-  "files": ["dist", "README.md", "OPEN-RESPONSES.md", "LICENSE", "NOTICE"],
+  "files": ["dist", "README.md", "OPEN-RESPONSES.md", "CHANGELOG.md", "LICENSE", "NOTICE"],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

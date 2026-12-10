@@ -34,8 +34,7 @@ jobs:
     if: needs.select-mode.outputs.mode == 'version'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,6 +45,8 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - uses: changesets/action/version@v2
+        with:
+          github-token: ${{ secrets.RELEASE_BOT_TOKEN }}
 
   pack:
     needs: select-mode
@@ -69,6 +70,8 @@ jobs:
         uses: changesets/action/pack@v2
         with:
           publish-plan-artifact-id: ${{ needs.select-mode.outputs.publish-plan-artifact-id }}
+      # The pack action writes tarballs to a single changeset-pack-* directory under RUNNER_TEMP.
+      - run: node scripts/legal-files.mjs check "$RUNNER_TEMP"/changeset-pack-*/
 
   publish:
     needs: pack

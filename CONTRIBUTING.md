@@ -26,7 +26,7 @@ npm run typecheck
 - Run `npm run build` first: workspaces resolve one another through their built `dist` output, and packing includes it.
 - `build` and `test` run the matching script in every workspace that defines it; add `--workspace <name>` to target one project, for example `npm test --workspace @lychee-tools/contract`.
 - `typecheck` checks every workspace's sources and tests in one pass through the root `tsconfig.json`, with Node.js types. Each workspace's own `tsconfig.json` builds its sources only.
-- The root `LICENSE` and `NOTICE` are the only committed copies. Each publishable workspace copies them in `prepack` and removes them in `postpack` with `scripts/legal-files.mjs`; `check:legal` packs every publishable workspace and verifies that the tarball carries both files unchanged and that no copies remain.
+- The root `LICENSE` and `NOTICE` are the only committed copies. Each publishable workspace copies them in `prepack` and removes them in `postpack` with `scripts/legal-files.mjs`; `check:legal` packs every publishable workspace and verifies that the tarball carries both files unchanged and that no copies remain. `node scripts/legal-files.mjs check <directory>` applies the tarball check to every `.tgz` under a directory; the release `pack` job runs it on the tarballs it will publish.
 - CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same commands on pushes to `main` and on pull requests.
 
 Extend these checks with the project-specific acceptance described in each project's documentation.
@@ -49,10 +49,20 @@ Select the changed packages, choose the bump (`patch`, `minor`, or `major`, foll
 
 ### How a release happens
 
-1. After a pull request with changesets merges into `main`, the workflow opens or updates a **Version Packages** pull request. It bumps each package version, bumps internal dependents of a bumped package, updates `CHANGELOG.md`, and deletes the consumed changesets.
-2. Merging the Version Packages pull request into `main` makes the workflow build and pack the packages whose version is not yet on npm, publish them publicly, push a `<name>@<version>` tag (for example `@lychee-tools/contract@0.1.1`), and create a GitHub Release for each.
+1. After a pull request with changesets merges into `main`, the workflow opens or updates a **Version Packages** pull request as `lijunle-bot` (see [Release token](#release-token)). It bumps each package version, bumps internal dependents of a bumped package, updates `CHANGELOG.md`, and deletes the consumed changesets.
+2. Merging the Version Packages pull request into `main` (it needs the same approval and `verify` check as any pull request) makes the workflow build and pack the packages whose version is not yet on npm, verify that each tarball carries `LICENSE` and `NOTICE`, publish them publicly, push a `<name>@<version>` tag (for example `@lychee-tools/contract@0.1.1`), and create a GitHub Release for each.
 
 Publishing uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers) through OIDC with provenance; the repository holds no npm token. Each published package lists this repository and `release.yml` as its trusted publisher on npmjs.com, and only the `publish` job holds `id-token: write`.
+
+### Release token
+
+The `version` job authenticates with the repository secret `RELEASE_BOT_TOKEN` instead of `GITHUB_TOKEN`: a pull request or branch pushed with `GITHUB_TOKEN` does not trigger other workflows, so the required `verify` check would never run on the Version Packages pull request. The workflow fails without the secret. The secret holds a [fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token) of the `lijunle-bot` account with:
+
+- Resource owner `lychee-tools` and repository access limited to `lychee-tools/lychee`.
+- Repository permissions **Contents: read and write** (commits and the `changeset-release/*` branch) and **Pull requests: read and write** (the Version Packages pull request). Metadata read access is added automatically.
+- An expiration date; rotate the secret before it expires.
+
+`lijunle-bot` needs write access to the repository, and the organization must allow fine-grained tokens (and approve this one if it requires approval). Every other job uses a `GITHUB_TOKEN` with the least permissions it needs.
 
 ## Collaboration
 
