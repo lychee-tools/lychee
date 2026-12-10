@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Repository-level collaboration principles.
+Repository-level collaboration principles and development and verification commands.
 Each project keeps its own domain rules, interfaces, and acceptance details in its own documentation; the principles below are stated in full here.
 
 ## Principles
@@ -27,3 +27,7 @@ Each project keeps its own domain rules, interfaces, and acceptance details in i
 - **Report evidence.** State which checks actually ran, and separate verified results from assumptions.
 - **Review before committing.** Keep each commit to one task; stage hunks separately when a file mixes tasks.
   Review the full staged diff for scope, correctness, edge cases, security, and regressions, then fix and re-check before committing.
+
+## Development and verification
+
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for setup and verification commands, and extend them with the project-specific acceptance in each project's documentation.
