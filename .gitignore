@@ -46,3 +46,9 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+# Copied from the repository root while packing
+/packages/*/LICENSE
+/packages/*/NOTICE
+/services/*/LICENSE
+/services/*/NOTICE
