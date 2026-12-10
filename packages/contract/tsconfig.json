@@ -1,11 +1,7 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ESNext",
     "lib": ["ESNext", "DOM"],
-    "types": [],
-    "module": "NodeNext",
-    "strict": true,
-    "verbatimModuleSyntax": true,
     "declaration": true,
     "rootDir": ".",
     "outDir": "dist"

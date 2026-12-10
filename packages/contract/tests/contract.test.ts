@@ -54,7 +54,7 @@ function typeTest(name: string, source: Fixture["source"], roots: string[] = [])
 }
 
 typeTest("Operation inventory is authored separately from native wire declarations", [/* ts-fixture: .. */ `
-import type { Operation, Service } from 'service-contract';
+import type { Operation, Service } from '@lychee-tools/contract';
 import { Type } from 'typebox';
 const op: Operation = { description: 'Read one', kind: 'read', inputSchema: Type.Object({}), outputSchema: Type.Integer() };
 const service: Service<{ read(args: object): number; [Symbol.asyncDispose](): Promise<void> }> = {
@@ -68,9 +68,9 @@ void service; void unnamed; void named;
 `], [resolve(import.meta.dirname, "operation-types.ts")]);
 
 typeTest("native wire declarations carry opaque parameter documents, not operation policy", [/* ts-fixture: .. */ `
-import type { ChatFunctionTool, Operation } from 'service-contract';
+import type { ChatFunctionTool, Operation } from '@lychee-tools/contract';
 // @ts-expect-error this package does not export a generation profile
-import type { ParametersSchema } from 'service-contract';
+import type { ParametersSchema } from '@lychee-tools/contract';
 const tool: ChatFunctionTool = { type: 'function', name: 'inspect', description: 'Inspect a record',
   parameters: { type: 'object', properties: { value: { type: 'string', pattern: '^a' } } } };
 const strict: ChatFunctionTool = { ...tool, strict: true };
@@ -89,7 +89,7 @@ void archived; void scalar; void policy; void invalid;
 `]);
 
 typeTest("assistant text declares logprobs only on output; completed items remain structurally replayable", [/* ts-fixture: .. */ `
-import type { ChatAuditEntry, ChatError, ChatModel, ChatOutputItem, ChatRequest, ChatResult } from 'service-contract';
+import type { ChatAuditEntry, ChatError, ChatModel, ChatOutputItem, ChatRequest, ChatResult } from '@lychee-tools/contract';
 type ChatContract = [ChatAuditEntry, ChatError, ChatModel, ChatResult];
 declare const compatible: ChatContract;
 void compatible;
@@ -119,11 +119,11 @@ const unsupported: ChatRequest = {
 `]);
 
 typeTest("chat audit entry is minimal and requires errors only for failed, refused or incomplete responses", [`
-import type { ChatAuditEntry } from 'service-contract';
+import type { ChatAuditEntry } from '@lychee-tools/contract';
 // @ts-expect-error per-call usage belongs to an adapter
-import type { TokenUsage } from 'service-contract';
+import type { TokenUsage } from '@lychee-tools/contract';
 // @ts-expect-error token metering is not part of the contract
-import { tokenUsageSchema, tokenMetrics, checkChatTokenUsage } from 'service-contract';
+import { tokenUsageSchema, tokenMetrics, checkChatTokenUsage } from '@lychee-tools/contract';
 const request: ChatAuditEntry = { event: 'chat.request', payload: { callId: 'one' } };
 const cancelled: ChatAuditEntry = { event: 'chat.response', payload: { callId: 'one', status: 'cancelled' } };
 const completed: ChatAuditEntry = { event: 'chat.response', payload: { callId: 'one', status: 'completed' } };
@@ -168,7 +168,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
     }
     assert.doesNotMatch(source, /\b(?:process|Buffer|fetch|require)\b/, `${name}: server/network dependency`);
   }
-  const root = await import("service-contract");
+  const root = await import("@lychee-tools/contract");
   assert.deepEqual(Object.keys(root).sort(), ["chatParameterLimits", "defineService"]);
   assert.deepEqual(root.chatParameterLimits, { bytes: 1_000_000, depth: 128, nodes: 100_000 });
   assert.ok(Object.isFrozen(root.chatParameterLimits));
@@ -176,7 +176,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
   assert.deepEqual(Object.keys(manifest.exports), ["."]);
   assert.deepEqual(Object.keys(manifest.dependencies ?? {}), []);
   assert.deepEqual(Object.keys(manifest.peerDependencies), ["typebox"]);
-  assert.equal(fileURLToPath(import.meta.resolve("service-contract")), resolve(directory, "dist/index.js"));
+  assert.equal(fileURLToPath(import.meta.resolve("@lychee-tools/contract")), resolve(directory, "dist/index.js"));
   const imports = new Map(files.map((name, index) => [resolve(directory, `__portable_${index}.ts`), `import './${name.replace(/\.ts$/, ".js")}';`]));
   assertClean(compile(imports));
 });

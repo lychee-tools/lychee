@@ -1,4 +1,4 @@
-/** Text and function subset of Open Responses shared by Runner and chat providers. */
+/** Text and function subset of Open Responses shared by executors and chat providers. */
 
 type TextMessage = { type?: "message"; role: "user" | "developer" | "assistant"; content: string };
 

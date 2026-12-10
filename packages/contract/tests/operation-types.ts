@@ -1,5 +1,5 @@
 import { Type, type Static } from "typebox";
-import { defineService, type AuditCallback } from "service-contract";
+import { defineService, type AuditCallback } from "@lychee-tools/contract";
 function assert(ok: unknown): asserts ok {
   if (!ok) throw new Error("Service fixture must preserve definition and client identity.");
 }
@@ -40,7 +40,7 @@ assert(defineService({description:"Default audit", async createClient(audit) { a
 void count; void typedInput;
 function checkAuditTypes() {
   // @ts-expect-error a default audit callback accepts an object payload, not an array
-  const invalidEntry: import("service-contract").AuditEntry = {event:"read", payload: []};
+  const invalidEntry: import("@lychee-tools/contract").AuditEntry = {event:"read", payload: []};
   void invalidEntry;
   const badFactory = async (audit: (entry: { event: "read"; payload: number }) => Promise<void>) => { void audit; return client; };
   // @ts-expect-error a custom Service cannot declare a scalar audit payload

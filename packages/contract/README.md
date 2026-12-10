@@ -1,8 +1,8 @@
-# Service contract
+# Service contract (`@lychee-tools/contract`)
 
-A **Service** is an execution capability supplied to an executor, for example Runner. It defines a scoped client, audit evidence, and an optional pure summary; the executor owns when that capability is created and disposed. Service authors should use this document for the shape and behavioral obligations of a Service, and the [Open Responses subset](OPEN-RESPONSES.md) and [chat audit](#chat-audit) conventions for a conversation model. For Runner's concrete registration, invocation, lifecycle, and history behavior, see the [Runner documentation](../runner/README.md).
+A **Service** is an execution capability supplied to an executor. It defines a scoped client, audit evidence, and an optional pure summary; the executor owns when that capability is created and disposed. Service authors should use this document for the shape and behavioral obligations of a Service, and the [Open Responses subset](OPEN-RESPONSES.md) and [chat audit](#chat-audit) conventions for a conversation model.
 
-Import the Service and Operation types, `defineService`, audit helpers, the [chat model contract](#chat-model-service), and the chat audit convention from the browser-safe single package entry. Install `typebox` in the consuming project to satisfy the package's peer dependency. The consuming project's tsconfig `lib` must include `esnext` or `esnext.disposable`; the types for `AsyncDisposable` and `Symbol.asyncDispose` come from that library.
+Import the Service and Operation types, `defineService`, audit helpers, the [chat model contract](#chat-model-service), and the chat audit convention from the browser-safe single package entry. Install the package with `npm install @lychee-tools/contract`, and install `typebox` in the consuming project to satisfy the package's peer dependency. The consuming project's tsconfig `lib` must include `esnext` or `esnext.disposable`; the types for `AsyncDisposable` and `Symbol.asyncDispose` come from that library. The package ships ESM JavaScript with TypeScript declarations through that single `exports` entry, which works in browser code and in Node.js 24 or later.
 
 ## Service and Operation
 
@@ -20,7 +20,7 @@ Save this example as `counter.ts`.
 
 ```ts
 import { Type } from "typebox";
-import { defineService, type AuditCallback } from "service-contract";
+import { defineService, type AuditCallback } from "@lychee-tools/contract";
 
 type EmptyRequest = Readonly<Record<string, never>>;
 type CounterAuditEntry = { event: "counter.read"; payload: Record<string, never> };
@@ -58,9 +58,9 @@ At a conceptual level, a Service client belongs to one of these scopes:
 
 | Consumer scope | Client lifetime and caller |
 | --- | --- |
-| One Job run | One client is created for each run, then disposed when the run ends. Job business code calls the client. |
-| One Conversation tool call | Each admitted outer tool call gets one scope. Nested calls share that scope, and all clients are disposed when the call ends. The model drives these tools, so each write operation requires the user's approval. |
-| The Conversation model | A model client is created on demand while the model is active. It is disposed while the execution party waits for a user's decision, then recreated on demand when processing continues. The execution party calls the model. |
+| One programmatic run | One client is created for each run, then disposed when the run ends. The run's own code calls the client. |
+| One model tool call | Each admitted outer tool call gets one scope. Nested calls share that scope, and all clients are disposed when the call ends. The model drives these tools, so each write operation requires the user's approval. |
+| The conversation model | A model client is created on demand while the model is active. It is disposed while the execution party waits for a user's decision, then recreated on demand when processing continues. The execution party calls the model. |
 
 For a Service author, these lifetimes mean:
 
@@ -69,8 +69,6 @@ For a Service author, these lifetimes mean:
 - Follow the [audit acknowledgement obligation](#service-and-operation) before reporting operation success.
 - A read operation may be called more than once. A write operation executes at most once for each approval; before approval, its arguments are validated against `inputSchema`, and each returned result is validated against `outputSchema`.
 - `summarizeAudit` receives the complete audit stream for its registration source after the run is terminal. Authors must derive the result only from that frozen stream.
-
-For concrete call syntax and timing, see Runner's [Job](../runner/JOB.md), [Conversation](../runner/CONVERSATION.md), and [RunRecord storage](../runner/RECORDS.md) contracts.
 
 ## Pure summaries
 
@@ -93,7 +91,3 @@ The promise resolves to a `ChatResult`: `completed` carries ordered output items
 `ChatAuditEntry` is this contract's Service audit convention, not part of [Open Responses](OPEN-RESPONSES.md), which defines wire requests, responses, items, and streaming events. Each logical call uses a nonempty `callId`, unique within the turn; `chat.request` and `chat.response` for the same call share that ID. The response includes `status` and carries a safe `ChatError` only for `failed`, `refused`, or `incomplete`. Cancellation is recorded as `cancelled` and returns a `failed` result.
 
 Await the durable `chat.request` acknowledgement before starting provider work, and await the durable `chat.response` acknowledgement before delivering a `ChatResult`. Live completion requires both entries. Local rejection or pre-cancellation can leave only a non-completed response; a response recording failure or an interruption can leave only a request. Acknowledgements attest to recording, not transmission or billing.
-
-## Build and verify
-
-Using Node.js 24 and npm, install dependencies, then run `npm run build` followed by `npm test` in this package. The build emits ESM JavaScript and TypeScript declarations; consumers resolve the single public entry via package exports. The single entry works in browser code.
