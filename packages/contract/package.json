@@ -1,0 +1,27 @@
+{
+  "name": "service-contract",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "files": ["dist", "README.md", "OPEN-RESPONSES.md"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
+  },
+  "peerDependencies": {
+    "typebox": "^1.3.37"
+  },
+  "devDependencies": {
+    "typebox": "1.3.37",
+    "typescript": "6.0.3"
+  }
+}

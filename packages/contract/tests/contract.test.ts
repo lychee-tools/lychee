@@ -1,0 +1,182 @@
+/** Compile public contracts and README examples without writing fixtures into the repo. */
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import ts from "typescript";
+
+type Fixture = { source: string[] | (() => Promise<string[]>); roots: string[] };
+const fixtures = new Map<string, Fixture>();
+let diagnosticsByGroup: Promise<Map<string, ts.Diagnostic[]>> | undefined;
+
+function compile(files: Map<string, string>, roots: string[] = []): readonly ts.Diagnostic[] {
+  const options: ts.CompilerOptions = { noEmit: true, strict: true, types: [],
+    target: ts.ScriptTarget.ESNext, lib: ["lib.esnext.d.ts", "lib.dom.d.ts"],
+    module: ts.ModuleKind.NodeNext };
+  const host = ts.createCompilerHost(options), original = host.getSourceFile.bind(host);
+  host.getSourceFile = (name, version, ...rest) => files.has(name)
+    ? ts.createSourceFile(name, files.get(name)!, version, true) : original(name, version, ...rest);
+  return ts.getPreEmitDiagnostics(ts.createProgram([...files.keys(), ...roots], options, host));
+}
+function assertClean(diagnostics: readonly ts.Diagnostic[]): void {
+  assert.equal(diagnostics.length, 0, diagnostics.map(diagnostic =>
+    `${diagnostic.file?.fileName ?? "configuration"}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`).join("\n"));
+}
+
+// Check the same independent ESM snippets in a single Program: default libraries,
+// TypeBox declarations and the package exports are bound and checked only once.
+// Route fixture diagnostics to their named test; shared diagnostics fail every group.
+async function compileFixtures(): Promise<Map<string, ts.Diagnostic[]>> {
+  const files = new Map<string, string>(), owners = new Map<string, string>(), roots: string[] = [];
+  const results = new Map<string, ts.Diagnostic[]>();
+  for (const [name, fixture] of fixtures) {
+    results.set(name, []);
+    for (const source of typeof fixture.source === "function" ? await fixture.source() : fixture.source) {
+      const path = resolve(import.meta.dirname, `../__contract_${files.size}.ts`);
+      files.set(path, source); owners.set(path, name);
+    }
+    for (const root of fixture.roots) { roots.push(root); owners.set(root, name); }
+  }
+  for (const diagnostic of compile(files, roots)) {
+    const owner = diagnostic.file && owners.get(diagnostic.file.fileName);
+    if (owner) results.get(owner)!.push(diagnostic);
+    else for (const group of results.values()) group.push(diagnostic);
+  }
+  return results;
+}
+function typeTest(name: string, source: Fixture["source"], roots: string[] = []): void {
+  fixtures.set(name, { source, roots });
+  test(name, async () => {
+    const result = await (diagnosticsByGroup ??= compileFixtures());
+    assertClean(result.get(name)!);
+  });
+}
+
+typeTest("Operation inventory is authored separately from native wire declarations", [/* ts-fixture: .. */ `
+import type { Operation, Service } from 'service-contract';
+import { Type } from 'typebox';
+const op: Operation = { description: 'Read one', kind: 'read', inputSchema: Type.Object({}), outputSchema: Type.Integer() };
+const service: Service<{ read(args: object): number; [Symbol.asyncDispose](): Promise<void> }> = {
+  description: 'One scoped client', operations: { read: op }, async createClient() { return { read: () => 1, async [Symbol.asyncDispose]() {} }; },
+};
+// @ts-expect-error a Service must describe itself
+const unnamed: Service<{ [Symbol.asyncDispose](): Promise<void> }> = { async createClient() { return { async [Symbol.asyncDispose]() {} }; } };
+// @ts-expect-error operation names belong to the client and host registry
+const named: Operation = { ...op, name: 'read' };
+void service; void unnamed; void named;
+`], [resolve(import.meta.dirname, "operation-types.ts")]);
+
+typeTest("native wire declarations carry opaque parameter documents, not operation policy", [/* ts-fixture: .. */ `
+import type { ChatFunctionTool, Operation } from 'service-contract';
+// @ts-expect-error this package does not export a generation profile
+import type { ParametersSchema } from 'service-contract';
+const tool: ChatFunctionTool = { type: 'function', name: 'inspect', description: 'Inspect a record',
+  parameters: { type: 'object', properties: { value: { type: 'string', pattern: '^a' } } } };
+const strict: ChatFunctionTool = { ...tool, strict: true };
+const loose: ChatFunctionTool = { ...tool, strict: false };
+// @ts-expect-error strict is an optional boolean
+const invalidStrict: ChatFunctionTool = { ...tool, strict: 'true' };
+const archived: Readonly<Record<string, unknown>> = tool.parameters;
+// @ts-expect-error a parameter document is an object
+const scalar: ChatFunctionTool = { ...tool, parameters: 'schema' };
+// @ts-expect-error the wire declaration does not carry invocation policy
+const policy: ChatFunctionTool = { ...tool, kind: 'write' };
+declare const operation: Operation;
+// @ts-expect-error operation metadata is not a wire declaration
+const invalid: ChatFunctionTool = operation;
+void archived; void scalar; void policy; void invalid;
+`]);
+
+typeTest("assistant text declares logprobs only on output; completed items remain structurally replayable", [/* ts-fixture: .. */ `
+import type { ChatAuditEntry, ChatError, ChatModel, ChatOutputItem, ChatRequest, ChatResult } from 'service-contract';
+type ChatContract = [ChatAuditEntry, ChatError, ChatModel, ChatResult];
+declare const compatible: ChatContract;
+void compatible;
+const response: ChatOutputItem = {
+  type: 'message', id: 'msg_1', role: 'assistant',
+  content: [{ type: 'output_text', text: 'fixture', annotations: [], logprobs: [{ token: 'fixture', logprob: -0.5 }] }],
+};
+response.content[0].logprobs satisfies readonly unknown[] | undefined;
+declare const completedItem: ChatOutputItem;
+const replay: ChatRequest = { instructions: 'fixture', input: [response, completedItem], tools: [] };
+const fresh: ChatRequest = {
+  instructions: 'fixture',
+  input: [{
+    type: 'message', id: 'msg_2', role: 'assistant',
+    content: [{ type: 'output_text', text: 'fixture', annotations: [] }],
+  }],
+  tools: [],
+};
+const unsupported: ChatRequest = {
+  ...fresh,
+  input: [{
+    type: 'message', id: 'msg_2', role: 'assistant',
+    // @ts-expect-error OutputTextContentParam does not declare response logprobs
+    content: [{ type: 'output_text', text: 'fixture', logprobs: [] }],
+  }],
+};
+`]);
+
+typeTest("chat audit entry is minimal and requires errors only for failed, refused or incomplete responses", [`
+import type { ChatAuditEntry } from 'service-contract';
+// @ts-expect-error per-call usage belongs to an adapter
+import type { TokenUsage } from 'service-contract';
+// @ts-expect-error token metering is not part of the contract
+import { tokenUsageSchema, tokenMetrics, checkChatTokenUsage } from 'service-contract';
+const request: ChatAuditEntry = { event: 'chat.request', payload: { callId: 'one' } };
+const cancelled: ChatAuditEntry = { event: 'chat.response', payload: { callId: 'one', status: 'cancelled' } };
+const completed: ChatAuditEntry = { event: 'chat.response', payload: { callId: 'one', status: 'completed' } };
+const failed: ChatAuditEntry = { event: 'chat.response', payload: { callId: 'one', status: 'failed', error: { code: 'ERROR', message: 'Failure' } } };
+// @ts-expect-error missing failure error
+const missing: ChatAuditEntry = { event: 'chat.response', payload: { callId: 'one', status: 'refused' } };
+// @ts-expect-error cancellation carries no error
+const extra: ChatAuditEntry = { event: 'chat.response', payload: { callId: 'one', status: 'cancelled', error: { code: 'ERROR', message: 'Failure' } } };
+// @ts-expect-error the base request declares no model field
+const extended: ChatAuditEntry = { event: 'chat.request', payload: { callId: 'one', model: 'example' } };
+void request; void cancelled; void completed; void failed; void missing; void extra; void extended;
+`]);
+
+typeTest("Service contract documentation examples compile against the public entries", async () => {
+  const documents = ["README.md"];
+  const examples = await Promise.all(documents.map(async name => {
+    const markdown = await readFile(resolve(import.meta.dirname, "..", name), "utf8");
+    const blocks = [...markdown.matchAll(/^```ts\n([\s\S]*?)^```$/gm)].map(match => match[1]);
+    assert.ok(blocks.length, name);
+    return blocks.map(code => `${code}\nexport {};`);
+  }));
+  return examples.flat();
+});
+
+test("Service contract single entry stays browser-safe and exports only runtime contract helpers", async () => {
+  const directory = resolve(import.meta.dirname, "..");
+  const files = (await readdir(directory)).filter(name => name.endsWith(".ts"));
+  for (const name of files) {
+    const source = await readFile(resolve(directory, name), "utf8");
+    const ast = ts.createSourceFile(name, source, ts.ScriptTarget.ESNext, true);
+    for (const statement of ast.statements) {
+      if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+      const specifier = statement.moduleSpecifier;
+      if (!specifier || !ts.isStringLiteral(specifier)) continue;
+      const isType = ts.isImportDeclaration(statement) ? statement.importClause?.isTypeOnly : statement.isTypeOnly;
+      if (specifier.text.startsWith("./")) {
+        assert.match(specifier.text, /^\.\/[\w-]+\.js$/, `${name}: portable local specifier`);
+        if (!isType) assert.ok(["./service.js", "./chat.js"].includes(specifier.text), `${name}: local runtime edge`);
+      } else {
+        assert.ok(isType && name === "service.ts" && specifier.text === "typebox", `${name}: unexpected dependency ${specifier.text}`);
+      }
+    }
+    assert.doesNotMatch(source, /\b(?:process|Buffer|fetch|require)\b/, `${name}: server/network dependency`);
+  }
+  const root = await import("service-contract");
+  assert.deepEqual(Object.keys(root).sort(), ["chatParameterLimits", "defineService"]);
+  assert.deepEqual(root.chatParameterLimits, { bytes: 1_000_000, depth: 128, nodes: 100_000 });
+  assert.ok(Object.isFrozen(root.chatParameterLimits));
+  const manifest = JSON.parse(await readFile(resolve(directory, "package.json"), "utf8"));
+  assert.deepEqual(Object.keys(manifest.exports), ["."]);
+  assert.deepEqual(Object.keys(manifest.dependencies ?? {}), []);
+  assert.deepEqual(Object.keys(manifest.peerDependencies), ["typebox"]);
+  assert.equal(fileURLToPath(import.meta.resolve("service-contract")), resolve(directory, "dist/index.js"));
+  const imports = new Map(files.map((name, index) => [resolve(directory, `__portable_${index}.ts`), `import './${name.replace(/\.ts$/, ".js")}';`]));
+  assertClean(compile(imports));
+});
