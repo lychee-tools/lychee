@@ -99,6 +99,8 @@ The bot account is separate from the maintainers' accounts, so a maintainer can 
 
 [AGENTS.md](AGENTS.md) states the repository's documentation, code, and review principles. They apply to human and agent contributors alike.
 
+Report a vulnerability privately, as the [organization security policy](https://github.com/lychee-tools/.github/blob/main/SECURITY.md) describes, and not in a public issue.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).

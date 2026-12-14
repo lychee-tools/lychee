@@ -17,6 +17,10 @@ An open-source toolkit for running LLM jobs and conversations with persistent hi
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and verification.
 
+## Security
+
+Report vulnerabilities privately, as the [security policy](https://github.com/lychee-tools/.github/blob/main/SECURITY.md) describes.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
