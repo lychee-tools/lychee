@@ -25,7 +25,36 @@ Runner creates clients in the order returned by `Object.entries(services)` over 
 
 Supply the primary Conversation model separately as `chatService: Service<ChatModel, E>`, where `E` is `ChatAuditEntry` or an extension of it. Runner uses the fixed source name and summary key `chat` for primary model audit records. The type system and runtime reserve `chat` in `services` and reject it to avoid a collision with the primary model source. Job `services` accepts registration names under the ordinary source-name rules.
 
-See [Job](JOB.md#execution-interface-and-lifecycle) and [Conversation](CONVERSATION.md#conversation-dependencies-and-primary-model) for client creation, disposal, and invocation semantics. After acquiring a client, Runner captures `Symbol.asyncDispose` only as a function-valued own data property. If it is absent, Runner skips disposal; getters, inherited values, other symbol members, and Proxy members are invalid. Runner always calls the captured disposer with the original client as its receiver, once per instance within the scope.
+See [Job](JOB.md#execution-interface-and-lifecycle) and [Conversation](CONVERSATION.md#conversation-dependencies-and-primary-model) for client creation and invocation semantics.
+
+## Service scope finalization
+
+After acquiring a client, Runner captures `Symbol.asyncDispose` only as a function-valued own data property. If it is absent, Runner skips disposal; getters, inherited values, other symbol members, and Proxy members are invalid. Runner always calls the captured disposer with the original client as its receiver, once per instance within the scope. Disposers can still record audit entries for work already accepted, subject to the [Job](JOB.md#recording-faults-and-audit-finalization) and [Conversation](CONVERSATION.md#conversation-faults) recording-fault rules. See the [Service author's disposal obligations](../contract/README.md#how-a-service-is-used).
+
+### Job run
+
+1. When business execution returns or throws, stop admitting new client calls and business logs.
+2. Dispose the acquired clients.
+3. Close Service audit admission.
+4. Stop the record writer and drain queued writes, including accepted audits.
+5. Store `job.end` if recording can complete.
+
+If client binding fails, Runner still disposes clients already acquired before closing audit admission and draining queued writes. It rejects the run without storing `job.end`.
+
+### Auxiliary tool scope
+
+1. When tool execution ends or client binding fails, stop admitting new calls through the tool scope.
+2. Dispose acquired clients and finish child record subscriptions.
+3. Wait for pending calls and audit work to settle.
+4. Close the scope's audit admission.
+5. Record the `tool.response` when the [Conversation fault rules](CONVERSATION.md#conversation-faults) allow it.
+
+### Primary model client
+
+1. When the execution segment ends, stop calling the model and dispose the primary model client.
+2. Close Chat audit admission.
+3. Wait for accepted Chat audits to settle.
+4. Finalize the turn or leave it parked for approval.
 
 ## Public API
 

@@ -108,7 +108,7 @@ export declare function createJobRunner<const TServices extends ServiceDefinitio
 
 Only after `run(job)` durably accepts the run and writes `job.start` does Runner create clients for the run in [registration order](README.md#service-registration-and-audit-sources). It calls `execute(clients, logger)` at most once per run. If any client fails to be created, business execution does not start. Factories clean up resources they did not hand over to Runner.
 
-After business execution finishes or fails, Runner closes admission for new audit work, disposes each acquired client, and drains its accepted audit work before storing `job.end`. Runner disposes each instance once per run and disposes previously acquired clients even when a later creation fails. The client's own data property `[Symbol.asyncDispose]`, if present, must drain work that the client started; otherwise Runner skips disposal. Disposal or recording faults affect the final run status, and external side effects that already occurred are not rolled back. `run(job)` waits for run finalization and [result publication](RECORDS.md#persist-terminal-state-before-deriving-results).
+See [Job run finalization](README.md#job-run) for the order of disposal, audit closure, and recording `job.end`. Disposal or recording faults affect the final run status, and external side effects that already occurred are not rolled back. `run(job)` waits for run finalization and [result publication](RECORDS.md#persist-terminal-state-before-deriving-results).
 
 ### Run status and business facts
 
