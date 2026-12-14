@@ -60,12 +60,12 @@ At a conceptual level, a Service client belongs to one of these scopes:
 | --- | --- |
 | One programmatic run | One client is created for each run, then disposed when the run ends. The run's own code calls the client. |
 | One model tool call | Each admitted outer tool call gets one scope. Nested calls share that scope, and all clients are disposed when the call ends. The model drives these tools, so each write operation requires the user's approval. |
-| The conversation model | A model client is created on demand while the model is active. It is disposed while the execution party waits for a user's decision, then recreated on demand when processing continues. The execution party calls the model. |
+| The conversation model | A model client is created on demand while the model is active. The execution party disposes it before waiting for a user's decision and creates a new client on demand when processing continues. The execution party calls the model. |
 
 For a Service author, these lifetimes mean:
 
 - Keep clients short-lived and assume that the same factory can be asked to create them repeatedly. Open resources on demand, release them in `[Symbol.asyncDispose]()`, and do not keep mutable state shared between clients. Omit the disposer for a resource-free client.
-- `[Symbol.asyncDispose]()` drains work that the client started. The factory cleans up any resource that it did not hand over to an acquired client. The execution party disposes an acquired client once for its scope and skips clients without a captured disposer.
+- `[Symbol.asyncDispose]()` drains work that the client started, including awaiting acknowledgement of final audit entries for that work before returning. The factory cleans up any resource that it did not hand over to an acquired client. The execution party disposes an acquired client once for its scope and skips clients without a captured disposer. See [Runner's Service scope finalization](../runner/README.md#service-scope-finalization) for when its audit admission closes.
 - Follow the [audit acknowledgement obligation](#service-and-operation) before reporting operation success.
 - A read operation may be called more than once. A write operation executes at most once for each approval; before approval, its arguments are validated against `inputSchema`, and each returned result is validated against `outputSchema`.
 - `summarizeAudit` receives the complete audit stream for its registration source after the run is terminal. Authors must derive the result only from that frozen stream.
