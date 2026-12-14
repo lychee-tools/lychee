@@ -1,5 +1,11 @@
 # @lychee-tools/contract
 
+## 0.2.1
+
+### Patch Changes
+
+- 1d5a9f3: Document the order of Runner Service scope finalization and clarify how Service disposers finish audit work.
+
 ## 0.2.0
 
 ### Minor Changes
