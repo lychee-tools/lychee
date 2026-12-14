@@ -1,0 +1,12 @@
+{
+  "description": "Nesting at the depth limit (256 levels below the root payload value) is accepted.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 3,
+    "terminal": true
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "description": "A failed or stopped turn may end with an unanswered chat request.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 5,
+    "partialTail": false
+  }
+}

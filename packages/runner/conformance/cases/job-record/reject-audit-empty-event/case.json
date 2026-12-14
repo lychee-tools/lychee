@@ -1,0 +1,11 @@
+{
+  "description": "Audit event is non-blank.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

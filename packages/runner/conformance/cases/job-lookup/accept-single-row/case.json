@@ -1,0 +1,11 @@
+{
+  "description": "A runId held by one result row returns that row.",
+  "operation": {
+    "name": "get-run-result",
+    "runId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "jobId": "example"
+  }
+}

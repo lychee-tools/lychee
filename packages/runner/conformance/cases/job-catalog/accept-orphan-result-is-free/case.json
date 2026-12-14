@@ -1,0 +1,11 @@
+{
+  "description": "A result without a raw file does not occupy its runId.",
+  "operation": {
+    "name": "job-run-id-taken",
+    "runId": "r00000007"
+  },
+  "expect": {
+    "outcome": "accept",
+    "taken": false
+  }
+}

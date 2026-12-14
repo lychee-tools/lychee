@@ -1,0 +1,11 @@
+{
+  "description": "errorCode is JOB_FAILED or RECORDING_FAILED.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

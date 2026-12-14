@@ -1,0 +1,11 @@
+{
+  "description": "An unfinished raw file occupies its runId.",
+  "operation": {
+    "name": "job-run-id-taken",
+    "runId": "r00000003"
+  },
+  "expect": {
+    "outcome": "accept",
+    "taken": true
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "description": "Only failed carries errors.",
+  "operation": {
+    "name": "read-conversation-results",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

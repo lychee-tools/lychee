@@ -1,0 +1,11 @@
+{
+  "description": "A repeated callId+event requires an equal payload.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

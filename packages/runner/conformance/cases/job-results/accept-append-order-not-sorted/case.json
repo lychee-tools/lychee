@@ -1,0 +1,11 @@
+{
+  "description": "File order is publication order; sorting is a query concern.",
+  "operation": {
+    "name": "read-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "accept",
+    "results": 2
+  }
+}

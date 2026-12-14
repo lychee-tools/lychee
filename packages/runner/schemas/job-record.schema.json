@@ -1,0 +1,540 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Lychee Runner job record",
+  "anyOf": [
+    {
+      "type": "object",
+      "required": [
+        "runId",
+        "sequence",
+        "at",
+        "type",
+        "jobId"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "job.start"
+        },
+        "callId": {
+          "not": {}
+        },
+        "message": {
+          "not": {}
+        },
+        "jobId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![\\s\\S])"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "runId",
+        "sequence",
+        "at",
+        "type",
+        "status"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "job.end"
+        },
+        "callId": {
+          "not": {}
+        },
+        "message": {
+          "not": {}
+        },
+        "status": {
+          "type": "string",
+          "const": "completed"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "runId",
+        "sequence",
+        "at",
+        "type",
+        "status",
+        "errorCode",
+        "errorMessage"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "job.end"
+        },
+        "callId": {
+          "not": {}
+        },
+        "message": {
+          "not": {}
+        },
+        "status": {
+          "type": "string",
+          "const": "failed"
+        },
+        "errorCode": {
+          "enum": [
+            "JOB_FAILED",
+            "RECORDING_FAILED"
+          ]
+        },
+        "errorMessage": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "runId",
+        "sequence",
+        "at",
+        "type",
+        "level",
+        "event"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "job.log"
+        },
+        "level": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        "event": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "callId": {
+          "not": {}
+        },
+        "payload": {
+          "type": "object",
+          "patternProperties": {
+            "^[\\s\\S]*$": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "runId",
+        "sequence",
+        "at",
+        "type",
+        "level",
+        "event"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "runner.log"
+        },
+        "level": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        "event": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "callId": {
+          "not": {}
+        },
+        "payload": {
+          "type": "object",
+          "patternProperties": {
+            "^[\\s\\S]*$": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "runId",
+        "sequence",
+        "at",
+        "type",
+        "event",
+        "service"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "service.audit"
+        },
+        "event": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "callId": {
+          "not": {}
+        },
+        "message": {
+          "not": {}
+        },
+        "data": {
+          "not": {}
+        },
+        "payload": {
+          "type": "object",
+          "patternProperties": {
+            "^[\\s\\S]*$": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          },
+          "additionalProperties": false
+        },
+        "service": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "jsonValue": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "patternProperties": {
+            "^[\\s\\S]*$": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

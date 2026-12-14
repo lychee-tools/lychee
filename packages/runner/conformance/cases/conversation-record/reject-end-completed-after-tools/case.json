@@ -1,0 +1,11 @@
+{
+  "description": "The last model response of a completed turn requested no tool.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

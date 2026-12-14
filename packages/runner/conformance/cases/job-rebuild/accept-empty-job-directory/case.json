@@ -1,0 +1,11 @@
+{
+  "description": "An existing jobs/<jobId>/ directory without run files is a known Job and rebuilds to an empty collection.",
+  "operation": {
+    "name": "rebuild-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "accept",
+    "results": 0
+  }
+}

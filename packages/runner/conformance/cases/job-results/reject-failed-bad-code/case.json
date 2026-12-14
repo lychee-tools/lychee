@@ -1,0 +1,11 @@
+{
+  "description": "Job failures use JOB_FAILED or RECORDING_FAILED.",
+  "operation": {
+    "name": "read-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

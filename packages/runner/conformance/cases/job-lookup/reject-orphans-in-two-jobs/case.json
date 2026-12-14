@@ -1,0 +1,11 @@
+{
+  "description": "The same runId as an orphan in two result files has no authority to choose between the rows.",
+  "operation": {
+    "name": "get-run-result",
+    "runId": "r00000004"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

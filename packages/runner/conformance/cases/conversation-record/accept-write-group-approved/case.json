@@ -1,0 +1,12 @@
+{
+  "description": "Adjacent writes in one batch share one decision, answered in request order.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 16,
+    "partialTail": false
+  }
+}

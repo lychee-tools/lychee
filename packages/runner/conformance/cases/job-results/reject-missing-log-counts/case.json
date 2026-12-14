@@ -1,0 +1,5 @@
+{
+  "description": "A Job result requires logCounts, including when no logs were recorded.",
+  "operation": { "name": "read-job-results", "jobId": "example" },
+  "expect": { "outcome": "reject", "errorClass": "INVALID_DATA" }
+}

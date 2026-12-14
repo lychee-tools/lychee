@@ -1,0 +1,17 @@
+{"type":"conversation.info","conversationId":"r00000001","sequence":1,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"turn.user","message":"Turn with one-sided responses, a write group, and missing usage","conversationId":"r00000001","sequence":2,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"turn.start","turnSequence":2,"instructions":"Synthetic stage 2 fixtures only.","conversationId":"r00000001","sequence":3,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"chat","event":"chat.response","payload":{"callId":"model-one","elapsedMs":1,"status":"completed"},"conversationId":"r00000001","sequence":4,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"tool.request","callId":"write-a","name":"fixture_write","arguments":{},"kind":"write","conversationId":"r00000001","sequence":5,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"tool.request","callId":"write-b","name":"fixture_write","arguments":{},"kind":"write","conversationId":"r00000001","sequence":6,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"tool.decision","callIds":["write-a","write-b"],"decision":"approve","reason":"synthetic","conversationId":"r00000001","sequence":7,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"storage","event":"storage.beforeCommit","payload":{"callId":"storage-a","changed":true},"conversationId":"r00000001","sequence":8,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"storage","event":"storage.afterTransaction","payload":{"callId":"storage-a","outcome":"committed"},"conversationId":"r00000001","sequence":9,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"tool.response","callId":"write-a","status":"completed","result":true,"conversationId":"r00000001","sequence":10,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"tool.start","callId":"write-b","conversationId":"r00000001","sequence":11,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"tool.response","callId":"write-b","status":"completed","result":true,"conversationId":"r00000001","sequence":12,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"llm","event":"llm.response","payload":{"callId":"aux","operation":"generate","metadata":{"tokenUsage":{"inputTokens":1,"outputTokens":0,"cacheReadTokens":2}}},"conversationId":"r00000001","sequence":13,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"chat","event":"chat.request","payload":{"callId":"model-two","provider":"synthetic","model":"stage2-golden","timeoutMs":100,"instructionsSha256":"0000000000000000000000000000000000000000000000000000000000000000","toolsSha256":"0000000000000000000000000000000000000000000000000000000000000000"},"conversationId":"r00000001","sequence":14,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"chat","event":"chat.response","payload":{"callId":"model-two","elapsedMs":1,"status":"completed"},"conversationId":"r00000001","sequence":15,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"turn.assistant","message":"Synthetic result","itemId":"item-a","conversationId":"r00000001","sequence":16,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"turn.end","turnSequence":2,"status":"completed","conversationId":"r00000001","sequence":17,"at":"2026-10-10T12:00:00.000Z"}

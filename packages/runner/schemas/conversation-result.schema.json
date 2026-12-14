@@ -1,0 +1,195 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Lychee Runner conversation result",
+  "anyOf": [
+    {
+      "type": "object",
+      "required": [
+        "type",
+        "conversationId",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "conversation.info"
+        },
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "createdAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z(?![\\s\\S])",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "startedAt",
+            "endedAt",
+            "summary",
+            "conversationId",
+            "turnSequence",
+            "status"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "run.result"
+            },
+            "startedAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z(?![\\s\\S])",
+              "format": "date-time"
+            },
+            "endedAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z(?![\\s\\S])",
+              "format": "date-time"
+            },
+            "summary": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": {}
+            },
+            "conversationId": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+            },
+            "turnSequence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "status": {
+              "type": "string",
+              "const": "completed"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "startedAt",
+            "endedAt",
+            "summary",
+            "conversationId",
+            "turnSequence",
+            "status",
+            "errorCode",
+            "errorMessage"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "run.result"
+            },
+            "startedAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z(?![\\s\\S])",
+              "format": "date-time"
+            },
+            "endedAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z(?![\\s\\S])",
+              "format": "date-time"
+            },
+            "summary": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": {}
+            },
+            "conversationId": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+            },
+            "turnSequence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "status": {
+              "type": "string",
+              "const": "failed"
+            },
+            "errorCode": {
+              "enum": [
+                "MODEL_FAILED",
+                "TOOL_FAILED",
+                "RECORDING_FAILED",
+                "INTERRUPTED"
+              ]
+            },
+            "errorMessage": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "startedAt",
+            "endedAt",
+            "summary",
+            "conversationId",
+            "turnSequence",
+            "status"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "run.result"
+            },
+            "startedAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z(?![\\s\\S])",
+              "format": "date-time"
+            },
+            "endedAt": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z(?![\\s\\S])",
+              "format": "date-time"
+            },
+            "summary": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": {}
+            },
+            "conversationId": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+            },
+            "turnSequence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "status": {
+              "type": "string",
+              "const": "stopped"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  ]
+}

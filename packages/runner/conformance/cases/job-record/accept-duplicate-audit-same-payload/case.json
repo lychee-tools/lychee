@@ -1,0 +1,12 @@
+{
+  "description": "Same callId and event repeated with an equal payload (key order irrelevant).",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 4,
+    "terminal": true
+  }
+}

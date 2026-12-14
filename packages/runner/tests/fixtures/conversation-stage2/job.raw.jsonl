@@ -1,0 +1,3 @@
+{"type":"job.start","jobId":"fixture-job","runId":"r00000003","sequence":1,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"job.log","level":"info","event":"synthetic","runId":"r00000003","sequence":2,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"job.end","status":"completed","runId":"r00000003","sequence":3,"at":"2026-10-10T12:00:00.000Z"}

@@ -1,0 +1,11 @@
+{
+  "description": "With the same runId in two result files, the row of the Job directory holding the raw file is returned, regardless of Job order.",
+  "operation": {
+    "name": "get-run-result",
+    "runId": "r00000002"
+  },
+  "expect": {
+    "outcome": "accept",
+    "jobId": "zeta"
+  }
+}

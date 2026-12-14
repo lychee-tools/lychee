@@ -1,0 +1,11 @@
+{
+  "description": "Entries not ending in .jsonl are ignored.",
+  "operation": {
+    "name": "job-run-id-taken",
+    "runId": "r00000005"
+  },
+  "expect": {
+    "outcome": "accept",
+    "taken": false
+  }
+}

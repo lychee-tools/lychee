@@ -1,0 +1,11 @@
+{
+  "description": "A result row's runId belongs to one Job.",
+  "operation": {
+    "name": "admit-job",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

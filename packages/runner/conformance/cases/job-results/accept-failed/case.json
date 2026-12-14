@@ -1,0 +1,11 @@
+{
+  "description": "A failed result.",
+  "operation": {
+    "name": "read-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "accept",
+    "results": 1
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "description": "A corrupt results file blocks admission.",
+  "operation": {
+    "name": "admit-job",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

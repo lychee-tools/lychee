@@ -1,0 +1,69 @@
+# Runner
+
+Runner is a server-side Node.js library for execution and recording. Use **JobRunner** to run a defined task and **ConversationRunner** to host multi-turn model and tool interactions while preserving conversation context. The server manages execution configuration, credentials, and complete records. Records are stored in the record directory specified by `recordDirectory`.
+
+## Installation and runtime requirements
+
+Runner supports Node.js 24 or later on macOS (`darwin`) and Linux. The `fs-ext` dependency used for [POSIX file locks](RECORDS.md#locking-mechanism) is compiled by `node-gyp` at install time and requires Python and a C++ compiler.
+
+Install the package with `npm install @lychee-tools/runner`. [package.json](package.json) declares Runner's dependencies, including the [Service contract](../contract/README.md). Since npm 12, a dependency's install script runs only when the consuming project approves it, and `fs-ext` fails to load without its compiled binding: approve it with `npm install-scripts approve fs-ext` or `"allowScripts": { "fs-ext@2.1.1": true }` in the consuming `package.json`.
+
+## Concepts
+
+- A **Job** is a task definition identified by a `jobId`. Each execution is a **JobRun** with a distinct `runId`. For example, if you run the same daily check twice, you can inspect the results separately.
+- A **Conversation** is a persistent conversation identified by a `conversationId`. Each ordinary user input creates a **ConversationRun**, identified by `(conversationId, turnSequence)`. Approval continues the same turn.
+- A **Service** supplies clients and audit evidence to Jobs and Conversations.
+- A **RunRecord** is a persisted fact about execution. A **RunResult** is the published result of a run, derived once its complete terminal state has been recorded. A **Summary** aggregates published results. A Job's `RunResult` provides [business log counts by level](RECORDS.md#job-results-resultsjobsjobidjsonl). Consult the raw records to verify execution and side effects, even if the result has not been published.
+- **Identity naming**: In code and docs, qualify every identity by kind (`jobId`, `runId`, `conversationId`, `callId`, `itemId`, and so on) rather than using `id` alone. ESLint enforces this convention for local identifiers in this package's source; the `id` property of external protocol objects is unaffected.
+- The **record directory** is the private local directory designated by `recordDirectory`. It stores raw records, published results, and lock files. Its on-disk format is defined by the language-independent [RunRecord storage specification](RECORDS.md).
+
+## Service registration and audit sources
+
+Both JobRunner and ConversationRunner take a Service registry as `services`. Jobs access clients by registration name through `execute(clients, logger)`; Conversation tools access them by registration name through `context.clients`. Each registration key is both the `service` source name in that Service's audit records and the key in the published `summary`. The corresponding Service's `summarizeAudit` produces the summary value. See the [Service contract](../contract/README.md) for the Service shape, Operation schemas, and Service author obligations.
+
+Runner creates clients in the order returned by `Object.entries(services)` over the registry's own enumerable string keys. The executor snapshots the definitions and uses the snapshot at runtime. The host decides which capabilities to register and supplies credentials and resource paths.
+
+Supply the primary Conversation model separately as `chatService: Service<ChatModel, E>`, where `E` is `ChatAuditEntry` or an extension of it. Runner uses the fixed source name and summary key `chat` for primary model audit records. The type system and runtime reserve `chat` in `services` and reject it to avoid a collision with the primary model source. Job `services` accepts registration names under the ordinary source-name rules.
+
+See [Job](JOB.md#execution-interface-and-lifecycle) and [Conversation](CONVERSATION.md#conversation-dependencies-and-primary-model) for client creation, disposal, and invocation semantics. After acquiring a client, Runner captures `Symbol.asyncDispose` only as a function-valued own data property. If it is absent, Runner skips disposal; getters, inherited values, other symbol members, and Proxy members are invalid. Runner always calls the captured disposer with the original client as its receiver, once per instance within the scope.
+
+## Public API
+
+The code entry for Runner is `@lychee-tools/runner`, which provides the APIs and types for Job and Conversation execution, queries, record observation, and maintenance. The [record JSON Schemas](RECORDS.md#json-schema) are available as raw JSON at `@lychee-tools/runner/schemas/<name>.schema.json`. These package entries are the only public paths.
+
+| To | See |
+| --- | --- |
+| Define, run, and observe a Job | [JobRunner](JOB.md) |
+| Create, run, and observe a Conversation, and connect tools | [ConversationRunner](CONVERSATION.md) |
+| Supply clients and audit evidence to Jobs and Conversations | [Service contract](../contract/README.md) |
+| Query Job results, subscribe to raw Job records, or rebuild Job results | [Job queries, subscriptions, and rebuilding](JOB.md#job-queries-subscriptions-and-rebuilding) |
+| Query Conversation results, subscribe to raw records, or rebuild results | [Conversation queries and subscriptions](CONVERSATION.md#conversation-queries-and-subscriptions), [Rebuilding Conversation results](CONVERSATION.md#rebuilding-conversation-results) |
+| Read or write a record directory, including from another language: directory layout, record formats, write and read protocols, and locks | [RunRecord storage specification](RECORDS.md), [JSON Schema](RECORDS.md#json-schema), [Shared conformance cases](conformance/cases/) |
+| Interpret validated records delivered by subscriptions (`JobRecord` or `ConversationRecord`) | [JobRecord type](JOB.md#jobrecord-type), [Conversation record validation](CONVERSATION.md#conversation-record-validation) |
+| Handle Runner errors and diagnostics | [RunnerError and diagnostics](#runnererror-and-diagnostics) |
+
+The standalone [Service contract](../contract/README.md) supplies the core Service types and the Chat protocol.
+
+## RunnerError and diagnostics
+
+`RunnerError.is(value)` identifies errors from this library. Errors include `code`, `phase`, and any available identities. A Job's `jobStarted` indicates whether business execution began. A Conversation error can include `turnSequence`; diagnostics store that identity as `inputSequence`. Verify specific side effects against the records. `RunnerError.code` (`RunnerErrorCode`) is a storage category from [Error categories](RECORDS.md#error-categories), or an API category: `INVALID_ARGUMENT` for invalid caller arguments or `CONTEXT_CLOSED` when the execution context has closed the relevant capability.
+
+Use the stable code to classify failures and choose localized labels: `RunnerError.code` for API errors, `errorCode` for [Job](JOB.md#recorded-failures) and [Conversation](CONVERSATION.md#conversation-faults) failures, and `result.code` for tool responses with a documented Runner code. Runner-generated messages are English free text for diagnostics and fallback display. Captured causes or tool-provided text can retain their original language. See [Runner diagnostic events](RECORDS.md#runner-diagnostic-events) for stable `runner.log` identifiers.
+
+`captureDiagnostic(value)` returns a bounded, redacted, frozen JSON error snapshot. `RunnerError.diagnostic` supplies an already captured snapshot of the same kind. Runner delivers complete records to subscribers; the host determines the projection. Snapshots may include causes and stack traces, so review unmarked secrets in free text. See [Tool exception serialization](CONVERSATION.md#tool-exception-serialization) for tool failure projection.
+
+## Safe JSON capture
+
+Runner captures snapshots from own data properties of JavaScript inputs without reading input getters or triggering Proxy traps. Object snapshots have a null prototype, and array snapshots have the standard prototype and contiguous indices. Shared references are copied independently at each occurrence. See [Safe JSON](RECORDS.md#safe-json) for value, Unicode, and negative-zero rules.
+
+- Logs, audit payloads, and result summaries use strict capture: ordinary fields must have enumerable string keys, with an exception for the array's built-in `length`. When a byte budget applies, capture counts compact UTF-8 JSON as it goes.
+- Capture of Conversation tool declarations, arguments, and results considers only enumerable own properties. Schema builders can attach metadata using non-enumerable properties, including symbol keys. Enumerable fields still require string keys and data properties, and every array index must still be enumerable. The byte limit applies to the snapshot's complete compact UTF-8 JSON.
+
+## Quick start
+
+- [Define a Job](JOB.md#define-a-job), [register Services](#service-registration-and-audit-sources), and [run the Job and inspect the result](JOB.md#invocation-example).
+- [Create a Conversation, send a message, and subscribe to records](CONVERSATION.md#conversation-public-api).
+
+## Verification
+
+[CONTRIBUTING](../../CONTRIBUTING.md) lists the commands that verify this package with the rest of the repository; `npm test --workspace @lychee-tools/runner` runs only Runner's tests. Runner tests use synthetic Services, Chat doubles, and temporary directories, and preload an offline HTTP guard. Verification covers execution, recording, queries, rebuilding, and agreement between the [shared conformance cases](RECORDS.md#shared-conformance-cases) and the [JSON Schemas](RECORDS.md#json-schema). Source and tests import from this directory, npm packages, and Node built-ins; ESLint enforces this boundary. Host applications use the public entries in their own verification suites to check Service registration, audit interpretation, and adapter integration.

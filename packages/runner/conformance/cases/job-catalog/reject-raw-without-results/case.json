@@ -1,0 +1,11 @@
+{
+  "description": "A Job directory with raw files but no results file cannot be admitted.",
+  "operation": {
+    "name": "admit-job",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

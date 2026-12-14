@@ -12,6 +12,8 @@ npm ci --include=dev
 
 `--include=dev` installs devDependencies even when the environment sets `NODE_ENV=production` or `omit=dev`.
 
+Runner's `fs-ext` dependency compiles a native binding at install time, so install needs Python and a C++ compiler. npm 12 runs a dependency's install script only when `allowScripts` in the root `package.json` approves it; the root approves `fs-ext`.
+
 ## Verify
 
 From the repository root, run:
@@ -21,12 +23,14 @@ npm run build
 npm run check:legal
 npm test
 npm run typecheck
+npm run lint
 ```
 
 - Run `npm run build` first: workspaces resolve one another through their built `dist` output, and packing includes it.
 - `build` and `test` run the matching script in every workspace that defines it; add `--workspace <name>` to target one project, for example `npm test --workspace @lychee-tools/contract`.
 - `typecheck` checks every workspace's sources and tests in one pass through the root `tsconfig.json`, with Node.js types. Each workspace's own `tsconfig.json` builds its sources only.
 - The root `LICENSE` and `NOTICE` are the only committed copies. Each publishable workspace copies them in `prepack` and removes them in `postpack` with `scripts/legal-files.mjs`; `check:legal` packs every publishable workspace and verifies that the tarball carries both files unchanged and that no copies remain. `node scripts/legal-files.mjs check <directory>` applies the tarball check to every `.tgz` under a directory; the release `pack` job runs it on the tarballs it will publish.
+- `lint` runs ESLint on every TypeScript source. In `packages/runner` it also enforces that imports stay inside the package, npm packages, or Node built-ins, and that identities are named by kind (`runId`, not `id`).
 - CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same commands on pushes to `main` and on pull requests.
 
 Extend these checks with the project-specific acceptance described in each project's documentation.
@@ -52,7 +56,19 @@ Select the changed packages, choose the bump (`patch`, `minor`, or `major`, foll
 1. After a pull request with changesets merges into `main`, the workflow opens or updates a **Version Packages** pull request as the release bot account (see [Release token](#release-token)). It bumps each package version, bumps internal dependents of a bumped package, updates `CHANGELOG.md`, deletes the consumed changesets, and refreshes `package-lock.json` so it records the new versions. The workflow runs `npm run version`.
 2. Merging the Version Packages pull request into `main` (it needs the same approval and `verify` check as any pull request) makes the workflow build and pack the packages whose version is not yet on npm, verify that each tarball carries `LICENSE` and `NOTICE`, publish them publicly, push a `<name>@<version>` tag (for example `@lychee-tools/contract@0.1.1`), and create a GitHub Release for each.
 
+A package listed in `ignore` in [`.changeset/config.json`](.changeset/config.json) is neither versioned nor published; its dependency ranges on other workspaces still follow their bumps.
+
 Publishing uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers) through OIDC with provenance; the repository holds no npm token. Each published package lists this repository and `release.yml` as its trusted publisher on npmjs.com, and only the `publish` job holds `id-token: write`.
+
+### Publish a new package for the first time
+
+npm accepts a trusted publisher only for a package that already exists, so a new package's first version is published by hand. Until then, `release.yml` would try to publish it and fail, so the package waits in `ignore`:
+
+1. Add the package at its first version (for example `0.1.0`) and list its name in `ignore` in `.changeset/config.json`. Its pull requests need no changeset.
+2. From a clean checkout of `main`, run `npm ci --include=dev`, `npm run build`, then `npm publish --workspace <name> --access public`. This needs an npm login with two-factor authentication. `prepack` adds `LICENSE` and `NOTICE`.
+3. On npmjs.com, add the trusted publisher for the package: repository `lychee-tools/lychee`, workflow `release.yml`, no environment.
+4. Tag the published commit `<name>@<version>` and create the matching GitHub Release.
+5. Open a pull request that removes the name from `ignore`. Later releases follow [How a release happens](#how-a-release-happens).
 
 ### Release token
 

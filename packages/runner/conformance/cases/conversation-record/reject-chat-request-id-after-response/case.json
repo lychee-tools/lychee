@@ -1,0 +1,11 @@
+{
+  "description": "A request id cannot reuse a response id of the same turn.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

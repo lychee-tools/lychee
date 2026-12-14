@@ -1,0 +1,11 @@
+{
+  "description": "A raw file in any Job directory occupies its runId.",
+  "operation": {
+    "name": "job-run-id-taken",
+    "runId": "r00000002"
+  },
+  "expect": {
+    "outcome": "accept",
+    "taken": true
+  }
+}

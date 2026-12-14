@@ -1,0 +1,2 @@
+{"type":"conversation.info","conversationId":"r00000001","createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}
+{"type":"run.result","startedAt":"2026-01-01T00:00:00.000Z","endedAt":"2026-01-01T00:00:01.000Z","jobId":"example","runId":"r00000000","summary":{"svc":{"n":1}},"status":"completed"}

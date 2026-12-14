@@ -1,0 +1,12 @@
+{
+  "description": "Bytes after the last LF of a non-terminal file are an incomplete tail.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 2,
+    "terminal": false
+  }
+}

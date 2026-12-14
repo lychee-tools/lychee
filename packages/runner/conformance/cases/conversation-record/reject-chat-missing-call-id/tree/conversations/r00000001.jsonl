@@ -1,0 +1,4 @@
+{"conversationId":"r00000001","sequence":1,"at":"2026-01-01T00:00:01.000Z","type":"conversation.info"}
+{"conversationId":"r00000001","sequence":2,"at":"2026-01-01T00:00:02.000Z","type":"turn.user","message":"hello"}
+{"conversationId":"r00000001","sequence":3,"at":"2026-01-01T00:00:03.000Z","type":"turn.start","turnSequence":2,"instructions":"Be brief."}
+{"conversationId":"r00000001","sequence":4,"at":"2026-01-01T00:00:04.000Z","type":"service.audit","service":"chat","event":"chat.request","payload":{"x":1}}

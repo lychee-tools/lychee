@@ -1,0 +1,11 @@
+{
+  "description": "summary may be an empty object.",
+  "operation": {
+    "name": "read-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "accept",
+    "results": 1
+  }
+}

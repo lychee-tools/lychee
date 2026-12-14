@@ -1,0 +1,12 @@
+{
+  "description": "Historical archives may hold a chat.response without a request.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 6,
+    "partialTail": false
+  }
+}

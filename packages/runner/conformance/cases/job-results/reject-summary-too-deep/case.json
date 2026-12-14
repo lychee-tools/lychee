@@ -1,0 +1,11 @@
+{
+  "description": "summary stays within 128 nesting levels.",
+  "operation": {
+    "name": "read-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "description": "Later members of a group can close as skipped.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 12,
+    "partialTail": false
+  }
+}

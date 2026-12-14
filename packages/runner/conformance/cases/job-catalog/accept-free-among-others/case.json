@@ -1,0 +1,11 @@
+{
+  "description": "A name that no Job directory holds is free.",
+  "operation": {
+    "name": "job-run-id-taken",
+    "runId": "r00000003"
+  },
+  "expect": {
+    "outcome": "accept",
+    "taken": false
+  }
+}

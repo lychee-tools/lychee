@@ -1,0 +1,12 @@
+{
+  "description": "One completed turn.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 7,
+    "partialTail": false
+  }
+}

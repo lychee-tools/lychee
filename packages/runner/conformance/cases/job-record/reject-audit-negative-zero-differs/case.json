@@ -1,0 +1,11 @@
+{
+  "description": "-0 and 0 are different values for payload equality.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

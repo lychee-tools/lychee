@@ -1,0 +1,12 @@
+{
+  "description": "An incomplete final line is retained as a tail, not a record.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 2,
+    "partialTail": true
+  }
+}

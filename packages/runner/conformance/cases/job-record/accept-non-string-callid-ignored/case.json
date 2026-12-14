@@ -1,0 +1,12 @@
+{
+  "description": "Only string payload.callId participates in call identity.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 4,
+    "terminal": true
+  }
+}

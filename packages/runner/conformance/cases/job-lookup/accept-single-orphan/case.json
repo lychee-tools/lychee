@@ -1,0 +1,11 @@
+{
+  "description": "A single orphaned result is still returned.",
+  "operation": {
+    "name": "get-run-result",
+    "runId": "r00000003"
+  },
+  "expect": {
+    "outcome": "accept",
+    "jobId": "example"
+  }
+}

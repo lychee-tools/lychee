@@ -1,0 +1,60 @@
+/** Synthetic auxiliary model used to test Runner admission and audit ordering; never loads a provider. */
+import { randomUUID } from "node:crypto";
+import type { AuditCallback, ChatError, JsonValue } from "@lychee-tools/contract";
+import type { JSONSchema7 } from "json-schema";
+import { Type } from "typebox";
+import { fakeClient } from "./disposable.ts";
+import { summarizeLlmAudit, type LlmTokenUsage, type LlmWebSearchUsage } from "./usage.ts";
+export type { LlmTokenUsage, LlmWebSearchUsage } from "./usage.ts";
+export type LlmGenerateRequest = { instructions: string; input: JsonValue; outputSchema: JSONSchema7 };
+export type LlmSearchRequest = { query: string; outputSchema: JSONSchema7 };
+export type LlmGenerateResponse = { status: "completed"; output: JsonValue } | { status: "failed" | "refused" | "incomplete"; error: ChatError };
+export type LlmSearchResponse = { status: "completed"; output: JsonValue; sources: { title: string; url: string }[] } | Exclude<LlmGenerateResponse, { status: "completed" }>;
+export interface LlmClient {
+  generate(request: LlmGenerateRequest): Promise<LlmGenerateResponse>;
+  search(request: LlmSearchRequest): Promise<LlmSearchResponse>;
+  [Symbol.asyncDispose](): Promise<void>;
+}
+export type LlmRequestRecord = { callId: string; operation: "generate" | "search"; request: (LlmGenerateRequest | LlmSearchRequest) & { input?: JsonValue }; timeoutMs: number; parameters: { reasoningEffort?: string }; model?: string };
+export type LlmResponseRecord = { callId: string; operation: "generate" | "search"; response: LlmGenerateResponse | LlmSearchResponse;
+  candidate?: JsonValue; diagnostics?: JsonValue; metadata: { elapsedMs: number; tokenUsage?: LlmTokenUsage; webSearchUsage?: LlmWebSearchUsage } };
+export type LlmAuditEntry = { event: "llm.request"; payload: LlmRequestRecord } | { event: "llm.response"; payload: LlmResponseRecord };
+export type LlmClientOptions = { audit?: AuditCallback<LlmAuditEntry> };
+export class LlmAuditError extends Error {
+  readonly code = "AUDIT_FAILED";
+  readonly phase: "beforeRequest" | "afterResponse";
+  readonly record: LlmRequestRecord | LlmResponseRecord;
+  constructor(phase: "beforeRequest" | "afterResponse", cause: unknown, record: LlmRequestRecord | LlmResponseRecord) {
+    super("Synthetic model audit failed", { cause });
+    this.name = "LlmAuditError";
+    this.phase = phase;
+    this.record = record;
+  }
+}
+export const llmClient: { create(options?: LlmClientOptions): LlmClient } = { create({ audit } = {}) {
+  return fakeClient({
+    async generate(input): Promise<LlmGenerateResponse> {
+      const callId = randomUUID();
+      if (!input?.instructions) {
+        const response = { status: "failed", error: { code: "INVALID_REQUEST", message: "Missing fixture instructions" } } as const;
+        await audit?.({ event: "llm.response", payload: { callId, operation: "generate", response, metadata: { elapsedMs: 0 } } });
+        return response;
+      }
+      throw new Error("No synthetic generate response configured");
+    },
+    async search(): Promise<LlmSearchResponse> { throw new Error("No synthetic search response configured"); },
+  } satisfies Pick<LlmClient, "generate" | "search">);
+} };
+const schema = Type.Object({}, { additionalProperties: true });
+const input = Type.Unsafe<JsonValue>({ $ref: "#/$defs/json" });
+const definitions = { $defs: { json: { anyOf: [
+  { type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" },
+  { type: "array", items: { $ref: "#/$defs/json" } }, { type: "object", additionalProperties: { $ref: "#/$defs/json" } },
+] } }, additionalProperties: false };
+const operations = {
+  generate: { kind: "read" as const, description: "Generate synthetic structured data", inputSchema: Type.Object({ instructions: Type.String(), input, outputSchema: schema }, definitions), outputSchema: Type.Unknown() },
+  search: { kind: "read" as const, description: "Find synthetic structured data", inputSchema: Type.Object({ query: Type.String(), outputSchema: schema }, { additionalProperties: false }), outputSchema: Type.Unknown() },
+};
+export function createLlmService() {
+  return { description: "Synthetic auxiliary model", operations, async createClient(audit: AuditCallback<LlmAuditEntry>) { return llmClient.create({ audit }); }, summarizeAudit: summarizeLlmAudit };
+}

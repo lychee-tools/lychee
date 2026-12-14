@@ -1,0 +1,11 @@
+{
+  "description": "A named Job with neither a jobs/<jobId>/ directory nor a result file is NOT_FOUND and nothing is published.",
+  "operation": {
+    "name": "rebuild-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "NOT_FOUND"
+  }
+}

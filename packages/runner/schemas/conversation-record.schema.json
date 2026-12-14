@@ -1,0 +1,1532 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Lychee Runner conversation record",
+  "anyOf": [
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "number",
+          "const": 1
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "conversation.info"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "message"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "turn.user"
+        },
+        "message": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "turnSequence"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "turn.start"
+        },
+        "turnSequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "instructions": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "capturedAt",
+                "timeZone",
+                "timeZoneSource",
+                "inputLocalDate",
+                "capturedLocalDate"
+              ],
+              "properties": {
+                "capturedAt": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+                  "format": "date-time"
+                },
+                "timeZone": {
+                  "type": "null"
+                },
+                "timeZoneSource": {
+                  "type": "string",
+                  "const": "unknown"
+                },
+                "inputLocalDate": {
+                  "type": "null"
+                },
+                "capturedLocalDate": {
+                  "type": "null"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "capturedAt",
+                "timeZone",
+                "timeZoneSource",
+                "inputLocalDate",
+                "capturedLocalDate"
+              ],
+              "properties": {
+                "capturedAt": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+                  "format": "date-time"
+                },
+                "timeZone": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_+./-]{1,128}(?![\\s\\S])"
+                },
+                "timeZoneSource": {
+                  "type": "string",
+                  "pattern": "^(?!unknown(?![\\s\\S]))[a-z][a-z0-9-]{0,127}(?![\\s\\S])"
+                },
+                "inputLocalDate": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}(?![\\s\\S])"
+                },
+                "capturedLocalDate": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}(?![\\s\\S])"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "message"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "turn.assistant"
+        },
+        "message": {
+          "type": "string"
+        },
+        "itemId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}(?![\\s\\S])"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "itemId",
+        "encryptedContent",
+        "summary"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "turn.reasoning"
+        },
+        "itemId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}(?![\\s\\S])"
+        },
+        "encryptedContent": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "summary": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "turnSequence",
+        "status"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "turn.end"
+        },
+        "turnSequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "status": {
+          "type": "string",
+          "const": "completed"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "turnSequence",
+        "status"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "turn.end"
+        },
+        "turnSequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "status": {
+          "type": "string",
+          "const": "stopped"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "turnSequence",
+        "status",
+        "errorCode",
+        "errorMessage"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "turn.end"
+        },
+        "turnSequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "status": {
+          "type": "string",
+          "const": "failed"
+        },
+        "errorCode": {
+          "enum": [
+            "MODEL_FAILED",
+            "TOOL_FAILED",
+            "RECORDING_FAILED",
+            "INTERRUPTED"
+          ]
+        },
+        "errorMessage": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "callId",
+        "name",
+        "arguments",
+        "kind"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "tool.request"
+        },
+        "callId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}(?![\\s\\S])"
+        },
+        "itemId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}(?![\\s\\S])"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}(?![\\s\\S])"
+        },
+        "arguments": {
+          "type": "object",
+          "patternProperties": {
+            "^[\\s\\S]*$": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          },
+          "additionalProperties": false
+        },
+        "kind": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "callIds",
+        "decision"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "tool.decision"
+        },
+        "callIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,128}(?![\\s\\S])"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "decision": {
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "callId"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "tool.start"
+        },
+        "callId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}(?![\\s\\S])"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "callId",
+        "status",
+        "result"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "tool.response"
+        },
+        "callId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,128}(?![\\s\\S])"
+        },
+        "status": {
+          "enum": [
+            "completed",
+            "failed",
+            "skipped"
+          ]
+        },
+        "result": {
+          "$ref": "#/$defs/jsonValue"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "level",
+        "event",
+        "callId"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "tool.log"
+        },
+        "level": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        "event": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "callId": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "payload": {
+          "type": "object",
+          "patternProperties": {
+            "^[\\s\\S]*$": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "level",
+        "event"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "runner.log"
+        },
+        "level": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        "event": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "callId": {
+          "not": {}
+        },
+        "payload": {
+          "type": "object",
+          "patternProperties": {
+            "^[\\s\\S]*$": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "event",
+        "service"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "service.audit"
+        },
+        "event": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "callId": {
+          "not": {}
+        },
+        "message": {
+          "not": {}
+        },
+        "data": {
+          "not": {}
+        },
+        "payload": {
+          "type": "object",
+          "patternProperties": {
+            "^[\\s\\S]*$": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          },
+          "additionalProperties": false
+        },
+        "service": {
+          "type": "string",
+          "pattern": "^(?!chat(?![\\s\\S]))"
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "service",
+        "event",
+        "payload"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "service.audit"
+        },
+        "service": {
+          "type": "string",
+          "const": "chat"
+        },
+        "event": {
+          "type": "string",
+          "const": "chat.request"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "callId"
+          ],
+          "properties": {
+            "callId": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "conversationId",
+        "sequence",
+        "at",
+        "type",
+        "service",
+        "event",
+        "payload"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}(?![\\s\\S])"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{3})?Z(?![\\s\\S])",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "const": "service.audit"
+        },
+        "service": {
+          "type": "string",
+          "const": "chat"
+        },
+        "event": {
+          "type": "string",
+          "const": "chat.response"
+        },
+        "payload": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "callId",
+                "status"
+              ],
+              "properties": {
+                "callId": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "status": {
+                  "enum": [
+                    "completed",
+                    "cancelled"
+                  ]
+                },
+                "error": {
+                  "not": {}
+                }
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "callId",
+                "status",
+                "error"
+              ],
+              "properties": {
+                "callId": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "status": {
+                  "enum": [
+                    "failed",
+                    "refused",
+                    "incomplete"
+                  ]
+                },
+                "error": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "message": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/jsonValue"
+              }
+            },
+            {
+              "type": "object",
+              "patternProperties": {
+                "^[\\s\\S]*$": {
+                  "$ref": "#/$defs/jsonValue"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "jsonValue": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "patternProperties": {
+            "^[\\s\\S]*$": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

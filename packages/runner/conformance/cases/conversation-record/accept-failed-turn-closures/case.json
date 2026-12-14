@@ -1,0 +1,12 @@
+{
+  "description": "A failed turn closes both started and unstarted requests in order with its failure code.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 11,
+    "partialTail": false
+  }
+}

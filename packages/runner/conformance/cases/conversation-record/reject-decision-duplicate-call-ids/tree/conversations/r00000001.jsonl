@@ -1,0 +1,7 @@
+{"conversationId":"r00000001","sequence":1,"at":"2026-01-01T00:00:01.000Z","type":"conversation.info"}
+{"conversationId":"r00000001","sequence":2,"at":"2026-01-01T00:00:02.000Z","type":"turn.user","message":"hello"}
+{"conversationId":"r00000001","sequence":3,"at":"2026-01-01T00:00:03.000Z","type":"turn.start","turnSequence":2,"instructions":"Be brief."}
+{"conversationId":"r00000001","sequence":4,"at":"2026-01-01T00:00:04.000Z","type":"service.audit","service":"chat","event":"chat.request","payload":{"callId":"m1"}}
+{"conversationId":"r00000001","sequence":5,"at":"2026-01-01T00:00:05.000Z","type":"service.audit","service":"chat","event":"chat.response","payload":{"callId":"m1","status":"completed"}}
+{"conversationId":"r00000001","sequence":6,"at":"2026-01-01T00:00:06.000Z","type":"tool.request","callId":"c1","name":"lookup","arguments":{},"kind":"write"}
+{"conversationId":"r00000001","sequence":7,"at":"2026-01-01T00:00:07.000Z","type":"tool.decision","callIds":["c1","c1"],"decision":"approve"}

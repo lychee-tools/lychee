@@ -1,0 +1,12 @@
+{
+  "description": "Reasoning and itemIds on projection records.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 8,
+    "partialTail": false
+  }
+}

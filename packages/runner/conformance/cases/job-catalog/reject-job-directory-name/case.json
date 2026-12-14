@@ -1,0 +1,11 @@
+{
+  "description": "Job directory names are Job slugs.",
+  "operation": {
+    "name": "admit-job",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

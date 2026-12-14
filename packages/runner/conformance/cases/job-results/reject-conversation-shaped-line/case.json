@@ -1,0 +1,11 @@
+{
+  "description": "A Conversation info line is not a Job result.",
+  "operation": {
+    "name": "read-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "description": "One call can carry several events from its owner.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 4,
+    "terminal": true
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "description": "A new Conversation has the info line only.",
+  "operation": {
+    "name": "read-conversation-results",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "results": 0
+  }
+}

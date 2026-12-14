@@ -1,0 +1,12 @@
+{
+  "description": "Recovery closes open calls and ends the turn as INTERRUPTED.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 10,
+    "partialTail": false
+  }
+}

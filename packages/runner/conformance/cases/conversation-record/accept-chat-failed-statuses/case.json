@@ -1,0 +1,12 @@
+{
+  "description": "Non-completed chat responses carry an error object.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 6,
+    "partialTail": false
+  }
+}

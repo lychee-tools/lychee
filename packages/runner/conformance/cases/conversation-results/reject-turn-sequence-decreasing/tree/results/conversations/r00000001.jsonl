@@ -1,0 +1,3 @@
+{"type":"conversation.info","conversationId":"r00000001","createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}
+{"type":"run.result","conversationId":"r00000001","turnSequence":5,"startedAt":"2026-01-01T00:00:01.000Z","endedAt":"2026-01-01T00:00:02.000Z","summary":{"chat":{"n":1}},"status":"completed"}
+{"type":"run.result","conversationId":"r00000001","turnSequence":3,"startedAt":"2026-01-01T00:00:01.000Z","endedAt":"2026-01-01T00:00:02.000Z","summary":{"chat":{"n":1}},"status":"completed"}

@@ -1,0 +1,12 @@
+{
+  "description": "The service name is any well-formed string, including empty.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 3,
+    "terminal": true
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "description": "A byte order mark before the info line is invalid.",
+  "operation": {
+    "name": "read-conversation-results",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}
