@@ -60,8 +60,9 @@ const envelope = freezeSchema(Type.Union([...coreSchemas, conversationAuditEnvel
 type AuditHeader = Omit<Static<typeof conversationAuditEnvelope>, "service" | "event" | "payload">;
 export type ConversationRecord<S extends ServiceDefinitions = ServiceDefinitions, E extends ChatAuditEntry = ChatAuditEntry> =
   WithServiceAudits<Static<typeof envelope>, S> | (AuditHeader & { service: typeof CHAT_SOURCE } & E);
-export const conversationRecordSchema = freezeSchema(Object.assign(Type.Unsafe<ConversationRecord>({ ...envelope }), schemaOptions, {
-  anyOf: [...coreSchemas, conversationAuditEnvelope, chatRequestAudit, chatResponseAudit],
+// `Type.Unsafe` only annotates the static type; build the complete schema first and never mutate its result.
+export const conversationRecordSchema = freezeSchema(Type.Unsafe<ConversationRecord>({
+  ...envelope, ...schemaOptions, anyOf: [...coreSchemas, conversationAuditEnvelope, chatRequestAudit, chatResponseAudit],
 }));
 const validator = Compile(conversationRecordSchema);
 export function checkConversationRecord(input: unknown): input is ConversationRecord { return checkCaptured(input, checkCapturedConversationRecord); }
