@@ -11,7 +11,7 @@ import { hangGuardMs } from "../hang-guard.ts";
 
 const run = promisify(execFile);
 test("public factories pass full schemas and descriptions to SDK rendering and report SDK failures", async t => {
-  const directory = await mkdtemp(join(tmpdir(), "remodel-sdk-render-"));
+  const directory = await mkdtemp(join(tmpdir(), "runner-sdk-render-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const sdk = import.meta.resolve("@earendil-works/pi-codemode");
   const runner = new URL("../../conversation/", import.meta.url).href;

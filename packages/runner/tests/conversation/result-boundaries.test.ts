@@ -110,7 +110,7 @@ test("strict summaries validate each result without folding metrics across turns
 });
 
 test("live invalid chat usage preserves completed raw turns and blocks subsequent summary publication", async t => {
-  const parent = await realpath(await mkdtemp(join(tmpdir(), "remodel-live-usage-")));
+  const parent = await realpath(await mkdtemp(join(tmpdir(), "runner-live-usage-")));
   const recordDirectory = join(parent, "history");
   t.after(async () => {
     try { await conversationTesting.releaseOwner(recordDirectory); }

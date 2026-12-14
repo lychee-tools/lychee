@@ -149,7 +149,7 @@ export type ConversationToolContext = import("../../index.ts").ConversationToolC
 export type AgentOptions = import("../../index.ts").AgentOptions;
 export { capturedFixtureTools, fixtureAgent } from "./operation-fixtures.ts";
 export async function conversationFixture(t: TestContext, options: Partial<ConversationRunnerOptions> = {}) {
-  const parent = await realpath(await mkdtemp(join(tmpdir(), "remodel-conversations-"))), recordDirectory = join(parent, "history"), ledgerFile = join(parent, "ledger.yaml");
+  const parent = await realpath(await mkdtemp(join(tmpdir(), "runner-conversations-"))), recordDirectory = join(parent, "history"), ledgerFile = join(parent, "ledger.yaml");
   await writeFile(ledgerFile, JSON.stringify({ procurements: [], transactions: [], fulfillments: [] }), { mode: 0o600 });
   const configuration: ConversationRunnerOptions = { recordDirectory, instructions: "Synthetic system", tools: [], ledgerFile, ...options };
   if (Object.hasOwn(options, "ledgerFile") && options.ledgerFile === undefined) delete configuration.ledgerFile;
