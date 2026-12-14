@@ -26,6 +26,6 @@
     "typescript-eslint": "8.75.0"
   },
   "allowScripts": {
-    "fs-ext@2.1.1": true
+    "fs-ext": true
   }
 }

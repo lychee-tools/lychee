@@ -12,7 +12,7 @@ npm ci --include=dev
 
 `--include=dev` installs devDependencies even when the environment sets `NODE_ENV=production` or `omit=dev`.
 
-Runner's `fs-ext` dependency compiles a native binding at install time, so install needs Python and a C++ compiler. npm 12 runs a dependency's install script only when `allowScripts` in the root `package.json` approves it; the root approves `fs-ext`.
+Runner's `fs-ext` dependency compiles a native binding at install time, so install needs Python and a C++ compiler. npm 12 runs a dependency's install script only when `allowScripts` in the root `package.json` approves it. The root approves `fs-ext` by name rather than by version: `allowScripts` accepts only exact versions or a bare name, and Dependabot bumps `fs-ext` without editing the field. The approval covers only that package's install script.
 
 ## Verify
 
@@ -34,6 +34,17 @@ npm run lint
 - CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same commands on pushes to `main` and on pull requests.
 
 Extend these checks with the project-specific acceptance described in each project's documentation.
+
+## Dependency updates
+
+[`.github/dependabot.yml`](.github/dependabot.yml) opens weekly pull requests: one for the minor and patch updates of npm dependencies, one for those of GitHub Actions, and one for each major update. `versioning-strategy: increase` raises each declared range to the new release, so the lockfile and the range floors move together. The config's comments give the reason for each ignored dependency.
+
+Dependabot does not read `peerDependencies`, so it never moves a peer floor; a maintainer raises it to the tested devDependency version on the Dependabot branch.
+
+Release policy for these pull requests:
+
+- Updates of devDependencies, of the lockfile alone, and of GitHub Actions change nothing consumers install and need no changeset.
+- An update that changes a published package's `dependencies` or `peerDependencies` changes what consumers install, so a maintainer adds a changeset to the Dependabot branch before merging. Use `patch` for a raised dependency floor and `minor` for a raised peer floor, with the migration note described in [Add a changeset](#add-a-changeset).
 
 ## Release
 

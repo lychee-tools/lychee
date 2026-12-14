@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    # The root package.json lists the workspaces; Dependabot reads each workspace manifest and the root lockfile.
+    directory: /
+    schedule:
+      interval: weekly
+    # Raise the declared range to each new release instead of widening it, so the floor tracks the tested version.
+    versioning-strategy: increase
+    ignore:
+      # Changesets versions the workspace packages and rewrites the ranges between them.
+      - dependency-name: "@lychee-tools/*"
+      # typescript-eslint caps TypeScript below 6.1; TypeScript 7 is tracked in issue #3.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
+      # The engine is Node 24, so @types/node stays on the 24 line.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    groups:
+      # Minor and patch updates arrive in one weekly pull request; each major update gets its own.
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
