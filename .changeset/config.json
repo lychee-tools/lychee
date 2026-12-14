@@ -2,8 +2,5 @@
   "changelog": "@changesets/cli/changelog",
   "access": "public",
   "baseBranch": "main",
-  "updateInternalDependencies": "patch",
-  "ignore": [
-    "@lychee-tools/runner"
-  ]
+  "updateInternalDependencies": "patch"
 }
