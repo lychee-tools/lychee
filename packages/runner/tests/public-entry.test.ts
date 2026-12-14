@@ -13,7 +13,7 @@ const runNode = promisify(execFile);
 
 test("the Runner public entry's static runtime and type graph stays independent of the host", () => {
   const root = resolve(import.meta.dirname, ".."), visited = new Set<string>();
-  const { dependencies } = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
+  const { dependencies, peerDependencies } = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")), declared = { ...dependencies, ...peerDependencies };
   const options = { moduleResolution: ts.ModuleResolutionKind.Bundler };
   const pending = [resolve(root, "index.ts")];
   while (pending.length) {
@@ -34,8 +34,8 @@ test("the Runner public entry's static runtime and type graph stays independent 
           pending.push(target.resolvedFileName);
         } else {
           const packageName = name.split("/").slice(0, name.startsWith("@") ? 2 : 1).join("/");
-          assert.ok(Object.hasOwn(dependencies, packageName) ||
-            (target?.packageId && Object.hasOwn(dependencies, target.packageId.name)), `${local}: ${name}`);
+          assert.ok(Object.hasOwn(declared, packageName) ||
+            (target?.packageId && Object.hasOwn(declared, target.packageId.name)), `${local}: ${name}`);
         }
       }
       ts.forEachChild(node, walk);
