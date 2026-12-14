@@ -51,6 +51,8 @@ Select the changed packages, choose the bump (`patch`, `minor`, or `major`, foll
 
 `npx changeset status` lists the pending changesets and the resulting bumps.
 
+A change that alters what consumers install, such as a new peer dependency or a higher peer range floor, is a `minor` or `major` change with migration notes in the changeset text. When a workspace bumps out of the range that another workspace lists as a peer or dependency, Changesets rewrites that range and gives the dependent a `patch` bump unless it has its own changeset.
+
 ### How a release happens
 
 1. After a pull request with changesets merges into `main`, the workflow opens or updates a **Version Packages** pull request as the release bot account (see [Release token](#release-token)). It bumps each package version, bumps internal dependents of a bumped package, updates `CHANGELOG.md`, deletes the consumed changesets, and refreshes `package-lock.json` so it records the new versions. The workflow runs `npm run version`.
