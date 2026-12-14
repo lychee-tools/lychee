@@ -12,7 +12,7 @@ npm ci --include=dev
 
 `--include=dev` installs devDependencies even when the environment sets `NODE_ENV=production` or `omit=dev`.
 
-Runner's `fs-ext` dependency compiles a native binding at install time, so install needs Python and a C++ compiler. npm 12 runs a dependency's install script only when `allowScripts` in the root `package.json` approves it; the root approves `fs-ext`.
+Runner's `fs-ext` dependency compiles a native binding at install time, so install needs Python and a C++ compiler. npm 12 runs a dependency's install script only when `allowScripts` in the root `package.json` approves it. The root approves `fs-ext` by name rather than by version: `allowScripts` accepts only exact versions or a bare name, and Dependabot bumps `fs-ext` without editing the field. The approval covers only that package's install script.
 
 ## Verify
 
@@ -21,6 +21,7 @@ From the repository root, run:
 ```bash
 npm run build
 npm run check:legal
+npm run check:peers
 npm test
 npm run typecheck
 npm run lint
@@ -30,10 +31,22 @@ npm run lint
 - `build` and `test` run the matching script in every workspace that defines it; add `--workspace <name>` to target one project, for example `npm test --workspace @lychee-tools/contract`.
 - `typecheck` checks every workspace's sources and tests in one pass through the root `tsconfig.json`, with Node.js types. Each workspace's own `tsconfig.json` builds its sources only.
 - The root `LICENSE` and `NOTICE` are the only committed copies. Each publishable workspace copies them in `prepack` and removes them in `postpack` with `scripts/legal-files.mjs`; `check:legal` packs every publishable workspace and verifies that the tarball carries both files unchanged and that no copies remain. `node scripts/legal-files.mjs check <directory>` applies the tarball check to every `.tgz` under a directory; the release `pack` job runs it on the tarballs it will publish.
+- `check:peers` verifies that each workspace's peer dependency is also a devDependency, so tests run against it, and that the peer floor is the tested version: devDependency `1.2.3` requires peer range `^1.2.3`.
 - `lint` runs ESLint on every TypeScript source. In `packages/runner` it also enforces that imports stay inside the package, npm packages, or Node built-ins, and that identities are named by kind (`runId`, not `id`).
 - CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same commands on pushes to `main` and on pull requests.
 
 Extend these checks with the project-specific acceptance described in each project's documentation.
+
+## Dependency updates
+
+[`.github/dependabot.yml`](.github/dependabot.yml) opens weekly pull requests: one for the minor and patch updates of npm dependencies, one for those of GitHub Actions, and one for each major update. `versioning-strategy: increase` raises each declared range to the new release, so the lockfile and the range floors move together. The config's comments give the reason for each ignored dependency.
+
+Dependabot does not read `peerDependencies`, so it never moves a peer floor. `check:peers` fails a pull request in which the tested devDependency and the peer floor differ; a maintainer then raises the peer range to match, on the Dependabot branch.
+
+Release policy for these pull requests:
+
+- Updates of devDependencies, of the lockfile alone, and of GitHub Actions change nothing consumers install and need no changeset.
+- An update that changes a published package's `dependencies` or `peerDependencies` changes what consumers install, so a maintainer adds a changeset to the Dependabot branch before merging. Use `patch` for a raised dependency floor and `minor` for a raised peer floor, with the migration note described in [Add a changeset](#add-a-changeset).
 
 ## Release
 
