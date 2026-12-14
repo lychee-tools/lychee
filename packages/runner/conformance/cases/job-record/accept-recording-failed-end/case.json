@@ -1,0 +1,12 @@
+{
+  "description": "RECORDING_FAILED is a valid failed code.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 2,
+    "terminal": true
+  }
+}

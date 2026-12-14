@@ -1,0 +1,12 @@
+{
+  "description": "An INVALID_ARGUMENT failure without start or decision may close any open call.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 11,
+    "partialTail": false
+  }
+}

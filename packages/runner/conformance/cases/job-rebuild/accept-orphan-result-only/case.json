@@ -1,0 +1,11 @@
+{
+  "description": "A Job known only by its result file rebuilds to an empty collection.",
+  "operation": {
+    "name": "rebuild-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "accept",
+    "results": 0
+  }
+}

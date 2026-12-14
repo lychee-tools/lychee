@@ -1,0 +1,11 @@
+{
+  "description": "summary values are any safe JSON.",
+  "operation": {
+    "name": "read-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "accept",
+    "results": 1
+  }
+}

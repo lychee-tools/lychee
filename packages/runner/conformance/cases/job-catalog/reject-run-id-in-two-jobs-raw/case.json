@@ -1,0 +1,11 @@
+{
+  "description": "A runId names one raw file across all Jobs.",
+  "operation": {
+    "name": "admit-job",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

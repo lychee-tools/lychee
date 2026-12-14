@@ -1,0 +1,12 @@
+{
+  "description": "Chat callIds are unique per turn.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 13,
+    "partialTail": false
+  }
+}

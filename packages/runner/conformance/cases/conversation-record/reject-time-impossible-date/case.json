@@ -1,0 +1,11 @@
+{
+  "description": "Local dates are real calendar dates.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

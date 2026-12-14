@@ -1,0 +1,12 @@
+{
+  "description": "service.audit payload is optional.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 3,
+    "terminal": true
+  }
+}

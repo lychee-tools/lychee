@@ -1,0 +1,11 @@
+{
+  "description": "Summary numbers keep -0.",
+  "operation": {
+    "name": "read-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "accept",
+    "results": 1
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "description": "job.start.jobId must equal the directory name.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

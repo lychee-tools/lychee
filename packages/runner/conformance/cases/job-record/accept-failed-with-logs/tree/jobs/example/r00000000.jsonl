@@ -1,0 +1,8 @@
+{"runId":"r00000000","sequence":1,"at":"2026-01-01T00:00:01.000Z","type":"job.start","jobId":"example"}
+{"runId":"r00000000","sequence":2,"at":"2026-01-01T00:00:02.000Z","type":"job.log","level":"info","event":"step","payload":{"count":3,"nested":[null,false,0,"x"]}}
+{"runId":"r00000000","sequence":3,"at":"2026-01-01T00:00:03.000Z","type":"job.log","level":"warning","event":"careful"}
+{"runId":"r00000000","sequence":4,"at":"2026-01-01T00:00:04.000Z","type":"job.log","level":"error","event":"bad"}
+{"runId":"r00000000","sequence":5,"at":"2026-01-01T00:00:05.000Z","type":"service.audit","service":"svc","event":"svc.request","payload":{"callId":"c1","a":1}}
+{"runId":"r00000000","sequence":6,"at":"2026-01-01T00:00:06.000Z","type":"service.audit","service":"svc","event":"svc.response","payload":{"callId":"c1","ok":true}}
+{"runId":"r00000000","sequence":7,"at":"2026-01-01T00:00:07.000Z","type":"runner.log","level":"error","event":"diag","payload":{"code":"EIO"}}
+{"runId":"r00000000","sequence":8,"at":"2026-01-01T00:00:08.000Z","type":"job.end","status":"failed","errorCode":"JOB_FAILED","errorMessage":"boom"}

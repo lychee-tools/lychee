@@ -1,0 +1,12 @@
+{
+  "description": "Call ownership resets with every turn.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 9,
+    "partialTail": false
+  }
+}

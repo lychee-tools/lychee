@@ -1,0 +1,11 @@
+{
+  "description": "Job lifecycle types are not Conversation records.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

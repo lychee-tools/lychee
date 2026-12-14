@@ -1,0 +1,11 @@
+{
+  "description": "runId uses identity characters.",
+  "operation": {
+    "name": "read-job-results",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

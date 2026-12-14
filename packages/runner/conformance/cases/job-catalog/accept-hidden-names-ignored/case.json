@@ -1,0 +1,11 @@
+{
+  "description": "Names starting with a dot are ignored.",
+  "operation": {
+    "name": "job-run-id-taken",
+    "runId": "r00000009"
+  },
+  "expect": {
+    "outcome": "accept",
+    "taken": false
+  }
+}

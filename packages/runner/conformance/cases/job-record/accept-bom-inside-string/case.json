@@ -1,0 +1,12 @@
+{
+  "description": "U+FEFF inside a JSON string is ordinary content, kept as is.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 3,
+    "terminal": true
+  }
+}

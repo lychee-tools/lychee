@@ -1,0 +1,33 @@
+{
+  "name": "@lychee-tools/runner",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./schemas/*.schema.json": "./schemas/*.schema.json"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "os": ["darwin", "linux"],
+  "scripts": {
+    "generate:schemas": "node --experimental-strip-types ./scripts/generate-schemas.ts",
+    "test": "node --experimental-strip-types --import ./tests/fixtures/deny-network.ts --test --test-concurrency=4 \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --project tsconfig.json --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@earendil-works/pi-codemode": "^1.3.0",
+    "@lychee-tools/contract": "^0.1.0",
+    "@types/json-schema": "^7.0.15",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "fs-ext": "^2.1.1",
+    "typebox": "^1.3.37"
+  },
+  "devDependencies": {
+    "@types/fs-ext": "^2.0.3",
+    "@types/node": "^24.19.2",
+    "typescript": "^6.0.3"
+  }
+}

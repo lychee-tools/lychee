@@ -1,0 +1,10 @@
+{
+  "description": "Raw files and results of one Job agree.",
+  "operation": {
+    "name": "admit-job",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "accept"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "description": "Raw file names carry an identity before .jsonl.",
+  "operation": {
+    "name": "admit-job",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

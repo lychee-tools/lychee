@@ -1,0 +1,11 @@
+{
+  "description": "turnSequence values need only increase.",
+  "operation": {
+    "name": "read-conversation-results",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "results": 2
+  }
+}

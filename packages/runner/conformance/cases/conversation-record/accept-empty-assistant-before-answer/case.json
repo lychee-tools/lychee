@@ -1,0 +1,12 @@
+{
+  "description": "An empty assistant message is valid text, a later non-blank one gives the answer.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 8,
+    "partialTail": false
+  }
+}

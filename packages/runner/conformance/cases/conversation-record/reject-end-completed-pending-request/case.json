@@ -1,0 +1,11 @@
+{
+  "description": "A completed turn has no unanswered chat.request.",
+  "operation": {
+    "name": "read-conversation-records",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

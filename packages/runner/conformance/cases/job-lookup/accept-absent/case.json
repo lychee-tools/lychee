@@ -1,0 +1,11 @@
+{
+  "description": "A runId in no result file returns no result.",
+  "operation": {
+    "name": "get-run-result",
+    "runId": "r00000009"
+  },
+  "expect": {
+    "outcome": "accept",
+    "jobId": null
+  }
+}

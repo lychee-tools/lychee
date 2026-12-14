@@ -1,0 +1,11 @@
+{
+  "description": "The info line has updatedAt equal to createdAt.",
+  "operation": {
+    "name": "read-conversation-results",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "description": "Logs, audit pairs and a failed end.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "accept",
+    "records": 8,
+    "terminal": true
+  }
+}

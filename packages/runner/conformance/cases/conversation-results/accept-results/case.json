@@ -1,0 +1,11 @@
+{
+  "description": "Results follow the info line with increasing turnSequence.",
+  "operation": {
+    "name": "read-conversation-results",
+    "conversationId": "r00000001"
+  },
+  "expect": {
+    "outcome": "accept",
+    "results": 3
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "description": "A corrupt raw file fails the whole rebuild.",
+  "operation": {
+    "name": "rebuild-all-job-results"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

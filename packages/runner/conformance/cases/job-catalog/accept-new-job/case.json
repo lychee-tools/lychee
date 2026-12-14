@@ -1,0 +1,10 @@
+{
+  "description": "A Job with no files is admitted; its empty results file is published first.",
+  "operation": {
+    "name": "admit-job",
+    "jobId": "example"
+  },
+  "expect": {
+    "outcome": "accept"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "description": "A byte order mark before a later line's JSON text is invalid.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "description": "Rebuilding without a jobId covers every known Job: one with only an empty jobs/<jobId>/ directory, one with run files and no result file, and one with only a result file.",
+  "operation": {
+    "name": "rebuild-all-job-results"
+  },
+  "expect": {
+    "outcome": "accept",
+    "resultFiles": [
+      "example",
+      "orphan",
+      "quiet"
+    ]
+  }
+}

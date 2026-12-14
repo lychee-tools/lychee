@@ -1,0 +1,2 @@
+{"conversationId":"r00000001","sequence":1,"at":"2026-01-01T00:00:01.000Z","type":"conversation.info"}
+{"conversationId":"r00000001","sequence":2,"at":"2026-01-01T00:00:02.000Z","type":"runner.log","level":"info","event":"x"}

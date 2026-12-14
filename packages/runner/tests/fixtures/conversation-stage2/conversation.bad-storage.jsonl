@@ -1,0 +1,9 @@
+{"type":"conversation.info","conversationId":"r00000002","sequence":1,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"turn.user","message":"Turn with one-sided responses, a write group, and missing usage","conversationId":"r00000002","sequence":2,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"turn.start","turnSequence":2,"instructions":"Synthetic stage 2 fixtures only.","conversationId":"r00000002","sequence":3,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"chat","event":"chat.response","payload":{"callId":"model-one","elapsedMs":1,"status":"completed"},"conversationId":"r00000002","sequence":4,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"tool.request","callId":"write-a","name":"fixture_write","arguments":{},"kind":"write","conversationId":"r00000002","sequence":5,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"tool.request","callId":"write-b","name":"fixture_write","arguments":{},"kind":"write","conversationId":"r00000002","sequence":6,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"tool.decision","callIds":["write-a","write-b"],"decision":"approve","reason":"synthetic","conversationId":"r00000002","sequence":7,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"storage","event":"storage.beforeCommit","payload":{"callId":"storage-a","changed":true},"conversationId":"r00000002","sequence":8,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"storage","event":"storage.afterTransaction","payload":{"callId":"storage-a","outcome":"unchanged"},"conversationId":"r00000002","sequence":9,"at":"2026-10-10T12:00:00.000Z"}

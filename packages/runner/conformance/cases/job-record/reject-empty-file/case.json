@@ -1,0 +1,11 @@
+{
+  "description": "A zero-byte file has no job.start.",
+  "operation": {
+    "name": "read-job-records",
+    "runId": "r00000000"
+  },
+  "expect": {
+    "outcome": "reject",
+    "errorClass": "INVALID_DATA"
+  }
+}
