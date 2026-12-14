@@ -4,11 +4,11 @@ A Job defines a task that can be called repeatedly. The definition specifies wha
 
 ## Job definition
 
-`jobId` is a stable slug of at most 128 characters matching `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`. Runs with the same ID share a history group. `execute(clients, logger)` returns `Promise<void>` and waits for any work it starts before returning. Runner injects `clients` by registration name. The Job calls a client with `await clients.<source>.<operation>({ ... })` and leaves Service client construction and disposal to Runner. Use the asynchronous `logger` to persist logs. See the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-and-operation) for the Service shape and [Runner](README.md#service-registration-and-audit-sources) for registration.
+`jobId` is a stable slug of at most 128 characters matching `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`. Runs with the same ID share a history group. `execute(clients, logger)` returns `Promise<void>` and waits for any work it starts before returning. Runner injects `clients` by registration name. The Job calls a client with `await clients.<source>.<operation>({ ... })` and leaves Service client construction and disposal to Runner. Use the asynchronous `logger` to persist logs. See the [Service contract](../contract/README.md#service-and-operation) for the Service shape and [Runner](README.md#service-registration-and-audit-sources) for registration.
 
 ### Define a Job
 
-Define the example Service in `counter.ts`. See the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-and-operation) for the Service shape and author obligations.
+Define the example Service in `counter.ts`. See the [Service contract](../contract/README.md#service-and-operation) for the Service shape and author obligations.
 
 ```ts
 import { Type } from "typebox";

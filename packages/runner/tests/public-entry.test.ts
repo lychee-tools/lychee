@@ -56,7 +56,7 @@ test("public Job execution and Conversation queries work without loading host mo
     const entry = ${JSON.stringify(entry)}, root = ${JSON.stringify(root)};
     registerHooks({ resolve(specifier, context, next) {
       const resolved = next(specifier, context), { url } = resolved;
-      if (context.parentURL?.startsWith(root) && url.startsWith('file:') && !url.includes('/node_modules/')) {
+      if (context.parentURL?.startsWith(root) && url.startsWith('file:') && specifier.startsWith('.') && !url.includes('/node_modules/')) {
         assert(url.startsWith(root) && !url.startsWith(root + 'tests/'), 'Unexpected dependency: ' + url);
       }
       assert.doesNotMatch(url, /(?:pi-ai|gmcli|pdf-lib)/);

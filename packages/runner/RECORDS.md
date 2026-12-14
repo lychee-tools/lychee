@@ -422,7 +422,7 @@ If the record directory, `locks/`, or the lock file is replaced while the lock i
 JSON Schema expresses single-line structure only. The written rules and shared conformance cases specify relationships and lifecycle (such as the first info line in a [Conversation result file](#conversation-results-resultsconversationsconversationidjsonl)), calendar validity, callId rules, budgets, and line length. Tests ensure the checked-in files match what the code generates. After changing a schema in code, regenerate the files with:
 
 ```sh
-npm --prefix lib/runner run generate:schemas
+npm run generate:schemas --workspace @lychee-tools/runner
 ```
 
 ### Shared conformance cases

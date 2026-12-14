@@ -304,7 +304,7 @@ test("Runner public surface is minimal and production sources have no business i
   ]);
   assert.deepEqual(Object.keys(Runner.createJobRunner({ recordDirectory: "/private/fixture", services: {  } })).sort(), ["getRunResult", "listJobs", "listRunResults", "rebuildJobResults", "run", "subscribeRecords"]);
   const runtimeImports: string[] = [];
-  const files = readdirSync(root, { recursive: true }).map(String).filter(name => name.endsWith(".ts") && !name.startsWith("tests/"));
+  const files = readdirSync(root, { recursive: true }).map(String).filter(name => name.endsWith(".ts") && !/^(?:tests|dist|node_modules)\//.test(name));
   assert.ok(files.includes("store/catalog.ts") && files.includes("job/services.ts") && files.includes("conversation/runner.ts"));
   for (const name of files) {
     const path = resolve(root, name), source = ts.createSourceFile(name, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);

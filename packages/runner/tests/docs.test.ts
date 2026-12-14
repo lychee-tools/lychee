@@ -10,7 +10,7 @@ import { checkConversationRecord } from "../index.ts";
 import { checkJobRunResult } from "../job/result-schema.ts";
 import { checkConversationInfo, checkConversationRunResult } from "../conversation/results.ts";
 
-const root = resolve(import.meta.dirname, ".."), names = ["README.md", "JOB.md", "CONVERSATION.md", "RECORDS.md"];
+const root = resolve(import.meta.dirname, ".."), repository = resolve(root, "../.."), names = ["README.md", "JOB.md", "CONVERSATION.md", "RECORDS.md"];
 const documents = names.map(name => ({ name, text: readFileSync(resolve(root, name), "utf8") }));
 const slug = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
 function headings(text: string): string[] {
@@ -36,7 +36,7 @@ test("split Runner documentation has valid links, complete fences and current JS
       const href = match[1]; if (/^[a-z]+:\/\//.test(href)) continue;
       const [relative, anchor] = href.split("#"), target = relative ? resolve(dirname(resolve(root, name)), relative) : resolve(root, name);
       if (target !== root && !target.startsWith(root + sep)) {
-        assert.ok(name === "CONVERSATION.md", `${name}: link outside Runner: ${href}`);
+        assert.ok(target.startsWith(repository + sep), `${name}: link outside the repository: ${href}`);
       }
       assert.ok(existsSync(target), `${name}: ${href}`);
       if (anchor) assert.ok(headings(readFileSync(target, "utf8")).includes(decodeURIComponent(anchor)), `${name}: ${href}`);

@@ -14,7 +14,7 @@ test("committed JSON Schema files match the code schemas", () => {
   const committed = readdirSync(directory).sort();
   assert.deepEqual(committed, Object.keys(expected).sort());
   for (const [name, text] of Object.entries(expected)) {
-    assert.equal(readFileSync(resolve(directory, name), "utf8"), text, `${name} is stale: run npm --prefix lib/runner run generate:schemas`);
+    assert.equal(readFileSync(resolve(directory, name), "utf8"), text, `${name} is stale: run npm run generate:schemas --workspace @lychee-tools/runner`);
   }
 });
 

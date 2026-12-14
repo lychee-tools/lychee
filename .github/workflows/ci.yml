@@ -22,3 +22,4 @@ jobs:
       - run: npm run check:legal
       - run: npm test
       - run: npm run typecheck
+      - run: npm run lint

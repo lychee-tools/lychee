@@ -6,7 +6,7 @@ Runner is a server-side Node.js library for execution and recording. Use **JobRu
 
 Runner supports Node.js 24 or later on macOS (`darwin`) and Linux. The `fs-ext` dependency used for [POSIX file locks](RECORDS.md#locking-mechanism) is compiled by `node-gyp` at install time and requires Python and a C++ compiler.
 
-[package.json](package.json) declares Runner's dependencies. In this repository, run `npm ci --include=dev` from the root to install dependencies and link the Runner workspace as `@lychee-tools/runner`.
+Install the package with `npm install @lychee-tools/runner`. [package.json](package.json) declares Runner's dependencies, including the [Service contract](../contract/README.md). Since npm 12, a dependency's install script runs only when the consuming project approves it, and `fs-ext` fails to load without its compiled binding: approve it with `npm install-scripts approve fs-ext` or `"allowScripts": { "fs-ext@2.1.1": true }` in the consuming `package.json`.
 
 ## Concepts
 
@@ -14,12 +14,12 @@ Runner supports Node.js 24 or later on macOS (`darwin`) and Linux. The `fs-ext` 
 - A **Conversation** is a persistent conversation identified by a `conversationId`. Each ordinary user input creates a **ConversationRun**, identified by `(conversationId, turnSequence)`. Approval continues the same turn.
 - A **Service** supplies clients and audit evidence to Jobs and Conversations.
 - A **RunRecord** is a persisted fact about execution. A **RunResult** is the published result of a run, derived once its complete terminal state has been recorded. A **Summary** aggregates published results. A Job's `RunResult` provides [business log counts by level](RECORDS.md#job-results-resultsjobsjobidjsonl). Consult the raw records to verify execution and side effects, even if the result has not been published.
-- **Identity naming**: In code and docs, qualify every identity by kind (`jobId`, `runId`, `conversationId`, `callId`, `itemId`, and so on) rather than using `id` alone. ESLint enforces this convention for local identifiers in `lib/runner`; the `id` property of external protocol objects is unaffected.
+- **Identity naming**: In code and docs, qualify every identity by kind (`jobId`, `runId`, `conversationId`, `callId`, `itemId`, and so on) rather than using `id` alone. ESLint enforces this convention for local identifiers in this package's source; the `id` property of external protocol objects is unaffected.
 - The **record directory** is the private local directory designated by `recordDirectory`. It stores raw records, published results, and lock files. Its on-disk format is defined by the language-independent [RunRecord storage specification](RECORDS.md).
 
 ## Service registration and audit sources
 
-Both JobRunner and ConversationRunner take a Service registry as `services`. Jobs access clients by registration name through `execute(clients, logger)`; Conversation tools access them by registration name through `context.clients`. Each registration key is both the `service` source name in that Service's audit records and the key in the published `summary`. The corresponding Service's `summarizeAudit` produces the summary value. See the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) for the Service shape, Operation schemas, and Service author obligations.
+Both JobRunner and ConversationRunner take a Service registry as `services`. Jobs access clients by registration name through `execute(clients, logger)`; Conversation tools access them by registration name through `context.clients`. Each registration key is both the `service` source name in that Service's audit records and the key in the published `summary`. The corresponding Service's `summarizeAudit` produces the summary value. See the [Service contract](../contract/README.md) for the Service shape, Operation schemas, and Service author obligations.
 
 Runner creates clients in the order returned by `Object.entries(services)` over the registry's own enumerable string keys. The executor snapshots the definitions and uses the snapshot at runtime. The host decides which capabilities to register and supplies credentials and resource paths.
 
@@ -29,20 +29,20 @@ See [Job](JOB.md#execution-interface-and-lifecycle) and [Conversation](CONVERSAT
 
 ## Public API
 
-The code entry for Runner is `@lychee-tools/runner`, which maps to [index.ts](index.ts). It provides the APIs and types for Job and Conversation execution, queries, record observation, and maintenance. The [record JSON Schemas](RECORDS.md#json-schema) are available as raw JSON at `@lychee-tools/runner/schemas/<name>.schema.json`. Code outside Runner accesses it through these package entries. ESLint enforces this boundary.
+The code entry for Runner is `@lychee-tools/runner`, which provides the APIs and types for Job and Conversation execution, queries, record observation, and maintenance. The [record JSON Schemas](RECORDS.md#json-schema) are available as raw JSON at `@lychee-tools/runner/schemas/<name>.schema.json`. These package entries are the only public paths.
 
 | To | See |
 | --- | --- |
 | Define, run, and observe a Job | [JobRunner](JOB.md) |
 | Create, run, and observe a Conversation, and connect tools | [ConversationRunner](CONVERSATION.md) |
-| Supply clients and audit evidence to Jobs and Conversations | [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) |
+| Supply clients and audit evidence to Jobs and Conversations | [Service contract](../contract/README.md) |
 | Query Job results, subscribe to raw Job records, or rebuild Job results | [Job queries, subscriptions, and rebuilding](JOB.md#job-queries-subscriptions-and-rebuilding) |
 | Query Conversation results, subscribe to raw records, or rebuild results | [Conversation queries and subscriptions](CONVERSATION.md#conversation-queries-and-subscriptions), [Rebuilding Conversation results](CONVERSATION.md#rebuilding-conversation-results) |
 | Read or write a record directory, including from another language: directory layout, record formats, write and read protocols, and locks | [RunRecord storage specification](RECORDS.md), [JSON Schema](RECORDS.md#json-schema), [Shared conformance cases](conformance/cases/) |
 | Interpret validated records delivered by subscriptions (`JobRecord` or `ConversationRecord`) | [JobRecord type](JOB.md#jobrecord-type), [Conversation record validation](CONVERSATION.md#conversation-record-validation) |
 | Handle Runner errors and diagnostics | [RunnerError and diagnostics](#runnererror-and-diagnostics) |
 
-The standalone [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) supplies the core Service types and the Chat protocol.
+The standalone [Service contract](../contract/README.md) supplies the core Service types and the Chat protocol.
 
 ## RunnerError and diagnostics
 
@@ -66,12 +66,4 @@ Runner captures snapshots from own data properties of JavaScript inputs without 
 
 ## Verification
 
-After installing the root dependencies, run from the repository root:
-
-```sh
-npm --prefix lib/runner test
-npm --prefix lib/runner run typecheck
-npm --prefix lib/runner run lint
-```
-
-The root script `npm run test:runner` delegates to Runner's `test` script. `lint` uses the repository ESLint configuration. Runner tests use this project's synthetic Services, Chat doubles, and temporary directories, and preload an offline HTTP guard. Verification covers execution, recording, queries, rebuilding, and agreement between the [shared conformance cases](RECORDS.md#shared-conformance-cases) and the [JSON Schemas](RECORDS.md#json-schema). Source and tests import from this directory, npm packages, and Node built-ins; ESLint enforces this boundary. Host applications use the public entries in their own verification suites to check Service registration, audit interpretation, and adapter integration.
+[CONTRIBUTING](../../CONTRIBUTING.md) lists the commands that verify this package with the rest of the repository; `npm test --workspace @lychee-tools/runner` runs only Runner's tests. Runner tests use synthetic Services, Chat doubles, and temporary directories, and preload an offline HTTP guard. Verification covers execution, recording, queries, rebuilding, and agreement between the [shared conformance cases](RECORDS.md#shared-conformance-cases) and the [JSON Schemas](RECORDS.md#json-schema). Source and tests import from this directory, npm packages, and Node built-ins; ESLint enforces this boundary. Host applications use the public entries in their own verification suites to check Service registration, audit interpretation, and adapter integration.

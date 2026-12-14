@@ -10,7 +10,7 @@ An open-source toolkit for running LLM jobs and conversations with persistent hi
 | Path | npm package | Status | Purpose |
 | --- | --- | --- | --- |
 | [`packages/contract`](packages/contract/README.md) | `@lychee-tools/contract` | Available | The service contract. Service authors depend on this package. |
-| `packages/runner` | `@lychee-tools/runner` | Planned | Runs jobs and keeps durable conversations. |
+| [`packages/runner`](packages/runner/README.md) | `@lychee-tools/runner` | Not yet published | Runs jobs and keeps durable conversations. |
 | `services/<name>` | `@lychee-tools/service-<name>` | Planned | Services such as Gmail or LLM, injected into jobs and conversations. |
 
 ## Contributing
