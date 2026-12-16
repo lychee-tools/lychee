@@ -1,5 +1,11 @@
 # @lychee-tools/contract
 
+## 0.2.2
+
+### Patch Changes
+
+- d77e58e: Link the Service and Job documentation to runnable examples of JobRunner, including audit summaries and result queries.
+
 ## 0.2.1
 
 ### Patch Changes
