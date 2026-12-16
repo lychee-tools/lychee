@@ -25,14 +25,16 @@ npm run check:peers
 npm test
 npm run typecheck
 npm run lint
+npm run test:examples
 ```
 
 - Run `npm run build` first: workspaces resolve one another through their built `dist` output, and packing includes it.
 - `build` and `test` run the matching script in every workspace that defines it; add `--workspace <name>` to target one project, for example `npm test --workspace @lychee-tools/contract`.
-- `typecheck` checks every workspace's sources and tests in one pass through the root `tsconfig.json`, with Node.js types. Each workspace's own `tsconfig.json` builds its sources only.
+- `typecheck` checks workspace sources and tests through the root `tsconfig.json` and the [Job examples](examples/README.md) through their consumer configuration. Each workspace's own `tsconfig.json` builds its sources only.
 - The root `LICENSE` and `NOTICE` are the only committed copies. Each publishable workspace copies them in `prepack` and removes them in `postpack` with `scripts/legal-files.mjs`; `check:legal` packs every publishable workspace and verifies that the tarball carries both files unchanged and that no copies remain. `node scripts/legal-files.mjs check <directory>` applies the tarball check to every `.tgz` under a directory; the release `pack` job runs it on the tarballs it will publish.
 - `check:peers` verifies that each workspace's peer dependency is also a devDependency, so tests run against it, and that the peer floor is the tested version: devDependency `1.2.3` requires peer range `^1.2.3`.
 - `lint` runs ESLint on every TypeScript source. In `packages/runner` it also enforces that imports stay inside the package, npm packages, or Node built-ins, and that identities are named by kind (`runId`, not `id`).
+- `test:examples` builds and packs Contract and Runner, installs both tarballs and `typebox` in a temporary consumer project, and builds the native `fs-ext` dependency. It checks the Job examples and shipped declarations with strict TypeScript (`NodeNext`), runs both examples, and validates their JSONL files against Runner's packed JSON Schemas. The examples project is private and outside the workspaces and release process.
 - CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same commands on pushes to `main` and on pull requests.
 
 Extend these checks with the project-specific acceptance described in each project's documentation.

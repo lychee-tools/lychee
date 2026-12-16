@@ -16,41 +16,7 @@ An audit payload is optional. When supplied, it must be a safe JSON object: an o
 
 Await `audit` before reporting operation success. A rejected acknowledgement is a recording failure, not evidence that an attempted side effect did not happen.
 
-Save this example as `counter.ts`.
-
-```ts
-import { Type } from "typebox";
-import { defineService, type AuditCallback } from "@lychee-tools/contract";
-
-type EmptyRequest = Readonly<Record<string, never>>;
-type CounterAuditEntry = { event: "counter.read"; payload: Record<string, never> };
-interface CounterClient extends AsyncDisposable { read(request: EmptyRequest): Promise<number>; }
-
-export function createCounterService(value: number) {
-  return defineService({
-    description: "Read a scoped counter.",
-    async createClient(audit: AuditCallback<CounterAuditEntry>): Promise<CounterClient> {
-      return {
-        async read(_request) {
-          await audit({ event: "counter.read", payload: {} });
-          return value;
-        },
-        async [Symbol.asyncDispose]() {},
-      };
-    },
-    async summarizeAudit(entries: AsyncIterable<CounterAuditEntry>) {
-      let reads = 0;
-      for await (const entry of entries) if (entry.event === "counter.read") reads++;
-      return { reads };
-    },
-    operations: { read: {
-      description: "Return the current counter.", kind: "read",
-      inputSchema: Type.Unsafe<EmptyRequest>(Type.Object({}, { additionalProperties: false })),
-      outputSchema: Type.Number(),
-    } },
-  });
-}
-```
+See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) for a read operation that records an audit before returning and derives its summary from the audit stream.
 
 ## How a Service is used
 
