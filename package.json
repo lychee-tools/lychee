@@ -12,6 +12,7 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
+    "test:examples": "node scripts/test-examples.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "check:legal": "node scripts/legal-files.mjs check",
     "check:peers": "node scripts/check-peers.mjs",

@@ -8,6 +8,6 @@
     "moduleResolution": "Bundler",
     "esModuleInterop": true
   },
-  "include": ["packages/*/**/*.ts", "services/*/**/*.ts"],
+  "include": ["packages/*/**/*.ts", "services/*/**/*.ts", "examples/**/*.ts"],
   "exclude": ["**/node_modules", "**/dist"]
 }

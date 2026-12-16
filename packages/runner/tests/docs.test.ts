@@ -1,6 +1,6 @@
 /** Public Runner documentation is executable contract material, independent of internal file layout. */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, dirname, sep } from "node:path";
 import test from "node:test";
 import ts from "typescript";
@@ -29,11 +29,23 @@ const blocks = documents.flatMap(({ name, text }) => {
   });
 });
 
+function linkTargets(markdown: string): string[] {
+  return [...markdown.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map(([, href]) => href);
+}
+
+test("JOB.md links to the runnable Job examples", () => {
+  const links = linkTargets(documents.find(({ name }) => name === "JOB.md")!.text);
+  for (const file of ["examples/basic/counter.ts", "examples/basic/read-counter.ts", "examples/basic/run.ts", "examples/realistic/run.ts"]) {
+    assert.ok(links.includes(`https://github.com/lychee-tools/lychee/blob/main/${file}`), `JOB.md should link to ${file}`);
+    assert.ok(statSync(resolve(repository, file)).isFile(), file);
+  }
+});
+
 test("split Runner documentation has valid links, complete fences and current JSONL records", () => {
   for (const { name, text } of documents) {
     assert.equal((text.match(/^```/gm) ?? []).length, blocks.filter(block => block.name === name).length * 2, name);
-    for (const match of text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
-      const href = match[1]; if (/^[a-z]+:\/\//.test(href)) continue;
+    for (const href of linkTargets(text)) {
+      if (/^[a-z]+:\/\//.test(href)) continue;
       const [relative, anchor] = href.split("#"), target = relative ? resolve(dirname(resolve(root, name)), relative) : resolve(root, name);
       if (target !== root && !target.startsWith(root + sep)) {
         assert.ok(target.startsWith(repository + sep), `${name}: link outside the repository: ${href}`);
@@ -101,16 +113,11 @@ test("Runner TypeScript examples use the Runner entry and Service contract", () 
       render: name === "CONVERSATION.md" ? "declare function render(value:ConversationRecord):void;" : "declare function render(value:JobRecord):void;"
     };
     for (const [name, declaration] of Object.entries(ambient)) if (!declared.has(name) && new RegExp(`\\b${name}\\b`).test(code)) prefix += declaration + "\n";
-    // The named Service and Job examples are imported by the host composition example.
-    const moduleName = name !== "JOB.md" ? undefined
-      : code.includes("export function createCounterService(") ? "counter.ts"
-      : code.includes("export const readCounter") ? "read-counter.ts" : undefined;
-    const path = resolve(root, moduleName ?? `__docs_${name.replace(".", "_")}_${index}.ts`);
+    const path = resolve(root, `__docs_${name.replace(".", "_")}_${index}.ts`);
     assert.ok(!files.has(path), `Duplicate example module: ${path}`);
     files.set(path, prefix + code);
   }
   assert.ok(examples.length > 0);
-  for (const module of ["counter.ts", "read-counter.ts"]) assert.ok(files.has(resolve(root, module)), `JOB.md defines ${module}`);
   const options: ts.CompilerOptions = { noEmit: true, strict: true, skipLibCheck: true, target: ts.ScriptTarget.ESNext,
     module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, allowImportingTsExtensions: true, esModuleInterop: true };
   const host = ts.createCompilerHost(options), original = host.getSourceFile.bind(host), exists = host.fileExists.bind(host);

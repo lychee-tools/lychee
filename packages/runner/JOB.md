@@ -8,57 +8,7 @@ A Job defines a task that can be called repeatedly. The definition specifies wha
 
 ### Define a Job
 
-Define the example Service in `counter.ts`. See the [Service contract](../contract/README.md#service-and-operation) for the Service shape and author obligations.
-
-```ts
-import { Type } from "typebox";
-import { defineService, type AuditCallback } from "@lychee-tools/contract";
-
-type EmptyRequest = Readonly<Record<string, never>>;
-type CounterAuditEntry = { event: "counter.read"; payload: Record<string, never> };
-interface CounterClient extends AsyncDisposable { read(request: EmptyRequest): Promise<number>; }
-
-export function createCounterService(value: number) {
-  return defineService({
-    description: "Read a scoped counter.",
-    async createClient(audit: AuditCallback<CounterAuditEntry>): Promise<CounterClient> {
-      return {
-        async read(_request) {
-          await audit({ event: "counter.read", payload: {} });
-          return value;
-        },
-        async [Symbol.asyncDispose]() {},
-      };
-    },
-    async summarizeAudit(entries: AsyncIterable<CounterAuditEntry>) {
-      let reads = 0;
-      for await (const entry of entries) if (entry.event === "counter.read") reads++;
-      return { reads };
-    },
-    operations: { read: {
-      description: "Return the current counter.", kind: "read",
-      inputSchema: Type.Unsafe<EmptyRequest>(Type.Object({}, { additionalProperties: false })),
-      outputSchema: Type.Number(),
-    } },
-  });
-}
-```
-
-`read-counter.ts` derives the client type from the Service definition and declares only the registration name it needs:
-
-```ts
-import type { ClientsOf, Job } from "@lychee-tools/runner";
-import type { createCounterService } from "./counter.ts";
-
-type CounterClients = ClientsOf<{ counter: ReturnType<typeof createCounterService> }>;
-export const readCounter: Job<CounterClients> = {
-  jobId: "read-counter",
-  async execute({ counter }, logger) {
-    const count = await counter.read({});
-    await logger.info("Read complete", { count });
-  },
-};
-```
+The [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) exposes a scoped read. The [read-counter Job](https://github.com/lychee-tools/lychee/blob/main/examples/basic/read-counter.ts) derives the client type from the Service definition and declares only the registration name it needs.
 
 ### Job logging SDK
 
@@ -72,23 +22,7 @@ Log levels indicate severity and do not change the outcome. Throw an exception t
 
 ### Invocation example
 
-Register the [Service](README.md#service-registration-and-audit-sources) under the name the Job requires. The result below records a reading of 3 and a read count of 1.
-
-```ts
-import { createJobRunner } from "@lychee-tools/runner";
-import { createCounterService } from "./counter.ts";
-import { readCounter } from "./read-counter.ts";
-
-async function runCounter(recordDirectory: string) {
-  const runner = createJobRunner({
-    recordDirectory,
-    services: { counter: createCounterService(3) },
-  });
-  const result = await runner.run(readCounter);
-  console.log(result.runId, result.status, result.summary.counter.reads);
-  return result;
-}
-```
+The [counter invocation](https://github.com/lychee-tools/lychee/blob/main/examples/basic/run.ts) registers the Service under the name the Job requires and runs the Job. The [stock sync example](https://github.com/lychee-tools/lychee/blob/main/examples/realistic/run.ts) shows how to use two Services, handle a recorded failure, and query run results.
 
 ### Public API
 
