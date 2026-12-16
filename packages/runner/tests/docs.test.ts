@@ -1,6 +1,6 @@
 /** Public Runner documentation is executable contract material, independent of internal file layout. */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, dirname, sep } from "node:path";
 import test from "node:test";
 import ts from "typescript";
@@ -29,12 +29,22 @@ const blocks = documents.flatMap(({ name, text }) => {
   });
 });
 
+function linkTargets(markdown: string): string[] {
+  return [...markdown.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map(([, href]) => href);
+}
+
+test("JOB.md links to the runnable Job examples", () => {
+  const links = linkTargets(documents.find(({ name }) => name === "JOB.md")!.text);
+  for (const file of ["examples/basic/counter.ts", "examples/basic/read-counter.ts", "examples/basic/run.ts", "examples/realistic/run.ts"]) {
+    assert.ok(links.includes(`https://github.com/lychee-tools/lychee/blob/main/${file}`), `JOB.md should link to ${file}`);
+    assert.ok(statSync(resolve(repository, file)).isFile(), file);
+  }
+});
+
 test("split Runner documentation has valid links, complete fences and current JSONL records", () => {
   for (const { name, text } of documents) {
     assert.equal((text.match(/^```/gm) ?? []).length, blocks.filter(block => block.name === name).length * 2, name);
-    for (const match of text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
-      // Links to repository files outside the tarball also work from the published docs.
-      const href = match[1].replace(/^https:\/\/github\.com\/lychee-tools\/lychee\/blob\/main\//, "../../");
+    for (const href of linkTargets(text)) {
       if (/^[a-z]+:\/\//.test(href)) continue;
       const [relative, anchor] = href.split("#"), target = relative ? resolve(dirname(resolve(root, name)), relative) : resolve(root, name);
       if (target !== root && !target.startsWith(root + sep)) {

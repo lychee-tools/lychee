@@ -1,6 +1,6 @@
 /** Check public contracts and the README example link without writing fixtures into the repo. */
 import assert from "node:assert/strict";
-import { access, readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -139,9 +139,10 @@ void request; void cancelled; void completed; void failed; void missing; void ex
 
 test("Service contract README links to the runnable counter Service", async () => {
   const markdown = await readFile(resolve(import.meta.dirname, "../README.md"), "utf8");
-  const link = markdown.match(/\[counter Service\]\(https:\/\/github\.com\/lychee-tools\/lychee\/blob\/main\/(examples\/[\w/-]+\.ts)\)/);
-  assert.ok(link, "README.md should link to the Service example from the published package");
-  await access(resolve(import.meta.dirname, "../../..", link[1]));
+  const links = [...markdown.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map(([, href]) => href);
+  const file = "examples/basic/counter.ts";
+  assert.ok(links.includes(`https://github.com/lychee-tools/lychee/blob/main/${file}`), `README.md should link to ${file}`);
+  assert.ok((await stat(resolve(import.meta.dirname, "../../..", file))).isFile(), file);
 });
 
 test("Service contract single entry stays browser-safe and exports only runtime contract helpers", async () => {

@@ -46,6 +46,7 @@ try {
   for (const entry of ["tsconfig.json", ...scenarios]) {
     await cp(join(source, entry), join(consumer, entry), { recursive: true });
   }
+  await cp(join(root, "tsconfig.base.json"), join(scratch, "tsconfig.base.json"));
   await cp(join(root, "scripts", "validate-example-records.mjs"), join(consumer, "validate-example-records.mjs"));
 
   const options = { cwd: consumer };

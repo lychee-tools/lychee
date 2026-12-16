@@ -30,7 +30,7 @@ npm run test:examples
 
 - Run `npm run build` first: workspaces resolve one another through their built `dist` output, and packing includes it.
 - `build` and `test` run the matching script in every workspace that defines it; add `--workspace <name>` to target one project, for example `npm test --workspace @lychee-tools/contract`.
-- `typecheck` checks workspace sources and tests through the root `tsconfig.json` and the [Job examples](examples/README.md) through their consumer configuration. Each workspace's own `tsconfig.json` builds its sources only.
+- `typecheck` checks workspace sources, tests, and the [examples](examples/README.md) through the root `tsconfig.json`. Each workspace's own `tsconfig.json` builds its sources only.
 - The root `LICENSE` and `NOTICE` are the only committed copies. Each publishable workspace copies them in `prepack` and removes them in `postpack` with `scripts/legal-files.mjs`; `check:legal` packs every publishable workspace and verifies that the tarball carries both files unchanged and that no copies remain. `node scripts/legal-files.mjs check <directory>` applies the tarball check to every `.tgz` under a directory; the release `pack` job runs it on the tarballs it will publish.
 - `check:peers` verifies that each workspace's peer dependency is also a devDependency, so tests run against it, and that the peer floor is the tested version: devDependency `1.2.3` requires peer range `^1.2.3`.
 - `lint` runs ESLint on every TypeScript source. In `packages/runner` it also enforces that imports stay inside the package, npm packages, or Node built-ins, and that identities are named by kind (`runId`, not `id`).
