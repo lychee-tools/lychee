@@ -2,21 +2,39 @@ import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { readdir, rename } from "node:fs/promises";
 import { posix } from "node:path";
-import { defineService, type AuditCallback } from "@lychee-tools/contract";
+import { defineService, type AuditCallback, type JsonValue } from "@lychee-tools/contract";
+import { createDirectory } from "./create-directory.js";
 import { directory, fileSystemError, metadata, resolveDirectory, sameIdentity } from "./files.js";
 import { trashItem } from "./trash.js";
 import { captureRequest, FileSystemError, formatTime, operations, validSegment } from "./protocol.js";
-import type { DeleteRequest, FileSystemClient, FileSystemEntry, FileSystemErrorCode, MoveRequest, OperationName } from "./protocol.js";
+import type { CreateDirectoryOutcome, DeleteRequest, FileSystemClient, FileSystemEntry, FileSystemErrorCode, MoveRequest, OperationName } from "./protocol.js";
 
 export { FileSystemError } from "./protocol.js";
-export type { DeleteRequest, DeleteResult, FileSystemClient, FileSystemEntry, FileSystemErrorCode, ListRequest, MoveRequest } from "./protocol.js";
+export type { CreateDirectoryOutcome, CreateDirectoryRequest, CreateDirectoryResult, DeleteRequest, DeleteResult,
+  FileSystemClient, FileSystemEntry, FileSystemErrorCode, ListRequest, MoveRequest } from "./protocol.js";
 
 type AuditIdentity = { callId: string; operation: OperationName };
+type AuditRequest = { path: string; ctime?: string; destination?: string; parents?: boolean };
 export type FileSystemAuditEntry =
-  | { event: "file-system.request"; payload: AuditIdentity & { path: string; ctime?: string; destination?: string } }
-  | { event: "file-system.response"; payload: AuditIdentity & (
+  | { event: "file-system.request"; payload: AuditIdentity & AuditRequest }
+  | { event: "file-system.response"; payload: AuditIdentity & { writeOutcome?: CreateDirectoryOutcome } & (
     { status: "completed"; entryCount?: number; ctime?: string } | { status: "failed"; code: FileSystemErrorCode }
   ) };
+
+const failures = new WeakMap<object, { name: string; message: string; code: FileSystemErrorCode; writeOutcome: CreateDirectoryOutcome }>();
+function withOutcome(error: FileSystemError, writeOutcome: CreateDirectoryOutcome | undefined) {
+  if (writeOutcome) failures.set(error, { name: error.name, message: error.message, code: error.code, writeOutcome: structuredClone(writeOutcome) });
+  return error;
+}
+
+/** Use this directly as Runner's captureWriteFailure for directory creation. */
+export function captureFileSystemWriteFailure(cause: unknown) {
+  if (cause === null || typeof cause !== "object") return undefined;
+  const evidence = failures.get(cause);
+  if (!evidence) return undefined;
+  const result = structuredClone(evidence) satisfies Record<string, JsonValue>;
+  return { result, retainIfRecordingFailed: Boolean(result.writeOutcome.created.length || result.writeOutcome.uncertain.length) };
+}
 
 function entryType(stat: BigIntStats): FileSystemEntry["type"] {
   if (stat.isFile()) return "file";
@@ -86,14 +104,14 @@ export function createFileSystemService(rootPath: string) {
   }
 
   return defineService({
-    description: "List file metadata, move items, and send items to the user Trash under a host-selected directory.",
+    description: "List file metadata, create directories, move items, and send items to the user Trash under a host-selected directory.",
     operations,
     async createClient(audit: AuditCallback<FileSystemAuditEntry>): Promise<FileSystemClient> {
-      async function run<T>(operation: OperationName, request: { path: string; ctime?: string; destination?: string },
-        work: () => T | Promise<T>, project: (result: T) => { entryCount?: number; ctime?: string } = () => ({})): Promise<T> {
+      async function run<T>(operation: OperationName, request: AuditRequest, work: () => Promise<T>,
+        project: (result: T) => { entryCount?: number; ctime?: string } = () => ({}), writeOutcome?: CreateDirectoryOutcome): Promise<T> {
         const identity = { callId: randomUUID(), operation };
         try { await audit({ event: "file-system.request", payload: { ...identity, ...request } }); }
-        catch { throw new FileSystemError("AUDIT_REQUEST_FAILED"); }
+        catch { throw withOutcome(new FileSystemError("AUDIT_REQUEST_FAILED"), writeOutcome); }
         let response: FileSystemAuditEntry & { event: "file-system.response" };
         let outcome: { ok: true; result: T } | { ok: false; error: FileSystemError };
         try {
@@ -105,9 +123,10 @@ export function createFileSystemService(rootPath: string) {
           response = { event: "file-system.response", payload: { ...identity, status: "failed", code: safe.code } };
           outcome = { ok: false, error: safe };
         }
+        if (writeOutcome) response.payload.writeOutcome = structuredClone(writeOutcome);
         try { await audit(response); }
-        catch { throw new FileSystemError("AUDIT_RESPONSE_FAILED"); }
-        if (!outcome.ok) throw outcome.error;
+        catch { throw withOutcome(new FileSystemError("AUDIT_RESPONSE_FAILED"), writeOutcome); }
+        if (!outcome.ok) throw withOutcome(outcome.error, writeOutcome);
         return outcome.result;
       }
       return {
@@ -143,6 +162,14 @@ export function createFileSystemService(rootPath: string) {
         async move(input) {
           const request = captureRequest("move", input);
           return run("move", request, () => move(request), result => ({ ctime: result.ctime }));
+        },
+        async createDirectory(input) {
+          const request = captureRequest("createDirectory", input);
+          const outcome: CreateDirectoryOutcome = { created: [], uncertain: [] };
+          return run("createDirectory", request, async () => {
+            await createDirectory(root, rootIdentity, request, outcome);
+            return { created: outcome.created };
+          }, undefined, outcome);
         },
       };
     },

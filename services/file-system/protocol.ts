@@ -25,6 +25,9 @@ export class FileSystemError extends Error {
 export interface ListRequest { path: string }
 export interface DeleteRequest { path: string; ctime: string }
 export interface MoveRequest extends DeleteRequest { destination: string }
+export interface CreateDirectoryRequest { path: string; parents?: boolean }
+export type CreateDirectoryResult = { created: string[] };
+export type CreateDirectoryOutcome = CreateDirectoryResult & { uncertain: string[] };
 export interface FileSystemEntry {
   path: string;
   type: "file" | "directory" | "symlink" | "other";
@@ -37,6 +40,7 @@ export interface FileSystemClient {
   list(request: ListRequest): Promise<FileSystemEntry[]>;
   delete(request: DeleteRequest): Promise<DeleteResult>;
   move(request: MoveRequest): Promise<FileSystemEntry>;
+  createDirectory(request: CreateDirectoryRequest): Promise<CreateDirectoryResult>;
 }
 
 const closed = { additionalProperties: false };
@@ -77,6 +81,12 @@ export const operations = {
     inputSchema: moveRequest,
     outputSchema: entry,
   },
+  createDirectory: {
+    kind: "write",
+    description: "Create a directory under the root. Set parents to true to create missing ancestors or reuse an existing directory. Place this call before a dependent write (such as a move or another Service's output) in the same response for one group approval; failed creation skips the later call.",
+    inputSchema: Type.Object({ path, parents: Type.Optional(Type.Boolean()) }, closed),
+    outputSchema: Type.Object({ created: Type.Array(path) }, closed),
+  },
 } as const;
 
 export function validSegment(value: string): boolean {
@@ -100,13 +110,15 @@ export function formatTime(nanos: bigint): string {
   return timestamp;
 }
 
-type Requests = { list: ListRequest; delete: DeleteRequest; move: MoveRequest };
+type Requests = { list: ListRequest; delete: DeleteRequest; move: MoveRequest; createDirectory: CreateDirectoryRequest };
 export type OperationName = keyof Requests;
 export function captureRequest<K extends OperationName>(operation: K, value: unknown): Requests[K];
 export function captureRequest(operation: OperationName, value: unknown): Requests[OperationName] {
   const invalid = () => new FileSystemError("INVALID_REQUEST");
   if (!value || typeof value !== "object" || isProxy(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) throw invalid();
-  const keys = operation === "list" ? ["path"] : operation === "delete" ? ["path", "ctime"] : ["path", "ctime", "destination"];
+  const keys = operation === "createDirectory" && Object.hasOwn(value, "parents") ? ["path", "parents"]
+    : operation === "list" || operation === "createDirectory" ? ["path"]
+    : operation === "delete" ? ["path", "ctime"] : ["path", "ctime", "destination"];
   if (Reflect.ownKeys(value).length !== keys.length) throw invalid();
   function property(key: string): unknown {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
@@ -116,6 +128,12 @@ export function captureRequest(operation: OperationName, value: unknown): Reques
   const path = property("path");
   if (typeof path !== "string" || !(operation === "list" && path === "") && !path.split("/").every(validSegment)) throw invalid();
   if (operation === "list") return { path };
+  if (operation === "createDirectory") {
+    if (!Object.hasOwn(value, "parents")) return { path };
+    const parents = property("parents");
+    if (typeof parents !== "boolean") throw invalid();
+    return { path, parents };
+  }
   const ctime = property("ctime");
   if (!isTimestamp(ctime)) throw invalid();
   if (operation === "delete") return { path, ctime };

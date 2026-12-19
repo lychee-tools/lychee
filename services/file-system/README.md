@@ -1,6 +1,6 @@
 # File System Service (`@lychee-tools/service-file-system`)
 
-Give a Lychee job or conversation access to one local directory on **macOS and Linux, using Node.js 24 or later**. The [Service contract](../../packages/contract/README.md) governs client scope and audit acknowledgements. Runner exposes `list` to read-only CodeMode; model calls to `delete` and `move` require [approval](../../packages/runner/CONVERSATION.md#write-tools-and-user-approval). Programmatic clients are trusted callers.
+Give a Lychee job or conversation access to one local directory on **macOS and Linux, using Node.js 24 or later**. The [Service contract](../../packages/contract/README.md) governs client scope and audit acknowledgements. Runner exposes `list` to read-only CodeMode; model calls to `createDirectory`, `delete`, and `move` require [approval](../../packages/runner/CONVERSATION.md#write-tools-and-user-approval). Programmatic clients are trusted callers.
 
 ```ts
 import { createFileSystemService } from "@lychee-tools/service-file-system";
@@ -19,11 +19,18 @@ All methods accept one closed request object. Paths are relative POSIX paths wit
 | --- | --- | --- |
 | `list` (read) | `{ path }`, using `""` for the root | Array of entries for the immediate children of that directory, sorted lexicographically by UTF-16 code units. Only metadata is read; files are not opened. Names that cannot be represented as valid paths and children that vanish while listing are omitted. |
 | `delete` (write) | `{ path, ctime }` | `{ trashed: true }` once the original name is gone and the same item is confirmed in the [user Trash](#trash). Supports files and directories, including nonempty directories. |
-| `move` (write) | `{ path, ctime, destination }` | The entry at `destination` with fresh metadata, including its post-rename `ctime`. Supports files and directories. The destination is the exact target, not a directory to move into, and its parent must already exist. |
+| `move` (write) | `{ path, ctime, destination }` | The entry at `destination` with fresh metadata, including its post-rename `ctime`. Supports files and directories. The destination is the exact target, not a directory to move into. Its parent must already exist; use `createDirectory` if needed. |
+| `createDirectory` (write) | `{ path, parents? }` | `{ created: string[] }`, with only the relative paths created by this call, outermost first. |
 
 An entry is `{ path, type, size, mtime, ctime }`. `type` is `"file"`, `"directory"`, `"symlink"`, or `"other"`. `size` is the file's logical length in bytes as a safe JSON integer, or `null` for non-files. `mtime` is POSIX modification time; `ctime` is POSIX **status-change time**. Both are RFC 3339 UTC strings with exactly nine fractional digits (for example `2026-12-18T12:10:22.601066869Z`). The values come from Node's bigint `lstat` metadata. The underlying file system determines actual time precision.
 
-Writes compare the exact `ctime` from `list` before renaming. A mismatch means **re-list and revalidate**; status-change time can change without a content edit, and matching timestamps do not prove content equality. Move rejects an existing destination even if it is the same item, including case-only and normalization-only renames when the volume resolves those names to the same entry. To change only the spelling on such a volume, move to a free intermediate name, then use its returned `ctime` for a second move. These are two independent writes.
+`move` and `delete` compare the exact `ctime` from `list` before renaming. A mismatch means **re-list and revalidate**; status-change time can change without a content edit, and matching timestamps do not prove content equality. Move rejects an existing destination even if it is the same item, including case-only and normalization-only renames when the volume resolves those names to the same entry. To change only the spelling on such a volume, move to a free intermediate name, then use its returned `ctime` for a second move. These are two independent writes.
+
+## Directory creation
+
+`createDirectory` takes no `ctime`. With `parents` omitted or false, the parent must exist and any existing target returns `ALREADY_EXISTS`. With `parents: true`, missing components are created in order and existing directories can be reused only by their exact stored spelling. A case- or normalization-equivalent directory found by the volume under a different spelling gives `ALREADY_EXISTS`, even as an intermediate component. A non-directory component, including a symlink, is `INVALID_REQUEST` in this mode. Reusing an existing directory requires permission to read its parent's names. If the entire path already exists exactly as requested, the call succeeds with `{ created: [] }`.
+
+A model can put the creation call immediately before a dependent write (such as a move or another Service's output) in one response for [group approval](../../packages/runner/CONVERSATION.md#native-multi-call-responses-and-group-approval). Failed creation skips the later call; this does not roll back directories already created.
 
 ## Trash
 
@@ -44,14 +51,16 @@ The service reserves each name exclusively and renames over its own empty reserv
 | `AUDIT_RESPONSE_FAILED` | Response acknowledgement failed; verify local state before retrying a write. |
 | `UNSUPPORTED_PLATFORM` | The host is neither macOS nor Linux. |
 
-Each validated request emits `file-system.request` before operation I/O. After I/O it emits one `file-system.response` for success or failure. Both are awaited, and the same `callId` and operation name pair the records. Requests include validated relative paths and any supplied `ctime`; responses record status and a failure code or compact success evidence (list count or the new move `ctime`, when applicable). Audit contains no absolute paths, file contents, raw platform errors, or listing results.
+Each validated request emits `file-system.request` before operation I/O. After I/O it emits one `file-system.response` for success or failure. Both are awaited, and the same `callId` and operation name pair the records. Requests include validated relative paths and any supplied `ctime` or `parents`; responses record status and a failure code or compact success evidence (such as the list count or new move `ctime`). Directory creation responses include `writeOutcome: { created, uncertain }`. Audit contains no absolute paths, file contents, raw platform errors, or listing results.
+
+Register the exported `captureFileSystemWriteFailure` as Runner's `captureWriteFailure` to surface directory creation failure evidence. Its `writeOutcome.created` lists confirmed creations, outermost first; `uncertain` lists an attempted path that could not be confirmed or ruled out. Already existing directories are not attributed to the call. A failed request or response audit does not erase known write evidence; absence of evidence alone does not prove no effects.
 
 ## Boundaries
 
 - Listing is not a snapshot. Node's path-based calls cannot pin path components: a concurrent writer can replace an ancestor with a symlink or substitute an entry between validation and use. Use a tree and Trash controlled by trusted writers; this is not a security sandbox.
 - `move` checks that the destination is absent immediately before calling `rename`, but the check and rename are not atomic; **a concurrent creator in that window could be overwritten**. `delete` reserves and checks its unique Trash destination; a process that can change the reservation or replace a parent can still race the rename. Interruptions can leave an empty reservation or a Linux restore record behind.
-- Both writes recheck the source before renaming and verify destination identity and absence at the original name afterwards. A failed confirmation does not roll back a rename. A directory's `ctime` describes the directory itself, not its descendants' contents.
-- Write results confirm local state only.
+- `move` and `delete` recheck the source before renaming and verify destination identity and absence at the original name afterwards. A failed confirmation does not roll back a rename. A directory's `ctime` describes the directory itself, not its descendants' contents.
+- Directory creation is not atomic across a chain. It stops on the first failure and leaves any created directories in place. Write results confirm local state only.
 
 ## Verify
 
