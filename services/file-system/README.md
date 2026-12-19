@@ -1,0 +1,59 @@
+# File System Service (`@lychee-tools/service-file-system`)
+
+Give a Lychee job or conversation access to one local directory on **macOS and Linux, using Node.js 24 or later**. The [Service contract](../../packages/contract/README.md) governs client scope and audit acknowledgements. Runner exposes `list` to read-only CodeMode; model calls to `delete` and `move` require [approval](../../packages/runner/CONVERSATION.md#write-tools-and-user-approval). Programmatic clients are trusted callers.
+
+```ts
+import { createFileSystemService } from "@lychee-tools/service-file-system";
+
+const files = createFileSystemService("/Users/example/Documents/Receipts");
+// Register files under a host-chosen name, e.g. services: { files }.
+```
+
+The factory takes an absolute POSIX path to an existing directory. It resolves the path once at construction, including any symlinks in the root or its ancestors, and pins the resolved path and directory identity. Retargeting the original link does not redirect the service. If the directory at the pinned path is replaced, operations fail rather than use the replacement. The root cannot be a write target. The package exports the Service factory, its client/request/result and audit types, and `FileSystemError` and `FileSystemErrorCode`. The TypeBox schemas are available on the returned Service's `operations`.
+
+## Operations
+
+All methods accept one closed request object. Paths are relative POSIX paths with `/` separators. A segment must be nonempty, well-formed Unicode, and at most 255 UTF-8 bytes. The names `.` and `..` and Unicode control (Cc) and format (Cf) characters are invalid. Input spelling is passed to the file system without case folding or Unicode normalization. The service checks each path component with `lstat` and rejects symlink traversal on a best-effort basis (see [Boundaries](#boundaries)). A listed symlink describes the link itself; it cannot be a write source or a directory to traverse.
+
+| Operation | Request | Successful result |
+| --- | --- | --- |
+| `list` (read) | `{ path }`, using `""` for the root | Array of entries for the immediate children of that directory, sorted lexicographically by UTF-16 code units. Only metadata is read; files are not opened or hydrated. Names that cannot be represented as valid paths and children that vanish while listing are omitted. |
+| `delete` (write) | `{ path, ctime }` | `{ trashed: true }` once the original name is gone and the same item is confirmed in the [user Trash](#trash). Supports files and directories, including nonempty directories. |
+| `move` (write) | `{ path, ctime, destination }` | The entry at `destination` with fresh metadata, including its post-rename `ctime`. Supports files and directories. The destination is the exact target, not a directory to move into, and its parent must already exist. |
+
+An entry is `{ path, type, size, mtime, ctime }`. `type` is `"file"`, `"directory"`, `"symlink"`, or `"other"`. `size` is the file's logical length in bytes as a safe JSON integer, or `null` for non-files. `mtime` is POSIX modification time; `ctime` is POSIX **status-change time**. Both are RFC 3339 UTC strings with exactly nine fractional digits (for example `2026-12-18T12:10:22.601066869Z`). The values come from Node's bigint `lstat` metadata. The underlying file system determines actual time precision.
+
+Writes compare the exact `ctime` from `list` before renaming. A mismatch means **re-list and revalidate**, not that file contents changed. Move rejects an existing destination even if it is the same item, including case-only and normalization-only renames when the volume resolves those names to the same entry. To change only the spelling on such a volume, move to a free intermediate name, then use its returned `ctime` for a second move. These are two independent writes.
+
+## Trash
+
+On macOS, `delete` uses `~/.Trash` and does not write Finder **Put Back** metadata. On Linux it uses the [freedesktop.org home Trash](https://specifications.freedesktop.org/trash/latest/) at `$XDG_DATA_HOME/Trash` (default `~/.local/share/Trash`), with an item in `files/` and a matching `info/*.trashinfo` restore record. The source must be on the same volume as Trash. Trash must be owned by the calling user, must not be writable by other users through group or world mode bits, and must have no symlink components. There is no cross-volume copy or permanent-delete fallback.
+
+The service reserves each name exclusively and renames over its own empty reservation, not an existing Trash item. It uses the original basename if available and within the length limit, or generates a unique name. Linux restore records contain the original absolute path; these are filesystem metadata, not audit records.
+
+## Errors and audit
+
+| `FileSystemError.code` | Meaning |
+| --- | --- |
+| `INVALID_REQUEST` | Invalid arguments, a symlink or non-directory where a directory is required, or an unsupported write source type. |
+| `NOT_FOUND` | The source or a required directory could not be found. |
+| `REVALIDATE` | The provided `ctime` or a previously checked identity does not match. Re-list and revalidate. |
+| `ALREADY_EXISTS` | The destination is occupied. |
+| `IO_FAILED` | The operation failed or its outcome could not be confirmed. Verify local state before retrying a write. |
+| `AUDIT_REQUEST_FAILED` | Request acknowledgement failed; the operation did not start. |
+| `AUDIT_RESPONSE_FAILED` | Response acknowledgement failed; verify local state before retrying a write. |
+| `UNSUPPORTED_PLATFORM` | The host is neither macOS nor Linux. |
+
+Each validated request emits `file-system.request` before operation I/O. After I/O it emits one `file-system.response` for success or failure. Both are awaited, and the same `callId` and operation name pair the records. Requests include validated relative paths and any supplied `ctime`; responses record status and a failure code or compact success evidence (list count or the new move `ctime`, when applicable). Audit contains no absolute paths, file contents, raw platform errors, or listing results.
+
+## Boundaries
+
+- Listing is not a snapshot. Node's path-based calls cannot pin path components: a concurrent writer can replace an ancestor with a symlink or substitute an entry between validation and use. Use a tree and Trash controlled by trusted writers; this is not a security sandbox.
+- `move` checks that the destination is absent immediately before calling `rename`, but the check and rename are not atomic; **a concurrent creator in that window could be overwritten**. `delete` reserves and checks its unique Trash destination; a process that can change the reservation or replace a parent can still race the rename. Interruptions can leave an empty reservation or a Linux restore record behind.
+- Both writes recheck the source before renaming and verify destination identity and absence at the original name afterwards. A failed confirmation does not roll back a rename. A directory's `ctime` describes the directory itself, not its descendants' contents.
+- On macOS, moving items from a File Provider domain to Trash requires the host process to permit materialization when the provider needs it, even for some synced directories. macOS may download online-only files or descendants during the rename. The service does not change the host policy or proactively download contents. Review the size of online-only items before approving a delete.
+- OneDrive's first hydration and background sync (observed for about 1–2 minutes after a local create or edit) can change local `ctime` without a content edit. The service cannot detect cloud changes that have not synced locally, and write results confirm local state only. Re-list after a mismatch; do not infer content equality or cloud freshness from `ctime`.
+
+## Verify
+
+Follow the [repository checks](../../CONTRIBUTING.md#verify). To run the package's acceptance tests after building, use `npm test --workspace @lychee-tools/service-file-system` on macOS or Linux. Both CI platforms run the service suite; tests use temporary directories and isolated Trash fixtures.
