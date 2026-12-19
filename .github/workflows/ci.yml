@@ -26,7 +26,7 @@ jobs:
       - run: npm run lint
       - run: npm run test:examples
 
-  verify-file-system:
+  verify-macos:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
@@ -36,4 +36,4 @@ jobs:
           cache: npm
       - run: npm ci --include=dev
       - run: npm run build
-      - run: npm test --workspace @lychee-tools/service-file-system --workspace @lychee-tools/service-pdf
+      - run: npm test
