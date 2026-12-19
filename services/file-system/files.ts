@@ -1,4 +1,4 @@
-import { lstatSync, type BigIntStats } from "node:fs";
+import { lstatSync, realpathSync, type BigIntStats } from "node:fs";
 import { lstat, mkdir } from "node:fs/promises";
 import { posix } from "node:path";
 import { FileSystemError } from "./protocol.js";
@@ -35,11 +35,15 @@ function requireDirectory(stat: BigIntStats): BigIntStats {
   return stat;
 }
 
-export function directorySync(path: string): BigIntStats {
+export function resolveDirectory(path: string): { path: string; identity: BigIntStats } {
   try {
-    let stat!: BigIntStats;
-    for (const prefix of prefixes(path)) stat = requireDirectory(lstatSync(prefix, { bigint: true }));
-    return stat;
+    const bytes = realpathSync.native(path, { encoding: "buffer" });
+    let resolved: string;
+    try { resolved = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+    catch { throw new FileSystemError("INVALID_REQUEST"); }
+    let identity!: BigIntStats;
+    for (const prefix of prefixes(resolved)) identity = requireDirectory(lstatSync(prefix, { bigint: true }));
+    return { path: resolved, identity };
   } catch (error) { throw fileSystemError(error); }
 }
 

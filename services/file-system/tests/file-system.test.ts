@@ -34,7 +34,7 @@ function parseNanos(time: string) {
 }
 
 test("rejects invalid host roots and reports unsupported platforms", async t => {
-  for (const path of ["", "relative", "/bad/../root", "/bad\0root", "/trailed/"]) {
+  for (const path of ["", "relative", "/bad\0root", "/bad\ud800root"]) {
     assert.throws(() => createFileSystemService(path), rejects("INVALID_REQUEST"));
   }
   const root = await temp(t);
@@ -43,8 +43,44 @@ test("rejects invalid host roots and reports unsupported platforms", async t => 
     return;
   }
   assert.throws(() => createFileSystemService(join(root, "missing")), rejects("NOT_FOUND"));
-  await symlink(root, join(root, "link"));
-  assert.throws(() => createFileSystemService(join(root, "link")), rejects("INVALID_REQUEST"));
+  await writeFile(join(root, "file"), "contents");
+  await symlink("file", join(root, "file-link"));
+  await symlink("missing", join(root, "dangling"));
+  assert.throws(() => createFileSystemService(join(root, "file")), rejects("INVALID_REQUEST"));
+  assert.throws(() => createFileSystemService(join(root, "file-link")), rejects("INVALID_REQUEST"));
+  assert.throws(() => createFileSystemService(join(root, "dangling")), rejects("NOT_FOUND"));
+});
+
+test("accepts a root reached through a symlinked ancestor", posix, async t => {
+  const parent = await temp(t);
+  await mkdir(join(parent, "actual", "chosen"), { recursive: true });
+  await writeFile(join(parent, "actual", "chosen", "entry"), "contents");
+  await symlink("actual", join(parent, "alias"));
+  const client = await createFileSystemService(join(parent, "alias", "chosen")).createClient(async () => {});
+  assert.deepEqual((await client.list({ path: "" })).map(({ path }) => path), ["entry"]);
+});
+
+test("pins a symlink root at construction even when the original link is retargeted", posix, async t => {
+  const parent = await temp(t);
+  const first = join(parent, "first"), second = join(parent, "second"), alias = join(parent, "alias");
+  await mkdir(first);
+  await mkdir(second);
+  await writeFile(join(first, "original"), "first");
+  await writeFile(join(second, "different"), "second");
+  await symlink("first", alias);
+  const service = createFileSystemService(alias);
+  await rm(alias);
+  await symlink("second", alias);
+
+  const records: FileSystemAuditEntry[] = [];
+  const client = await service.createClient(async record => { records.push(record); });
+  const [original] = await client.list({ path: "" });
+  assert.equal(original.path, "original");
+  const moved = await client.move({ path: original.path, ctime: original.ctime, destination: "moved" });
+  assert.equal(moved.path, "moved");
+  assert.deepEqual(await readdir(first), ["moved"]);
+  assert.deepEqual(await readdir(second), ["different"]);
+  assert.ok(!JSON.stringify(records).includes(parent));
 });
 
 test("enforces path, timestamp, and closed data-object validation before audit or I/O", posix, async t => {

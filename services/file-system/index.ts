@@ -3,7 +3,7 @@ import type { BigIntStats } from "node:fs";
 import { readdir, rename } from "node:fs/promises";
 import { posix } from "node:path";
 import { defineService, type AuditCallback } from "@lychee-tools/contract";
-import { directory, directorySync, fileSystemError, metadata, sameIdentity } from "./files.js";
+import { directory, fileSystemError, metadata, resolveDirectory, sameIdentity } from "./files.js";
 import { trashItem } from "./trash.js";
 import { captureRequest, FileSystemError, formatTime, operations, validSegment } from "./protocol.js";
 import type { DeleteRequest, FileSystemClient, FileSystemEntry, FileSystemErrorCode, MoveRequest, OperationName } from "./protocol.js";
@@ -32,14 +32,13 @@ function entry(path: string, stat: BigIntStats): FileSystemEntry {
   return { path, type, size, mtime: formatTime(stat.mtimeNs), ctime: formatTime(stat.ctimeNs) };
 }
 
-/** Bind a Lychee Service to an existing, absolute, symlink-free directory chosen by the host. */
-export function createFileSystemService(root: string) {
-  if (typeof root !== "string" || !posix.isAbsolute(root) || !root.isWellFormed()
-    || root !== "/" && !root.slice(1).split("/").every(validSegment)) {
+/** Resolve a host-selected absolute directory once and bind a Lychee Service to it. */
+export function createFileSystemService(rootPath: string) {
+  if (typeof rootPath !== "string" || !posix.isAbsolute(rootPath) || !rootPath.isWellFormed() || rootPath.includes("\0")) {
     throw new FileSystemError("INVALID_REQUEST");
   }
   if (process.platform !== "darwin" && process.platform !== "linux") throw new FileSystemError("UNSUPPORTED_PLATFORM");
-  const rootIdentity = directorySync(root);
+  const { path: root, identity: rootIdentity } = resolveDirectory(rootPath);
   async function checkRoot() {
     if (!sameIdentity(rootIdentity, await directory(root))) throw new FileSystemError("REVALIDATE");
   }
