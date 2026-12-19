@@ -17,13 +17,13 @@ All methods accept one closed request object. Paths are relative POSIX paths wit
 
 | Operation | Request | Successful result |
 | --- | --- | --- |
-| `list` (read) | `{ path }`, using `""` for the root | Array of entries for the immediate children of that directory, sorted lexicographically by UTF-16 code units. Only metadata is read; files are not opened or hydrated. Names that cannot be represented as valid paths and children that vanish while listing are omitted. |
+| `list` (read) | `{ path }`, using `""` for the root | Array of entries for the immediate children of that directory, sorted lexicographically by UTF-16 code units. Only metadata is read; files are not opened. Names that cannot be represented as valid paths and children that vanish while listing are omitted. |
 | `delete` (write) | `{ path, ctime }` | `{ trashed: true }` once the original name is gone and the same item is confirmed in the [user Trash](#trash). Supports files and directories, including nonempty directories. |
 | `move` (write) | `{ path, ctime, destination }` | The entry at `destination` with fresh metadata, including its post-rename `ctime`. Supports files and directories. The destination is the exact target, not a directory to move into, and its parent must already exist. |
 
 An entry is `{ path, type, size, mtime, ctime }`. `type` is `"file"`, `"directory"`, `"symlink"`, or `"other"`. `size` is the file's logical length in bytes as a safe JSON integer, or `null` for non-files. `mtime` is POSIX modification time; `ctime` is POSIX **status-change time**. Both are RFC 3339 UTC strings with exactly nine fractional digits (for example `2026-12-18T12:10:22.601066869Z`). The values come from Node's bigint `lstat` metadata. The underlying file system determines actual time precision.
 
-Writes compare the exact `ctime` from `list` before renaming. A mismatch means **re-list and revalidate**, not that file contents changed. Move rejects an existing destination even if it is the same item, including case-only and normalization-only renames when the volume resolves those names to the same entry. To change only the spelling on such a volume, move to a free intermediate name, then use its returned `ctime` for a second move. These are two independent writes.
+Writes compare the exact `ctime` from `list` before renaming. A mismatch means **re-list and revalidate**; status-change time can change without a content edit, and matching timestamps do not prove content equality. Move rejects an existing destination even if it is the same item, including case-only and normalization-only renames when the volume resolves those names to the same entry. To change only the spelling on such a volume, move to a free intermediate name, then use its returned `ctime` for a second move. These are two independent writes.
 
 ## Trash
 
@@ -51,8 +51,7 @@ Each validated request emits `file-system.request` before operation I/O. After I
 - Listing is not a snapshot. Node's path-based calls cannot pin path components: a concurrent writer can replace an ancestor with a symlink or substitute an entry between validation and use. Use a tree and Trash controlled by trusted writers; this is not a security sandbox.
 - `move` checks that the destination is absent immediately before calling `rename`, but the check and rename are not atomic; **a concurrent creator in that window could be overwritten**. `delete` reserves and checks its unique Trash destination; a process that can change the reservation or replace a parent can still race the rename. Interruptions can leave an empty reservation or a Linux restore record behind.
 - Both writes recheck the source before renaming and verify destination identity and absence at the original name afterwards. A failed confirmation does not roll back a rename. A directory's `ctime` describes the directory itself, not its descendants' contents.
-- On macOS, moving items from a File Provider domain to Trash requires the host process to permit materialization when the provider needs it, even for some synced directories. macOS may download online-only files or descendants during the rename. The service does not change the host policy or proactively download contents. Review the size of online-only items before approving a delete.
-- OneDrive's first hydration and background sync (observed for about 1–2 minutes after a local create or edit) can change local `ctime` without a content edit. The service cannot detect cloud changes that have not synced locally, and write results confirm local state only. Re-list after a mismatch; do not infer content equality or cloud freshness from `ctime`.
+- Write results confirm local state only.
 
 ## Verify
 
