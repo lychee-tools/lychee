@@ -1,0 +1,130 @@
+import { Type, type Static } from "typebox";
+import { Compile } from "typebox/compile";
+import { argument, capture } from "./capture.js";
+
+const messages = {
+  INVALID_REQUEST: "Invalid PDF request, path, directory, or page selection.",
+  INVALID_PDF: "The PDF is invalid, unsupported, or exceeds the processing limits.",
+  NOT_FOUND: "The requested file or required directory does not exist.",
+  REVALIDATE: "The status-change time or file identity no longer matches. Re-read and retry.",
+  ALREADY_EXISTS: "The destination already exists, possibly under an equivalent name.",
+  IO_FAILED: "The PDF operation failed or could not be confirmed. Verify local state before retrying a write.",
+  AUDIT_REQUEST_FAILED: "The request audit was not acknowledged. No file operation was started.",
+  AUDIT_RESPONSE_FAILED: "The response audit was not acknowledged. A write may already have taken effect.",
+  UNSUPPORTED_PLATFORM: "The PDF service requires macOS or Linux and Node.js 24 or later.",
+} as const;
+
+export type PdfErrorCode = keyof typeof messages;
+export class PdfError extends Error {
+  readonly code: PdfErrorCode;
+  constructor(code: PdfErrorCode) {
+    super(messages[code]);
+    this.name = "PdfError";
+    this.code = code;
+  }
+}
+
+export const limits = { fileBytes: 50_000_000, totalBytes: 100_000_000, pages: 512, items: 16, timeoutMs: 10_000 } as const;
+const closed = { additionalProperties: false };
+const segment = String.raw`(?!\.{1,2}(?:/|(?![\s\S])))[^/\u0000-\u001f\u007f-\u009f]{1,255}`;
+const path = Type.String({ pattern: String.raw`^${segment}(?:/${segment})*(?![\s\S])`, description: "Root-relative POSIX file path." });
+const timestampPattern = String.raw`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z(?![\s\S])`;
+const timestampCheck = new RegExp(timestampPattern, "u");
+const ctime = Type.String({ pattern: timestampPattern, description: "POSIX status-change time in UTC with nine fractional digits." });
+const pages = Type.String({ pattern: String.raw`^[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*(?![\s\S])`, description: "Ascending, non-overlapping 1-based pages or increasing ranges, e.g. 1-3,5,9." });
+const source = Type.Object({ path, ctime }, closed);
+const part = Type.Object({ destination: path, pages }, closed);
+const inputs = {
+  countPages: Type.Object({ path }, closed),
+  read: Type.Object({ path, pages: Type.Optional(pages) }, closed),
+  split: Type.Object({ source, parts: Type.Array(part, { minItems: 2, maxItems: limits.items }) }, closed),
+  extract: Type.Object({ source, destination: path, pages }, closed),
+  merge: Type.Object({ sources: Type.Array(source, { minItems: 2, maxItems: limits.items }), destination: path }, closed),
+};
+export const operations = {
+  countPages: {
+    kind: "read", description: "Validate a PDF and count its physical pages. Return its observed ctime for later writes.",
+    inputSchema: inputs.countPages, outputSchema: Type.Object({ totalPages: Type.Integer({ minimum: 1, maximum: limits.pages }), ctime }, closed),
+  },
+  read: {
+    kind: "read", description: "Return original PDF bytes, or a standalone PDF of selected pages, as base64 with the source ctime.",
+    inputSchema: inputs.read, outputSchema: Type.Object({ data: Type.String({ contentEncoding: "base64" }), ctime }, closed),
+  },
+  split: {
+    kind: "write", description: "Write selected pages into separate PDFs, covering every source page exactly once. Leave the source untouched.",
+    inputSchema: inputs.split, outputSchema: Type.Array(source),
+  },
+  extract: {
+    kind: "write", description: "Write selected pages into one new PDF. Leave the source untouched.",
+    inputSchema: inputs.extract, outputSchema: source,
+  },
+  merge: {
+    kind: "write", description: "Concatenate distinct PDFs in order into one new PDF. Leave all sources untouched.",
+    inputSchema: inputs.merge, outputSchema: source,
+  },
+} as const;
+
+export type PdfPath = Static<typeof source>;
+export type PdfRequest<K extends keyof typeof inputs> = Static<(typeof inputs)[K]>;
+export interface PdfClient {
+  countPages(request: PdfRequest<"countPages">): Promise<{ totalPages: number; ctime: string }>;
+  read(request: PdfRequest<"read">): Promise<{ data: string; ctime: string }>;
+  split(request: PdfRequest<"split">): Promise<PdfPath[]>;
+  extract(request: PdfRequest<"extract">): Promise<PdfPath>;
+  merge(request: PdfRequest<"merge">): Promise<PdfPath>;
+}
+export type Operation = keyof PdfClient;
+export type WriteOperation = Exclude<Operation, "countPages" | "read">;
+
+const validators = {
+  countPages: Compile(inputs.countPages), read: Compile(inputs.read), split: Compile(inputs.split),
+  extract: Compile(inputs.extract), merge: Compile(inputs.merge),
+};
+export function request<K extends Operation>(operation: K, value: unknown): PdfRequest<K> {
+  const copy = capture(value);
+  argument(validators[operation].Check(copy));
+  return copy as PdfRequest<K>;
+}
+
+export function checkPath(path: string) {
+  argument(path.split("/").every(validSegment));
+}
+export function checkSource(source: PdfPath) {
+  checkPath(source.path);
+  argument(isTimestamp(source.ctime));
+}
+
+export function selectPages(pages: string): number[] {
+  const selection: number[] = [];
+  let previous = 0;
+  for (const item of pages.split(",")) {
+    const [start, end] = item.split("-").map(Number);
+    argument(Number.isSafeInteger(start) && start > previous && (end === undefined || Number.isSafeInteger(end) && end > start));
+    const last = end ?? start;
+    argument(last <= limits.pages);
+    for (let n = start; n <= last; n++) selection.push(n);
+    previous = last;
+  }
+  return selection;
+}
+
+export function validSegment(value: string): boolean {
+  return value !== "" && value !== "." && value !== ".." && !/[/\p{Cc}\p{Cf}]/u.test(value)
+    && value.isWellFormed() && Buffer.byteLength(value, "utf8") <= 255;
+}
+
+function isTimestamp(value: unknown): value is string {
+  if (typeof value !== "string" || !timestampCheck.test(value)) return false;
+  const millis = `${value.slice(0, 23)}Z`;
+  const date = new Date(millis);
+  return Number.isFinite(date.valueOf()) && date.toISOString() === millis;
+}
+
+export function formatTime(nanos: bigint): string {
+  const fraction = ((nanos % 1_000_000_000n) + 1_000_000_000n) % 1_000_000_000n;
+  const date = new Date(Number((nanos - fraction) / 1_000_000n));
+  if (!Number.isFinite(date.valueOf())) throw new PdfError("IO_FAILED");
+  const timestamp = `${date.toISOString().slice(0, -5)}.${String(fraction).padStart(9, "0")}Z`;
+  if (!timestampCheck.test(timestamp)) throw new PdfError("IO_FAILED");
+  return timestamp;
+}

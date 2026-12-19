@@ -1,0 +1,221 @@
+import assert from "node:assert/strict";
+import { mkdtemp, realpath, mkdir, writeFile, readFile, lstat, link, symlink, chmod, readdir, rename, rm, truncate } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { tmpdir } from "node:os";
+import test, { type TestContext } from "node:test";
+import { setTimeout } from "node:timers/promises";
+import { PDFDocument } from "pdf-lib";
+import { createPdfService, capturePdfWriteFailure, type PdfAuditEntry, type PdfPath } from "@lychee-tools/service-pdf";
+import { publishIo } from "../dist/publish.js";
+import { fileIo } from "../dist/files.js";
+
+async function pdf(widths: number[]) {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  for (const width of widths) doc.addPage([width, 600]);
+  return Buffer.from(await doc.save({ useObjectStreams: false }));
+}
+async function widths(bytes: Uint8Array) { return (await PDFDocument.load(bytes)).getPages().map(page => page.getWidth()); }
+async function fixture(t: TestContext) {
+  const root = await mkdtemp(join(await realpath(tmpdir()), "lychee-pdf-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const records: PdfAuditEntry[] = [];
+  const service = createPdfService(root);
+  const client = await service.createClient(async row => { records.push(row); });
+  const bytes = await pdf([201, 202, 203, 204]);
+  await writeFile(join(root, "source"), bytes);
+  const ref = async (path: string) => ({ path, ctime: (await client.countPages({ path })).ctime });
+  return { root, service, client, bytes, records, ref };
+}
+async function assertFresh(root: string, output: PdfPath) {
+  const stat = await lstat(join(root, output.path), { bigint: true });
+  const nanos = BigInt(Date.parse(output.ctime.slice(0, 19) + "Z")) * 1_000_000n + BigInt(output.ctime.slice(20, 29));
+  assert.equal(nanos, stat.ctimeNs);
+}
+
+test("exact public operations, original bytes, selected pages, and paired safe audit", async t => {
+  const { root, client, service, bytes, records } = await fixture(t);
+  assert.deepEqual(Object.entries(service.operations).map(([key, value]) => [key, value.kind]), [
+    ["countPages", "read"], ["read", "read"], ["split", "write"], ["extract", "write"], ["merge", "write"],
+  ]);
+  assert.equal(Object.getOwnPropertyDescriptor(service.operations.read.outputSchema.properties.data, "contentEncoding")?.value, "base64");
+  const counted = await client.countPages({ path: "source" });
+  assert.deepEqual(counted, { totalPages: 4, ctime: counted.ctime });
+  await assertFresh(root, { path: "source", ctime: counted.ctime });
+  const full = await client.read({ path: "source" });
+  assert.deepEqual(full, { data: bytes.toString("base64"), ctime: counted.ctime });
+  const selected = await client.read({ path: "source", pages: "1,3-4" });
+  assert.deepEqual(await widths(Buffer.from(selected.data, "base64")), [201, 203, 204]);
+  assert.deepEqual(Object.keys(selected).sort(), ["ctime", "data"]);
+  for (let i = 0; i < records.length; i += 2) {
+    assert.equal(records[i].event, "pdf.request");
+    assert.equal(records[i + 1].event, "pdf.response");
+    assert.equal(records[i].payload.callId, records[i + 1].payload.callId);
+  }
+  const json = JSON.stringify(records);
+  assert.ok(!json.includes(root) && !json.includes(full.data) && !json.includes(selected.data));
+});
+
+test("merge, extract, and split preserve order, publish fresh references, leave every source intact", async t => {
+  const { root, client, ref, bytes } = await fixture(t);
+  const source = await ref("source");
+  await mkdir(join(root, "out"));
+  await writeFile(join(root, "more"), await pdf([321]));
+  const extracted = await client.extract({ source, destination: "out/extracted", pages: "2-3" });
+  const merged = await client.merge({ sources: [await ref("more"), source], destination: "out/merged" });
+  const parts = await client.split({ source, parts: [{ destination: "out/odd", pages: "1,3" }, { destination: "even", pages: "2,4" }] });
+  assert.deepEqual(parts.map(part => part.path), ["out/odd", "even"]);
+  for (const [output, expected] of [[extracted, [202, 203]], [merged, [321, 201, 202, 203, 204]], [parts[0], [201, 203]], [parts[1], [202, 204]]] as const) {
+    assert.deepEqual(Object.keys(output).sort(), ["ctime", "path"]);
+    await assertFresh(root, output);
+    assert.deepEqual(await widths(await readFile(join(root, output.path))), expected);
+  }
+  assert.deepEqual(await readFile(join(root, "source")), bytes);
+  assert.deepEqual(await widths(await readFile(join(root, "more"))), [321]);
+});
+
+test("rejects invalid page grammar, out-of-range selections and incomplete or overlapping splits", async t => {
+  const { client, ref, root } = await fixture(t);
+  for (const pages of ["", "0", "2-2", "4-2", "2,1", "1-3,3", "1, 2", "1,", "1\n", "5", "512", "999999999999999999999999999"]) {
+    await assert.rejects(client.read({ path: "source", pages }), { code: "INVALID_REQUEST" });
+  }
+  const source = await ref("source");
+  for (const pages of [["1", "3-4"], ["1-3", "3-4"], ["1-3", "4-5"]]) {
+    await assert.rejects(client.split({ source, parts: pages.map((pages, n) => ({ destination: `part-${n}`, pages })) }), { code: "INVALID_REQUEST" });
+  }
+  assert.deepEqual(await readdir(root), ["source"]);
+});
+
+test("path validation, symlinks, root pinning and distinct underlying sources", async t => {
+  const { root, client, ref } = await fixture(t);
+  const other = join(root, "other");
+  await mkdir(other);
+  const actual = join(root, "actual");
+  await mkdir(actual);
+  await writeFile(join(actual, "doc"), await pdf([300]));
+  await symlink(actual, join(root, "alias"));
+  const pinned = await createPdfService(join(root, "alias")).createClient(async () => {});
+  await rm(join(root, "alias"));
+  await symlink(other, join(root, "alias"));
+  assert.equal((await pinned.countPages({ path: "doc" })).totalPages, 1);
+  await rename(actual, join(root, "renamed"));
+  await mkdir(actual);
+  await assert.rejects(pinned.countPages({ path: "doc" }), { code: "REVALIDATE" });
+  assert.throws(() => createPdfService(join(root, "source")), { code: "INVALID_REQUEST" });
+  await symlink("source", join(root, "leaf"));
+  for (const path of ["", "/absolute", "alias/../source", "a//b", "../source", "x\u200d", "é".repeat(128), "leaf", "alias/doc"]) {
+    await assert.rejects(client.countPages({ path }), { code: "INVALID_REQUEST" });
+  }
+  await assert.rejects(client.countPages({ get path(): string { throw Error("getter"); } }), { code: "INVALID_REQUEST" });
+  await assert.rejects(client.countPages({ path: "missing" }), { code: "NOT_FOUND" });
+  await link(join(root, "source"), join(root, "hardlink"));
+  const source = await ref("source");
+  await assert.rejects(client.merge({ sources: [source, await ref("hardlink")], destination: "out" }), { code: "INVALID_REQUEST" });
+  await assert.rejects(client.extract({ source, destination: "alias/out", pages: "1" }), { code: "INVALID_REQUEST" });
+});
+
+test("stable read ctime is required, size budget and preflight fail before any publication", async t => {
+  const { root, client, ref, bytes } = await fixture(t);
+  const stale = await ref("source");
+  await setTimeout(10);
+  await chmod(join(root, "source"), 0o400);
+  await assert.rejects(client.extract({ source: stale, destination: "result", pages: "1" }), { code: "REVALIDATE", message: /re-read and retry/i });
+  const source = await ref("source");
+  await assert.rejects(client.split({ source, parts: [{ destination: "result", pages: "1" }, { destination: "source", pages: "2-4" }] }), { code: "ALREADY_EXISTS" });
+  await assert.rejects(client.extract({ source, destination: "missing/out", pages: "1" }), { code: "NOT_FOUND" });
+  assert.deepEqual(await readdir(root), ["source"]);
+  assert.deepEqual(await readFile(join(root, "source")), bytes);
+  await writeFile(join(root, "large"), "x");
+  await truncate(join(root, "large"), 50_000_000);
+  await assert.rejects(client.countPages({ path: "large" }), { code: "INVALID_PDF" });
+});
+
+test("reads retry a status-only change while writes keep the approved ctime", async t => {
+  const { root, client, bytes } = await fixture(t);
+  const native = fileIo.open;
+  const source = join(root, "source");
+  let change = true;
+  const opened = t.mock.method(fileIo, "open", async (...args: Parameters<typeof native>) => {
+    if (args[0] === source && change) {
+      change = false;
+      await setTimeout(10);
+      const stat = await lstat(source);
+      await chmod(source, stat.mode & 0o200 ? 0o400 : 0o600);
+    }
+    return native(...args);
+  });
+  const result = await client.read({ path: "source" });
+  assert.equal(result.data, bytes.toString("base64"));
+  assert.equal(opened.mock.callCount(), 2);
+  await assertFresh(root, { path: "source", ctime: result.ctime });
+  change = true;
+  await assert.rejects(client.extract({ source: { path: "source", ctime: result.ctime }, destination: "out", pages: "1" }), { code: "REVALIDATE" });
+  assert.deepEqual(await readdir(root), ["source"]);
+});
+
+test("status-only changes to staged PDFs are checked against the generated bytes before publication", async t => {
+  const { root, client, ref } = await fixture(t);
+  const native = publishIo.link;
+  t.mock.method(publishIo, "link", async (from: string, to: string) => {
+    if (basename(to) === "one") {
+      const pending = (await readdir(root)).find(name => name.endsWith(".tmp") && name !== basename(from));
+      assert.ok(pending);
+      await chmod(join(root, pending), 0o400);
+    }
+    await native(from, to);
+  });
+  const source = await ref("source");
+  const result = await client.split({ source, parts: [{ destination: "one", pages: "1" }, { destination: "two", pages: "2-4" }] });
+  assert.deepEqual(result.map(part => part.path), ["one", "two"]);
+});
+
+for (const fault of ["collision", "unknown", "source"] as const) test(`split reports partial output on ${fault} without rolling back`, async t => {
+  const { client, root, ref } = await fixture(t);
+  const native = publishIo.link;
+  let calls = 0;
+  t.mock.method(publishIo, "link", async (from: string, to: string) => {
+    calls++;
+    if (calls === 2 && fault === "collision") await writeFile(to, "existing", { flag: "wx" });
+    await native(from, to);
+    if (calls === 1 && fault === "source") await chmod(join(root, "source"), 0o400);
+    if (calls === 2 && fault === "unknown") throw Error("private failure");
+  });
+  const source = await ref("source");
+  await assert.rejects(client.split({ source, parts: [{ destination: "one", pages: "1" }, { destination: "two", pages: "2-4" }] }), error => {
+    const failure = capturePdfWriteFailure(error);
+    assert.ok(failure?.retainIfRecordingFailed);
+    assert.equal(failure.result.code, fault === "collision" ? "ALREADY_EXISTS" : fault === "source" ? "REVALIDATE" : "IO_FAILED");
+    const outcome = failure.result.writeOutcome;
+    assert.deepEqual(outcome.published.map(item => item.path), ["one"]);
+    assert.deepEqual(outcome.uncertain, fault === "unknown" ? ["two"] : []);
+    assert.deepEqual(outcome.notPublished, fault === "unknown" ? [] : ["two"]);
+    assert.ok(!JSON.stringify(failure).includes(root));
+    return true;
+  });
+  assert.equal(calls, fault === "source" ? 1 : 2);
+  assert.deepEqual(await widths(await readFile(join(root, "one"))), [201]);
+  if (fault === "collision") assert.equal(await readFile(join(root, "two"), "utf8"), "existing");
+  assert.ok(!(await readdir(root)).some(name => name.startsWith(".")));
+});
+
+test("audit acknowledgement gates writes and preserves trusted write evidence on failure", async t => {
+  const { service, root, ref } = await fixture(t);
+  const source = await ref("source");
+  const operation = { source, destination: "out", pages: "1" };
+  const first = await service.createClient(async () => { throw Error("unavailable"); });
+  await assert.rejects(first.extract(operation), { code: "AUDIT_REQUEST_FAILED" });
+  assert.deepEqual(await readdir(root), ["source"]);
+  const second = await service.createClient(async record => {
+    if (record.event === "pdf.response") throw Error("unavailable");
+  });
+  await assert.rejects(second.extract(operation), error => {
+    const captured = capturePdfWriteFailure(error);
+    assert.equal(captured?.result.code, "AUDIT_RESPONSE_FAILED");
+    assert.ok(captured.retainIfRecordingFailed);
+    assert.equal(captured.result.writeOutcome.published[0].path, "out");
+    assert.equal(capturePdfWriteFailure({ ...captured.result }), undefined);
+    captured.result.writeOutcome.published.length = 0;
+    assert.equal(capturePdfWriteFailure(error)?.result.writeOutcome.published.length, 1);
+    return true;
+  });
+  assert.deepEqual(await widths(await readFile(join(root, "out"))), [201]);
+});

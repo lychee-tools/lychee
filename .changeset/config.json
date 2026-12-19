@@ -2,6 +2,6 @@
   "changelog": "@changesets/cli/changelog",
   "access": "public",
   "baseBranch": "main",
-  "ignore": ["@lychee-tools/service-file-system"],
+  "ignore": ["@lychee-tools/service-file-system", "@lychee-tools/service-pdf"],
   "updateInternalDependencies": "patch"
 }

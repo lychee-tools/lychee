@@ -1,0 +1,47 @@
+{
+  "name": "@lychee-tools/service-pdf",
+  "version": "0.1.0",
+  "description": "Count pages, read, split, extract, and merge PDFs under a host-selected directory.",
+  "keywords": ["lychee", "service", "pdf"],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lychee-tools/lychee.git",
+    "directory": "services/pdf"
+  },
+  "homepage": "https://lychee.tools",
+  "bugs": {
+    "url": "https://github.com/lychee-tools/lychee/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": ["dist", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "node ../../scripts/legal-files.mjs copy",
+    "postpack": "node ../../scripts/legal-files.mjs clean",
+    "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
+  },
+  "peerDependencies": {
+    "@lychee-tools/contract": "^0.2.1",
+    "typebox": "^1.4.9"
+  },
+  "devDependencies": {
+    "@lychee-tools/contract": "^0.2.1",
+    "typebox": "1.4.9"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1"
+  }
+}
