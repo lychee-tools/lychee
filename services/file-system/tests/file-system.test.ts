@@ -3,11 +3,12 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { Compile } from "typebox/compile";
-import { createFileSystemService, FileSystemError, type FileSystemAuditEntry, type FileSystemErrorCode } from "@lychee-tools/service-file-system";
+import { captureFileSystemWriteFailure, createFileSystemService, FileSystemError, type FileSystemAuditEntry, type FileSystemErrorCode } from "@lychee-tools/service-file-system";
+import { createDirectoryIo } from "../dist/create-directory.js";
 
 const supported = process.platform === "darwin" || process.platform === "linux";
 const posix = { skip: !supported };
@@ -90,9 +91,15 @@ test("enforces path, timestamp, and closed data-object validation before audit o
     await assert.rejects(client.list({ path }), rejects("INVALID_REQUEST"));
     await assert.rejects(client.delete({ path, ctime: epoch }), rejects("INVALID_REQUEST"));
     await assert.rejects(client.move({ path, ctime: epoch, destination: "valid" }), rejects("INVALID_REQUEST"));
+    await assert.rejects(client.createDirectory({ path, parents: true }), rejects("INVALID_REQUEST"));
     await assert.rejects(client.move({ path: "valid", ctime: epoch, destination: path }), rejects("INVALID_REQUEST"));
   }
   await assert.rejects(client.delete({ path: "", ctime: epoch }), rejects("INVALID_REQUEST"));
+  await assert.rejects(client.createDirectory({ path: "" }), rejects("INVALID_REQUEST"));
+  await assert.rejects(client.createDirectory({ path: "", parents: true }), rejects("INVALID_REQUEST"));
+  await assert.rejects(client.createDirectory({ path: "valid", get parents(): boolean { throw new Error("getter must not run"); } }), rejects("INVALID_REQUEST"));
+  const extraCreation = { path: "valid", ctime: epoch };
+  await assert.rejects(client.createDirectory(extraCreation), rejects("INVALID_REQUEST"));
   await assert.rejects(client.move({ path: "valid", ctime: epoch, destination: "" }), rejects("INVALID_REQUEST"));
   for (const ctime of ["2026-12-18T12:10:22.601Z", "2026-02-30T12:10:22.601066869Z", `${epoch}\n`]) {
     await assert.rejects(client.delete({ path: "valid", ctime }), rejects("INVALID_REQUEST"));
@@ -129,7 +136,7 @@ test("lists sorted, non-recursive metadata with the exact nanoseconds of bigint 
   assert.equal(Compile(service.operations.list.inputSchema).Check({ path: `b/${name}` }), true);
   assert.equal(Compile(service.operations.list.inputSchema).Check({ path: "b/../c" }), false);
   assert.equal(Compile(service.operations.list.outputSchema).Check(children), true);
-  assert.deepEqual(Object.values(service.operations).map(op => op.kind), ["read", "write", "write"]);
+  assert.deepEqual(Object.values(service.operations).map(op => op.kind), ["read", "write", "write", "write"]);
 });
 
 test("rejects symlink leaves and intermediate segments, including a destination parent", posix, async t => {
@@ -358,6 +365,127 @@ test("fails closed on a request audit rejection and does not replay a write afte
   assert.deepEqual(events, ["file-system.request", "file-system.response"]);
   assert.equal(await present(join(root, path)), false);
   assert.equal(await readFile(join(root, destination), "utf8"), "contents");
+});
+
+test("createDirectory requires an existing parent unless requested to create missing ones", posix, async t => {
+  const { root, service, client } = await fixture(t);
+  const schema = Compile(service.operations.createDirectory.inputSchema);
+  assert.ok(schema.Check({ path: "existing/new" }));
+  assert.ok(schema.Check({ path: "missing/leaf", parents: true }));
+  assert.ok(!schema.Check({ path: "" }) && !schema.Check({ path: "x", parents: "yes" }));
+  await assert.rejects(client.createDirectory({ path: "missing/leaf" }), rejects("NOT_FOUND"));
+  assert.equal(await present(join(root, "missing")), false);
+  assert.deepEqual(await client.createDirectory({ path: "existing" }), { created: ["existing"] });
+  assert.deepEqual(await client.createDirectory({ path: "existing/new", parents: false }), { created: ["existing/new"] });
+  await assert.rejects(client.createDirectory({ path: "existing" }), rejects("ALREADY_EXISTS"));
+  const result = await client.createDirectory({ path: "existing/new/next/leaf", parents: true });
+  assert.deepEqual(result, { created: ["existing/new/next", "existing/new/next/leaf"] });
+  assert.ok(Compile(service.operations.createDirectory.outputSchema).Check(result));
+  assert.ok((await lstat(join(root, "existing/new/next/leaf"))).isDirectory());
+  assert.deepEqual(await client.createDirectory({ path: "existing/new/next/leaf", parents: true }), { created: [] });
+});
+
+test("createDirectory rejects non-directories and never traverses symlinks", posix, async t => {
+  const { root, client } = await fixture(t);
+  const outside = await temp(t);
+  await symlink(outside, join(root, "link"));
+  await symlink("missing", join(root, "dangling"));
+  await writeFile(join(root, "file"), "contents");
+  for (const path of ["file", "link", "dangling"]) {
+    await assert.rejects(client.createDirectory({ path }), rejects("ALREADY_EXISTS"));
+    await assert.rejects(client.createDirectory({ path, parents: true }), rejects("INVALID_REQUEST"));
+    for (const parents of [false, true]) {
+      await assert.rejects(client.createDirectory({ path: `${path}/child`, parents }), rejects("INVALID_REQUEST"));
+    }
+  }
+  assert.deepEqual(await readdir(outside), []);
+  assert.equal(await readFile(join(root, "file"), "utf8"), "contents");
+});
+
+test("createDirectory detects case and normalization aliases when the volume resolves them", posix, async t => {
+  const { root, client } = await fixture(t);
+  await mkdir(join(root, "Cafe\u0301"));
+  const [spelling] = await readdir(root);
+  for (const alias of [spelling.toUpperCase(), spelling === spelling.normalize("NFC") ? spelling.normalize("NFD") : spelling.normalize("NFC")]) {
+    if (alias === spelling || !await present(join(root, alias))) continue;
+    await assert.rejects(client.createDirectory({ path: alias }), rejects("ALREADY_EXISTS"));
+    await assert.rejects(client.createDirectory({ path: alias, parents: true }), rejects("ALREADY_EXISTS"));
+    await assert.rejects(client.createDirectory({ path: `${alias}/child`, parents: true }), rejects("ALREADY_EXISTS"));
+  }
+  assert.deepEqual(await readdir(join(root, spelling)), []);
+});
+
+test("createDirectory does not claim a directory created by another caller", posix, async t => {
+  const { root, client } = await fixture(t);
+  const native = createDirectoryIo.mkdir;
+  t.mock.method(createDirectoryIo, "mkdir", async (path: string) => {
+    if (basename(path) === "other") await native(path);
+    return native(path);
+  });
+  assert.deepEqual(await client.createDirectory({ path: "other/leaf", parents: true }), { created: ["other/leaf"] });
+  assert.ok((await lstat(join(root, "other/leaf"))).isDirectory());
+});
+
+for (const code of ["EACCES", "EIO"]) test(`createDirectory reports partial failure evidence on ${code} without rollback`, posix, async t => {
+  const { root, service } = await fixture(t);
+  const entries: FileSystemAuditEntry[] = [];
+  const client = await service.createClient(async entry => { entries.push(entry); });
+  const native = createDirectoryIo.mkdir;
+  const call = t.mock.method(createDirectoryIo, "mkdir", async (path: string) => {
+    if (basename(path) === "second") {
+      if (code === "EIO") await native(path);
+      throw Object.assign(new Error(`Private path: ${path}`), { code });
+    }
+    return native(path);
+  });
+  const path = "first/second/last";
+  const expected = { created: ["first"], uncertain: code === "EIO" ? ["first/second"] : [] };
+  await assert.rejects(client.createDirectory({ path, parents: true }), error => {
+    assert.ok(rejects("IO_FAILED")(error));
+    const captured = captureFileSystemWriteFailure(error);
+    assert.ok(captured?.retainIfRecordingFailed);
+    assert.equal(captured.result.code, "IO_FAILED");
+    assert.deepEqual(captured.result.writeOutcome, expected);
+    assert.equal(captureFileSystemWriteFailure(captured.result), undefined);
+    assert.ok(!JSON.stringify(captured).includes(root));
+    captured.result.writeOutcome.created.length = 0;
+    assert.deepEqual(captureFileSystemWriteFailure(error)?.result.writeOutcome, expected);
+    return true;
+  });
+  assert.equal(call.mock.callCount(), 2);
+  assert.ok((await lstat(join(root, "first"))).isDirectory());
+  assert.equal(await present(join(root, "first/second/last")), false);
+  assert.equal(entries.length, 2);
+  const callId = entries[0].payload.callId;
+  assert.deepEqual(entries, [
+    { event: "file-system.request", payload: { callId, operation: "createDirectory", path, parents: true } },
+    { event: "file-system.response", payload: { callId, operation: "createDirectory", status: "failed", code: "IO_FAILED", writeOutcome: expected } },
+  ]);
+});
+
+test("createDirectory audit acknowledgements gate the write and preserve confirmed evidence", posix, async t => {
+  const { root, service } = await fixture(t);
+  const requests = await service.createClient(async () => { throw new Error("request audit unavailable"); });
+  await assert.rejects(requests.createDirectory({ path: "before" }), rejects("AUDIT_REQUEST_FAILED"));
+  assert.equal(await present(join(root, "before")), false);
+  const entries: FileSystemAuditEntry[] = [];
+  const responses = await service.createClient(async entry => {
+    entries.push(entry);
+    if (entry.event === "file-system.response") {
+      entry.payload.writeOutcome?.created.push("not-ours");
+      throw new Error("response audit unavailable");
+    }
+  });
+  await assert.rejects(responses.createDirectory({ path: "after" }), error => {
+    const captured = captureFileSystemWriteFailure(error);
+    assert.equal(captured?.result.code, "AUDIT_RESPONSE_FAILED");
+    assert.deepEqual(captured.result.writeOutcome, { created: ["after"], uncertain: [] });
+    return true;
+  });
+  assert.deepEqual(await readdir(root), ["after"]);
+  assert.equal(entries[0].payload.callId, entries[1].payload.callId);
+  assert.equal(entries[1].event, "file-system.response");
+  assert.equal(entries[1].payload.status, "completed");
 });
 
 test("does not use a replacement directory at the configured root path", posix, async t => {
