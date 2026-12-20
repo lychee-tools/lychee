@@ -1,13 +1,13 @@
 /** Explicit JSON query tool backed directly by pi-codemode's fresh QuickJS worker sandbox. */
 import { CodemodeSandbox, renderDeclarations, type CodemodeJsonSchema, type CodemodeResult } from "@earendil-works/pi-codemode";
 import type { JsonValue } from "@lychee-tools/contract";
+import type { JSONSchema7 } from "json-schema";
 import { stringifyJson } from "../../json.ts";
 import { diagnostic } from "../../diagnostic.ts";
 import { argument } from "../../value.ts";
 import { conversationJson } from "../json.ts";
 import { errorString, guestFailureMessage } from "../failure.ts";
-import { captureTools } from "../tools.ts";
-import type { ConversationTool, ConversationToolContext } from "../types.ts";
+import type { DerivedTool, ToolContext } from "../tool-types.ts";
 import type { ConversationToolResult } from "../contracts.ts";
 import { CodeInvocation } from "./calls.ts";
 import type { CapturedOperationSource } from "../operations.ts";
@@ -16,10 +16,10 @@ import { createApiLoader, discoveryInstructions } from "./load-api.ts";
 export const runCodeName = "run_code";
 const timeoutMs = 600_000, memoryLimitBytes = 64 * 1024 * 1024, outputBytes = 64 * 1024;
 const titleDescription = "Briefly describe what this call intends to do in the user's language, aiming for 10–20 visible characters, not words. Use intent wording, not completed claims such as 'already completed', 'already found', or 'already modified'. This model-written title is display text only, not code, authority, or an execution result; its length is guidance, not an execution constraint.";
-const parameters = { type: "object", properties: {
+const parameters: JSONSchema7 = { type: "object", properties: {
   title: { type: "string", description: titleDescription }, code: { type: "string", minLength: 1 },
 }, required: ["title", "code"], additionalProperties: false };
-const resultSchema = { type: "object", properties: { value: {}, output: { type: "array", items: { type: "string" } } },
+const resultSchema: JSONSchema7 = { type: "object", properties: { value: {}, output: { type: "array", items: { type: "string" } } },
   required: ["value", "output"], additionalProperties: false };
 function failed(code: string, message: string): ConversationToolResult { return { status: "failed", result: { code, message } }; }
 function compact(result: CodemodeResult): ConversationToolResult {
@@ -44,16 +44,15 @@ function compact(result: CodemodeResult): ConversationToolResult {
   try { return { status: result.ok ? "completed" : "failed", result: conversationJson(payload, outputBytes) }; }
   catch { return failed("INVALID_OUTPUT", "Return a finite, valid JSON value with bounded depth and size."); }
 }
-function buildCodeTool(modules: readonly CapturedOperationSource[], declarations: string): ConversationTool {
+function buildCodeTool(modules: readonly CapturedOperationSource[], declarations: string): DerivedTool {
   const instructions = "Provide title and code together in this tool call. " + titleDescription + " Run JavaScript as an async function body: await <module>.<method>({ ...input }), use ordinary map/filter/push, and return a small JSON value. " +
     "Pass one object to every method, including {} for methods with no input fields. Await every declared method, including synchronous host functions; failures reject and can be caught. Use text(value) or console output sparingly. " +
     "Only declared namespace methods are available; tools and ALL_TOOLS are empty. No ambient host/network/file access. Images are unsupported. " +
     `Fresh sandbox and ephemeral store each call; ${timeoutMs} ms wall-clock including host waits (also pure computation; no separate CPU budget), 64 MiB guest heap, 64 KiB combined returned/output JSON. ` +
     "Dynamic dictionary and recursive type hints may be unknown; pass actual JSON objects, not JSON strings. " +
     "undefined return becomes null; oversized output fails rather than truncates.\n\n";
-  // Capture the generated outer declaration using the same public tool rules, without starting a sandbox.
-  const captured = captureTools([{ kind: "read", name: runCodeName, description: "Run JavaScript to query registered read-only Service operations.\n\n" + instructions + declarations,
-    parameters, resultSchema, async execute(args: { [key: string]: JsonValue }, context: ConversationToolContext) {
+  return Object.freeze({ kind: "read", name: runCodeName, description: "Run JavaScript to query registered read-only Service operations.\n\n" + instructions + declarations,
+    parameters, resultSchema, async execute(args: { [key: string]: JsonValue }, context: ToolContext) {
       const input = conversationJson(args, 100_000_000);
       argument(input !== null && typeof input === "object" && !Array.isArray(input) && Object.keys(input).length === 2
         && typeof input.title === "string" && typeof input.code === "string" && !!input.code.trim());
@@ -75,10 +74,7 @@ function buildCodeTool(modules: readonly CapturedOperationSource[], declarations
         // SDK execute/close settle workers, not host callback Promises. Drain both boundaries.
         try { await sandbox?.close(); } finally { await invocation.finish(); }
       }
-    } }]).tools[0];
-  // Validators stay internal; the public factory returns only the ConversationTool contract.
-  return Object.freeze({ kind: "read", name: captured.name, description: captured.description, parameters: captured.parameters,
-    resultSchema: captured.resultSchema, execute: captured.execute });
+    } } satisfies DerivedTool);
 }
 
 /** Eager SDK rendering over the same read inventory, for diagnostics and byte checks. */
@@ -90,7 +86,7 @@ export function renderCodeDeclarations(sources: Readonly<Record<string, Captured
 }
 
 /** Conversation assembly shares one captured inventory between execution and stateless documentation. */
-export function createReadTools(modules: readonly CapturedOperationSource[]): readonly [ConversationTool, ConversationTool] {
+export function createReadTools(modules: readonly CapturedOperationSource[]): readonly [DerivedTool, DerivedTool] {
   const directory = JSON.stringify(modules.map(({ name, description }) => ({ name, description })));
   return [buildCodeTool(modules, discoveryInstructions + directory), createApiLoader(modules)];
 }

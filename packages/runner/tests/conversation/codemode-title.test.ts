@@ -8,7 +8,7 @@ import test from "node:test";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 
 import type { JsonValue } from "@lychee-tools/contract";
-import { type ConversationToolContext, answer, conversationFixture, conversationRows, createConversationRunner, isToolResult, modelFixture, send, snapshot, until } from "./fixtures.ts";
+import { type ToolContext, answer, conversationFixture, conversationRows, createConversationRunner, isToolResult, modelFixture, send, snapshot, until } from "./fixtures.ts";
 
 test("title/code admission, unchanged model-call count and code-only SDK execution retain original titles everywhere", async t => {
   const model = modelFixture(t);
@@ -44,6 +44,6 @@ test("title/code admission, unchanged model-call count and code-only SDK executi
   const reader = createConversationRunner(f.options);
   assert.deepEqual(await snapshot(reader, runId), view);
   assert.deepEqual(await readFile(path), bytes); assert.equal(executed.length, titles.length, "replay is observation, not execution");
-  for (const arguments_ of invalid) await assert.rejects(async () => tool.execute(arguments_, {} as ConversationToolContext));
+  for (const arguments_ of invalid) await assert.rejects(async () => tool.execute(arguments_, {} as ToolContext));
   assert.equal(executed.length, titles.length, "standalone factory execution rejects the same invalid shape before guest setup");
 });

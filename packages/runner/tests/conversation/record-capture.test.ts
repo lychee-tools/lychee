@@ -155,7 +155,7 @@ test("scan captures every decoded tree once; summaries default to [] and rebuild
   assert.equal(scan.bytes, Buffer.byteLength(f.bytes.slice(0, f.bytes.lastIndexOf("\n") + 1)));
   const collected = await readConversation(f.path, conversationId, { services: stage2Services, collectResults: true });
   assert.deepEqual(collected.results.map(row => row.type), ["conversation.info", "run.result"]);
-  const runner = createConversationRunner({ recordDirectory: f.root, instructions: "Synthetic system", tools: [], ledgerFile: join(f.root, "unused.yaml") });
+  const runner = createConversationRunner({ recordDirectory: f.root, instructions: "Synthetic system", ledgerFile: join(f.root, "unused.yaml") });
   await runner.rebuildConversationResults();
   const derived = await readFile(join(f.root, "results", "conversations", `${conversationId}.jsonl`), "utf8");
   assert.deepEqual(derived.trim().split("\n").map(row => JSON.parse(row)), JSON.parse(JSON.stringify(collected.results)));
@@ -255,7 +255,7 @@ for (const owner of ["Job", "Conversation"] as const) test(`${owner} public read
   const count = captureCounter(t), controllers = [new AbortController(), new AbortController()];
   const readers: AsyncIterator<RunRecord>[] = [];
   if (owner === "Conversation") {
-    const runner = createConversationRunner({ recordDirectory: f.root, instructions: "Synthetic system", tools: [] });
+    const runner = createConversationRunner({ recordDirectory: f.root, instructions: "Synthetic system" });
     const handle = (await runner.getConversation({ conversationId: conversationId }))!;
     for (const controller of controllers) readers.push(handle.subscribeRecords({ signal: controller.signal })[Symbol.asyncIterator]());
   } else {

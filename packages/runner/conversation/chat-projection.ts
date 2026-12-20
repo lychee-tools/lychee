@@ -46,7 +46,7 @@ export function projectChatOutput(output: readonly ChatOutputItem[], tools: read
       } catch { issue = "Tool arguments must be a valid JSON object."; }
       issue ??= tool.validateArguments.issue(args);
       admissions.set(callId, issue === undefined ? { status: "valid" } : { status: "invalid", message: issue });
-      rows.push({ type: "tool.request", callId, ...(itemId === undefined ? {} : { itemId: itemId as string }), name: tool.name, kind: tool.kind!, arguments: args });
+      rows.push({ type: "tool.request", callId, ...(itemId === undefined ? {} : { itemId: itemId as string }), name: tool.name, kind: tool.kind, arguments: args });
       if (issue !== undefined) failures.push({ type: "tool.response", callId, status: "failed", result: { code: "INVALID_ARGUMENT", message: issue } });
     } else invalid();
   }

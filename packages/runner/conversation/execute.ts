@@ -7,7 +7,7 @@ import { captureAuditEntry } from "../audit.ts";
 import type { ConversationErrorCode, ConversationToolResult } from "./contracts.ts";
 import { captureToolResult, freezeJson } from "./tools.ts";
 import { publicToolFailure } from "./failure.ts";
-import type { ConversationTool } from "./types.ts";
+import type { DerivedTool } from "./tool-types.ts";
 import type { ConversationConfig } from "./config.ts";
 import { conversationJson } from "./json.ts";
 import { ConversationFile } from "./files.ts";
@@ -22,7 +22,7 @@ import { captureAsyncDisposable } from "../services.ts";
 
 type TurnEndReason = { kind: "stopped" } | { kind: "failed"; code: ConversationErrorCode };
 /** Live identity only: never serialized, reconstructed from savedDecision, or reused after completion. */
-export type ToolExecutionScope = Readonly<{ callId: string; tool: ConversationTool; arguments: { [key: string]: JsonValue } }>;
+export type ToolExecutionScope = Readonly<{ callId: string; tool: DerivedTool; arguments: { [key: string]: JsonValue } }>;
 export class ConversationExecution {
   readonly controller = new AbortController();
   readonly file: ConversationFile;
@@ -118,7 +118,7 @@ export class ConversationExecution {
     try { await this.file.update(() => this.file.append([{ type: "runner.log", level: "error", event: "conversation.dependency_failed", payload: snapshot }])); }
     catch { this.fail("RECORDING_FAILED"); }
   }
-  /** Native failure facts survive a trusted tool catching the service rejection. */
+  /** Retain private diagnostics for native Service operation failures. */
   async serviceFailure(cause: unknown): Promise<void> { await this.saveDiagnostic(cause); }
   private async respond(callId: string, result: ConversationToolResult, onlyWhileAccepting = false): Promise<ConversationToolResult | undefined> {
     try {
@@ -150,8 +150,6 @@ export class ConversationExecution {
     if (!tool) { this.fail("TOOL_FAILED"); return; }
     // Invalid proposals are closed in the projection batch, before execution can begin.
     if (call.admission?.status !== "valid") { this.fail("RECORDING_FAILED"); return; }
-    const original = conversationJson(call.arguments, 100_000_000) as { [key: string]: JsonValue };
-    if (call.kind === "write") freezeJson(original);
     const argumentsSnapshot = conversationJson(call.arguments, 100_000_000) as { [key: string]: JsonValue };
     freezeJson(argumentsSnapshot);
     const scope = Object.freeze({ tool, callId, arguments: argumentsSnapshot });
@@ -183,7 +181,7 @@ export class ConversationExecution {
     try {
       // Async construction cleanup adds a yield; stop/ownership may have changed before execute.
       this.admitCall(scope);
-      const returned = tool.execute.call(tool, original, bound.context);
+      const returned = tool.execute(scope.arguments, bound.context);
       const resolved = isPromise(returned) ? await returned : returned;
       try { result = captureToolResult(resolved, tool); }
       catch (caught) { captureFailed = true; cause = caught; }

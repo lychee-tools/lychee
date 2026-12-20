@@ -26,9 +26,9 @@ test("main-model disposal failure while parking closes the pending proposal with
     const client = await create(audit) as ChatModel & AsyncDisposable;
     return { ...client, async [Symbol.asyncDispose]() { await client[Symbol.asyncDispose](); throw new Error("fixture parking cleanup"); } };
   });
-  model.reply = () => requestTool("pending-call", "pendingWrite");
-  const f = await conversationFixture(t, { tools: [{ name: "pendingWrite", kind: "write", description: "synthetic pending write",
-    parameters: noArguments, resultSchema: { type: "number" }, async execute() { assert.fail("unapproved tool executed"); } }] });
+  model.reply = () => requestTool("pending-call", "fixture_pendingWrite");
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "pendingWrite", kind: "write", description: "synthetic pending write",
+    parameters: noArguments, resultSchema: { type: "number" }, async invoke() { assert.fail("unapproved tool executed"); } }] });
   const { runId } = await send(f.runner, { text: "synthetic pending lifecycle" });
   await until(f.runner, runId, value => value.status === "idle");
   const rows = await conversationRows(f.recordDirectory, runId);

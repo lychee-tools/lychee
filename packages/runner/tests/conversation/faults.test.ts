@@ -1,3 +1,4 @@
+import { readArguments } from "./fixtures.ts";
 import { outcomeFields } from "./fixture-fields.ts";
 import { jsonObject } from "../record-view.ts";
 import { isToolResult, createConversationRunner, send, stop, subscribe } from "./fixtures.ts";
@@ -12,9 +13,10 @@ import { observeThroughTurnEnd } from "./observe.ts";
 import { io } from "../../store/files.ts";
 import { createConversationRunner as createRunner, RunnerError } from "../../index.ts";
 import { conversationTesting } from "../../conversation/runner.ts";
+import { ConversationExecution } from "../../conversation/execute.ts";
 import type { AuditCallback } from "@lychee-tools/contract";
 import { code } from "../fixtures.ts";
-import { answer, conversationFixture, conversationRows, injectedOptions, modelFixture, noArguments, requestTool, snapshot, submitDecision, until } from "./fixtures.ts";
+import { answer, conversationFixture, conversationRows, injectedOptions, modelFixture, noArguments, requestTool, requestRead, snapshot, submitDecision, until } from "./fixtures.ts";
 import { operation } from "./operation-fixtures.ts";
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -36,9 +38,9 @@ test("stop accepted while an admitted model awaits request auditing is not a rec
 
 test("a torn projection after a complete response audit does not admit tools or invent output on recovery", async t => {
   const model = modelFixture(t); let executions = 0;
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "read", parameters: noArguments, resultSchema: { type: "number" },
-    execute() { executions++; return { status: "completed", result: 1 }; } }] });
-  model.reply = () => requestTool(); const write = io.write; let broken = false, targeted: number | undefined;
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "lookup", description: "read", parameters: noArguments, resultSchema: { type: "number" },
+    invoke() { executions++; return 1; } }] });
+  model.reply = () => requestRead(); const write = io.write; let broken = false, targeted: number | undefined;
   const failed = Promise.withResolvers<void>();
   t.mock.method(process, "emitWarning", (_message: unknown, options: { code?: string }) => { if (options.code === "RUNNER_CONVERSATION_RECORDING") failed.resolve(); });
   const mock = t.mock.method(io, "write", async (handle: Parameters<typeof io.write>[0], bytes: Buffer) => {
@@ -91,14 +93,14 @@ test("new and continued inputs obey the JSONL record boundary before publishing 
 
 test("a tool result rejected at the JSONL boundary is a recording failure, not a model failure", async t => {
   const model = modelFixture(t), marker = "SYNTHETIC_TOOL_RECORD_OVERFLOW", byteLength = Buffer.byteLength;
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "read", parameters: noArguments,
-    resultSchema: { type: "string" }, execute: () => ({ status: "completed", result: marker }) }] });
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "lookup", description: "read", parameters: noArguments,
+    resultSchema: { type: "string" }, invoke: () => (marker) }] });
   t.mock.method(Buffer, "byteLength", (...args: Parameters<typeof Buffer.byteLength>) => {
     const value = args[0];
     return typeof value === "string" && value.includes(marker) && value.includes('"conversationId"') && value.includes('"tool.response"')
       ? 100_000_001 : Reflect.apply(byteLength, Buffer, args);
   });
-  model.reply = () => requestTool();
+  model.reply = () => requestRead();
   const { runId } = await send(f.runner, { text: "A" });
   const view = await until(f.runner, runId, v => v.status === "idle");
   assert.ok(view.messages.some(m => (m.type === "turn.end" && m.status === "failed") && m.errorCode === "RECORDING_FAILED"));
@@ -135,7 +137,7 @@ for (const mode of ["logical", "write"] as const) test(`admitted service audit a
     });
   }
   const runner = createRunner({ ...injectedOptions(f.options), services: {
-    synthetic: { description: "Synthetic scoped test service.", async createClient(audit: AuditCallback) {
+    synthetic: { description: "Synthetic scoped test service.", operations: { perform: operation("read", "Perform", noArguments, { type: "number" }) }, async createClient(audit: AuditCallback) {
       async function record(event: string, value: number): Promise<string> {
         try { await audit({ event, payload: { callId: "admitted", value } }); return "ACK"; }
         catch (cause) { if (RunnerError.is(cause)) return cause.code; throw cause; }
@@ -154,10 +156,8 @@ for (const mode of ["logical", "write"] as const) test(`admitted service audit a
         } catch (cause) { outcome.reject(cause); throw cause; }
       }, async [Symbol.asyncDispose]() {} };
     } },
-  }, tools: [{ name: "lookup", description: "Synthetic service call", parameters: noArguments, resultSchema: { type: "number" },
-    async execute(_input, { clients }) { return { status: "completed", result: await clients.synthetic.perform() }; },
-  }] });
-  model.reply = () => requestTool();
+  } });
+  model.reply = () => requestRead("tool-one", "synthetic.perform");
   const handle = await runner.createConversation();
   await handle.sendMessage({ text: "Synthetic recording fault" });
   assert.deepEqual(await outcome.promise, mode === "write"
@@ -185,35 +185,39 @@ for (const mode of ["logical", "write"] as const) test(`admitted service audit a
     : { starts: 1, effects: 1, writeFaults: 0, modelCalls: 1 });
 });
 
-for (const value of [undefined, new Date(), { status: "completed", result: "wrong schema" }, { status: "completed", result: new Uint8Array([1]) }]) {
-  test(`invalid tool result becomes an explicit terminal error (${typeof value})`, async t => {
-    const model = modelFixture(t), f = await conversationFixture(t, { tools: [{ name: "lookup", description: "read", parameters: noArguments,
-      resultSchema: { type: "number" }, execute: () => value as never }] });
-    model.reply = () => requestTool(); const { runId } = await send(f.runner, { text: "A" });
-    const view = await until(f.runner, runId, v => v.status === "idle" && v.messages.some(m => (m.type === "turn.end" && m.status === "failed")));
-    const end = view.messages.at(-1), closure = view.messages.find(isToolResult);
-    assert(end?.type === "turn.end" && end.status === "failed" && end.errorCode === "TOOL_FAILED");
-    assert(closure?.status === "failed");
-    assert.equal(jsonObject(closure.result).code, end.errorCode);
-    assert.equal(model.calls.length, 1);
+for (const value of [undefined, new Date(), "wrong schema", new Uint8Array([1])]) {
+  test(`invalid read operation result produces a tool failure (${typeof value})`, async t => {
+    const model = modelFixture(t), f = await conversationFixture(t, { fixtureOperations: [{ name: "lookup", description: "Read", parameters: noArguments,
+      resultSchema: { type: "number" }, invoke: () => value }] });
+    model.reply = () => model.calls.length === 1 ? requestRead() : answer();
+    const { runId } = await send(f.runner, { text: "A" });
+    const view = await until(f.runner, runId, v => v.status === "idle");
+    const failure = view.messages.find(isToolResult);
+    assert(failure?.status === "failed");
+    assert.equal(jsonObject(failure.result).code, "CODE_SCRIPT");
+    assert.equal(model.calls.length, 2);
   });
 }
 
 test("failed turn closes both started and unstarted calls in request order", async t => {
   const model = modelFixture(t);
+  const log = ConversationExecution.prototype.log;
+  t.mock.method(ConversationExecution.prototype, "log", function(this: ConversationExecution, ...[level, event, payload]: Parameters<typeof log>) {
+    return log.call(this, level, event, event === "Code nested call finished." ? { invalid: Infinity } : payload);
+  });
   let executions = 0;
   const f = await conversationFixture(t, {
-    tools: [{ name: "lookup", description: "read", parameters: noArguments, resultSchema: { type: "number" },
-      execute() { executions++; return { status: "completed", result: "wrong schema" }; } }],
+    fixtureOperations: [{ name: "lookup", description: "read", parameters: noArguments, resultSchema: { type: "number" },
+      invoke() { executions++; return 1; } }],
   });
   model.reply = () => ({ status: "completed", output: ["first", "second"].map(callId => ({
-    type: "tool.request", callId, data: { name: "lookup", arguments: {} },
+    type: "tool.request", callId, data: readArguments("fixture.lookup", {}),
   })) });
   const { runId } = await send(f.runner, { text: "A" });
   const view = await until(f.runner, runId, v => v.status === "idle" && v.messages.some(m => m.type === "turn.end"));
   const rows = await conversationRows(f.recordDirectory, runId);
   const end = view.messages.at(-1);
-  assert(end?.type === "turn.end" && end.status === "failed" && end.errorCode === "TOOL_FAILED");
+  assert(end?.type === "turn.end" && end.status === "failed" && end.errorCode === "RECORDING_FAILED");
   assert.deepEqual(rows.flatMap(row => row.type === "tool.start" ? [row.callId] : []), ["first"]);
   assert.deepEqual(rows.filter(isToolResult).map(row => [row.callId, row.status, jsonObject(row.result).code]), [
     ["first", "failed", end.errorCode],
@@ -270,26 +274,20 @@ const factoryFailure = { status: "failed", result: { name: "Error", message: "To
 const factoryDetail = "PRIVATE_FACTORY_INITIALIZATION_DETAIL";
 const unavailableAnswer = "The tool dependency is unavailable.";
 
-for (const mode of ["read", "codemode"] as const) test(`${mode} auxiliary factory failure is a private diagnostic and a recoverable tool response`, async t => {
+for (const mode of ["synchronous", "asynchronous"] as const) test(`${mode} auxiliary factory failure is a private diagnostic and a recoverable tool response`, async t => {
   const model = modelFixture(t);
-  let factories = 0, executions = 0;
+  let factories = 0;
   const f = await conversationFixture(t, {
-    ...(mode === "codemode" ? {} : {
-      tools: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "number" },
-        execute() { executions++; return { status: "completed" as const, result: 1 }; } }],
-    }),
     configureServices: () => ({ broken: { description: "Synthetic unavailable service", operations: { lookup: operation("read", "Read", noArguments, { type: "number" }) },
       createClient() {
         factories++;
         const cause = new Error(factoryDetail, { cause: new Error("PRIVATE_NESTED_FACTORY_CAUSE") });
-        if (mode === "read") throw cause;
+        if (mode === "synchronous") throw cause;
         return Promise.reject(cause);
       },
     } }),
   });
-  model.reply = () => model.calls.length !== 1 ? answer(unavailableAnswer) : mode === "read" ? requestTool() : ({ status: "completed", output: [
-    { type: "tool.request", callId: "tool-one", data: { name: "run_code", arguments: { title: "Read", code: "return await broken.lookup({});" } } },
-  ] });
+  model.reply = () => model.calls.length === 1 ? requestRead("tool-one", "broken.lookup") : answer(unavailableAnswer);
   const { runId } = await send(f.runner, { text: "Read" });
   const view = await until(f.runner, runId, v => v.status === "idle");
   const rows = await conversationRows(f.recordDirectory, runId), end = rows.at(-1);
@@ -305,7 +303,7 @@ for (const mode of ["read", "codemode"] as const) test(`${mode} auxiliary factor
   assert.doesNotMatch(JSON.stringify([response, model.calls[1]]), /PRIVATE_.*FACTORY/);
   assert(view.messages.some(row => row.type === "turn.assistant" && row.message === unavailableAnswer));
   assert(end?.type === "turn.end" && end.status === "completed");
-  assert.deepEqual([factories, executions], [1, 0]);
+  assert.equal(factories, 1);
 });
 
 test("an approved write member with a failed factory drains acquired clients and skips later members", async t => {
@@ -343,8 +341,8 @@ test("an approved write member with a failed factory drains acquired clients and
 for (const mode of ["stop", "audit"] as const) test(`factory rejection does not override a binding ${mode} boundary`, { timeout: testGuardMs }, async t => {
   const model = modelFixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const f = await conversationFixture(t, {
-    tools: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "number" },
-      execute() { assert.fail("Tool must not execute"); } }],
+    fixtureOperations: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "number" },
+      invoke() { assert.fail("Tool must not execute"); } }],
     configureServices: () => ({ broken: { description: "Synthetic unavailable service", async createClient(audit: AuditCallback) {
       entered.resolve(); await release.promise;
       if (mode === "audit") await assert.rejects(audit({ event: "fixture.request", payload: { invalid: Infinity } }), code("INVALID_ARGUMENT"));
@@ -352,7 +350,7 @@ for (const mode of ["stop", "audit"] as const) test(`factory rejection does not 
     } } }),
   });
   t.after(() => release.resolve());
-  model.reply = () => requestTool();
+  model.reply = () => requestRead();
   const { runId } = await send(f.runner, { text: "Read" });
   await entered.promise;
   try { if (mode === "stop") await stop(f.runner, { runId }); } finally { release.resolve(); }
@@ -373,8 +371,8 @@ for (const mode of ["factory and cleanup", "validation and cleanup", "validation
   const model = modelFixture(t), cleanupDetail = "PRIVATE_BINDING_DISPOSAL_DETAIL";
   let disposals = 0;
   const f = await conversationFixture(t, {
-    tools: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "number" },
-      execute() { assert.fail("Tool must not execute"); } }],
+    fixtureOperations: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "number" },
+      invoke() { assert.fail("Tool must not execute"); } }],
     configureServices: () => ({
       earlier: { description: "Synthetic acquired client", async createClient() {
         return { async [Symbol.asyncDispose]() { disposals++; if (mode !== "validation only") throw new Error(cleanupDetail); } };
@@ -385,7 +383,7 @@ for (const mode of ["factory and cleanup", "validation and cleanup", "validation
       } },
     }),
   });
-  model.reply = () => requestTool();
+  model.reply = () => requestRead();
   const { runId } = await send(f.runner, { text: "Read" });
   const view = await until(f.runner, runId, v => v.status === "idle"), end = view.messages.at(-1), response = view.messages.find(isToolResult);
   assert(end?.type === "turn.end" && end.status === "failed" && response?.status === "failed");
@@ -397,7 +395,7 @@ for (const mode of ["factory and cleanup", "validation and cleanup", "validation
   if (mode === "validation only") assert.equal(diagnostics.length, 1);
   else {
     assert.equal(diagnostics.length, 2);
-    assert.equal(diagnostics[0].message, "Conversation service cleanup failed.");
+    assert.equal(diagnostics[0].message, "Client disposal failed.");
     assert.ok(JSON.stringify(diagnostics[0]).includes(cleanupDetail));
   }
   const cause = diagnostics.at(-1)!;
@@ -409,20 +407,9 @@ for (const mode of ["factory and cleanup", "validation and cleanup", "validation
 
 test("tool result getters and thenable-shaped JSON are rejected without executing them", async t => {
   let getters = 0; const model = modelFixture(t), malicious = Object.defineProperty({ status: "completed", result: 1 }, "then", { enumerable: true, get() { getters++; throw new Error("getter"); } });
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "read", parameters: noArguments, resultSchema: { type: "number" }, execute: () => malicious as never }] });
-  model.reply = () => requestTool(); const { runId } = await send(f.runner, { text: "A" });
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "lookup", description: "read", parameters: noArguments, resultSchema: { type: "number" }, invoke: () => malicious as never }] });
+  model.reply = () => requestRead(); const { runId } = await send(f.runner, { text: "A" });
   await until(f.runner, runId, v => v.status === "idle"); assert.equal(getters, 0);
-});
-
-test("ordinary tool failures can continue, and numeric computation stays tool-owned", async t => {
-  const model = modelFixture(t), f = await conversationFixture(t, { tools: [{ name: "lookup", description: "read", parameters: noArguments, resultSchema: { type: "number" },
-    execute() { throw new Error("PRIVATE TOOL DETAILS"); } }] });
-  model.reply = () => model.calls.length === 1 ? requestTool() : answer();
-  const { runId } = await send(f.runner, { text: "A" });
-  const view = await until(f.runner, runId, v => v.status === "idle" && v.messages.some(m => m.type === "turn.assistant"));
-  assert.deepEqual(outcomeFields(view.messages.find(isToolResult)!), { status: "failed", result: { name: "Error", message: "PRIVATE TOOL DETAILS" } });
-  assert.deepEqual(model.calls[1].messages.find(m => m.type === "tool.response"), { type: "tool.response", callId: "tool-one", data: { status: "failed", result: { name: "Error", message: "PRIVATE TOOL DETAILS" } } });
-  const ended=(await conversationRows(f.recordDirectory,runId)).at(-1);assert(ended?.type==="turn.end"&&ended.status==="completed");
 });
 
 for (const change of ["invalid-reference", "same-size-content", "replacement"] as const) test(`owned file integrity detects external ${change} changes`, async t => {

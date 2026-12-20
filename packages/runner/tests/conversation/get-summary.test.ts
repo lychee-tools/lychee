@@ -1,7 +1,7 @@
 import { recordsJsonl } from "../record-view.ts";
 /** Identity lookup and result reads have separate admission, scope, and fault boundaries. */
 import assert from "node:assert/strict";
-import { type ConversationToolContext, isToolResult } from "./fixtures.ts";
+import { isToolResult, activeSignal } from "./fixtures.ts";
 import Ajv from "ajv";
 import { appendFile, chmod, link, mkdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -126,13 +126,13 @@ test("permission and arbitrary identity IO failures are not unknown null", async
 
 for (const missing of ["root", "conversations"] as const) for (const state of ["idle", "pending-approval"] as const)
   test(`missing ${missing} for ${state} separates read scope from execution quarantine`, async t => {
-    const model = modelFixture(t), signals: AbortSignal[] = [], f = await conversationFixture(t, { tools: state === "idle" ? [] : [{ name: "save", description: "Write", kind: "write",
-      parameters: noArguments, resultSchema: { type: "boolean" }, execute(_args, context) { signals.push(context.abortSignal); return { status: "completed", result: true }; } }] });
-    if (state === "pending-approval") model.reply = () => ({ status: "completed", output: [{ type: "tool.request", callId: "first", data: { name: "save", arguments: {} } }, { type: "assistant.message", message: "Separate approval scope" }, { type: "tool.request", callId: "later", data: { name: "save", arguments: {} } }] });
+    const model = modelFixture(t), signals: AbortSignal[] = [], f = await conversationFixture(t, { fixtureOperations: state === "idle" ? [] : [{ name: "save", description: "Write", kind: "write",
+      parameters: noArguments, resultSchema: { type: "boolean" }, invoke: () => true }] });
+    if (state === "pending-approval") model.reply = () => ({ status: "completed", output: [{ type: "tool.request", callId: "first", data: { name: "fixture_save", arguments: {} } }, { type: "assistant.message", message: "Separate approval scope" }, { type: "tool.request", callId: "later", data: { name: "fixture_save", arguments: {} } }] });
     const { runId } = await send(f.runner, { text: "A" }), handle = (await f.runner.getConversation({ conversationId: runId }))!;
     if (state === "idle") await until(f.runner, runId, v => v.status === "idle");
     else { await until(f.runner, runId, v => v.pendingApprovals?.length === 2); await handle.decide({ callIds: ["first"], decision: "approve" });
-      await until(f.runner, runId, v => v.pendingApprovals?.includes("later") === true && v.messages.some(isToolResult)); assert.equal(signals[0].aborted, false); }
+      await until(f.runner, runId, v => v.pendingApprovals?.includes("later") === true && v.messages.some(isToolResult)); signals.push(await activeSignal(f.recordDirectory, runId)); assert.equal(signals[0].aborted, false); }
     const expected = await handle.getSummary(), source = await readFile(rawPath(f.recordDirectory, runId)), summary = await readFile(summaryPath(f.recordDirectory, runId));
     const directory = missing === "root" ? f.recordDirectory : join(f.recordDirectory, "conversations"), moved = join(f.parent, "moved"), cold = createConversationRunner(f.options);
     await rename(directory, moved);
@@ -147,12 +147,13 @@ for (const missing of ["root", "conversations"] as const) for (const state of ["
   });
 
 test("global owner loss cancels every parked Conversation capability once without writing or resuming accepted queues", async t => {
-  const model = modelFixture(t), contexts: ConversationToolContext[] = [];
-  const f = await conversationFixture(t, { tools: [{ name: "save", description: "Write", kind: "write", parameters: noArguments,
-    resultSchema: { type: "boolean" }, execute(_args, context) { contexts.push(context); return { status: "completed", result: true }; } }] });
+  const model = modelFixture(t), signals: AbortSignal[] = [];
+  let executions = 0;
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "save", description: "Write", kind: "write", parameters: noArguments,
+    resultSchema: { type: "boolean" }, invoke() { executions++; return true; } }] });
   model.reply = () => ({ status: "completed", output: [
-    { type: "tool.request", callId: "first", data: { name: "save", arguments: {} } }, { type: "assistant.message", message: "Separate approval scope" },
-    { type: "tool.request", callId: "later", data: { name: "save", arguments: {} } },
+    { type: "tool.request", callId: "first", data: { name: "fixture_save", arguments: {} } }, { type: "assistant.message", message: "Separate approval scope" },
+    { type: "tool.request", callId: "later", data: { name: "fixture_save", arguments: {} } },
   ] });
   const handles: Conversation[] = [];
   for (const text of ["Conversation A", "Conversation B"]) {
@@ -160,15 +161,15 @@ test("global owner loss cancels every parked Conversation capability once withou
     await until(f.runner, runId, view => view.pendingApprovals?.length === 2);
     await handle.decide({ callIds: ["first"], decision: "approve" });
     await until(f.runner, runId, view => view.pendingApprovals?.includes("later") === true && view.messages.some(isToolResult));
-    await handle.sendMessage({ text: `Accepted queue for ${text}` }); handles.push(handle);
+    await handle.sendMessage({ text: `Accepted queue for ${text}` }); handles.push(handle); signals.push(await activeSignal(f.recordDirectory, runId));
   }
   const root = await realpath(f.recordDirectory); await conversationTesting.drain(root);
-  assert.equal(contexts.length, 2); assert.ok(contexts.every(context => !context.abortSignal.aborted));
+  assert.equal(signals.length, 2); assert.ok(signals.every(signal => !signal.aborted));
   const saved = await Promise.all(handles.map(async handle => ({
     source: await readFile(rawPath(root, handle.conversationId)), summary: await readFile(summaryPath(root, handle.conversationId)),
   })));
   const aborts = [0, 0], reentrant: Promise<unknown>[] = [];
-  for (const [index, context] of contexts.entries()) context.abortSignal.addEventListener("abort", () => {
+  for (const [index, signal] of signals.entries()) signal.addEventListener("abort", () => {
     aborts[index]++;
     // Abort listeners may re-enter the owner boundary. The fault must already be
     // latched and notification must not await a queue or recurse into another abort.
@@ -179,7 +180,7 @@ test("global owner loss cancels every parked Conversation capability once withou
   const moved = join(f.parent, "moved-global-owner"); await rename(root, moved);
   try {
     await assert.rejects(handles[0].stop(), code("IO_FAILED"));
-    assert.ok(contexts.every(context => context.abortSignal.aborted), "losing the global owner cancels other Conversations too");
+    assert.ok(signals.every(signal => signal.aborted), "losing the global owner cancels other Conversations too");
     assert.deepEqual(aborts, [1, 1]);
     assert.equal(reentrant.length, 2); for (const fault of await Promise.all(reentrant)) assert.ok(code("IO_FAILED")(fault));
   } finally { await rename(moved, root); }
@@ -189,7 +190,7 @@ test("global owner loss cancels every parked Conversation capability once withou
     await assert.rejects(handle.decide({ callIds: ["later"], decision: "approve" }), code("IO_FAILED"));
   }
   await conversationTesting.drain(root);
-  assert.deepEqual(aborts, [1, 1]); assert.equal(contexts.length, 2, "completed writes remain the only effects");
+  assert.deepEqual(aborts, [1, 1]); assert.equal(executions, 2, "completed writes remain the only effects");
   assert.equal(model.calls.length, 2, "neither the pending approvals nor already-ACKed queues resume");
   assert.equal(writes, 0, "owner failure notification does not attempt source or summary writes");
   for (const [index, handle] of handles.entries()) {
@@ -210,7 +211,7 @@ test("configured root aliases remain read-only and missing aliases do not create
 });
 
 test("running/stopping/parked result reads use only published results with zero historical schema compilation", async t => {
-  const model = modelFixture(t), f = await conversationFixture(t, { tools: [{ name: "save", description: "Write", kind: "write", parameters: noArguments, resultSchema: {}, execute: () => ({ status: "completed", result: null }) }] });
+  const model = modelFixture(t), f = await conversationFixture(t, { fixtureOperations: [{ name: "save", description: "Write", kind: "write", parameters: noArguments, resultSchema: {}, invoke: () => (null) }] });
   const { runId } = await send(f.runner, { text: "A" }); await until(f.runner, runId, v => v.status === "idle");
   const handle = (await f.runner.getConversation({ conversationId: runId }))!, expected = await handle.getSummary(), gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   t.after(() => gate.resolve()); model.reply = async () => { entered.resolve(); await gate.promise; return answer(); };
@@ -222,7 +223,7 @@ test("running/stopping/parked result reads use only published results with zero 
   readMock.mock.restore(); compileMock.mock.restore(); await handle.stop();
   assert.equal((await snapshot(f.runner, runId)).status, "stopping"); assert.deepEqual(await handle.getSummary(), expected);
   gate.resolve(); await until(f.runner, runId, v => v.status === "idle");
-  model.reply = () => ({ status: "completed", output: [{ type: "tool.request", callId: "parked", data: { name: "save", arguments: {} } }] });
+  model.reply = () => ({ status: "completed", output: [{ type: "tool.request", callId: "parked", data: { name: "fixture_save", arguments: {} } }] });
   await handle.sendMessage({ text: "C" }); await until(f.runner, runId, v => !!v.pendingApprovals?.length);
   const settled = await handle.getSummary(); assert.equal(settled.runCount, 2);
   const parkedCompile = t.mock.method(Ajv.prototype, "compile", () => { throw new Error("Parked history compilation"); });

@@ -12,8 +12,8 @@ import { conversationFixture, conversationRows, modelFixture, noArguments, until
 
 for (const outcome of ["committed", "unchanged", "not-written", "uncertain", "approval-only"] as const) test(`terminal writeStats uses ${outcome} evidence with duplicate results deduplicated`, async t => {
   modelFixture(t);
-  const f = await conversationFixture(t, { tools: [{ name: "save", description: "Synthetic", kind: "write", parameters: noArguments,
-    resultSchema: { type: "boolean" }, async execute() { assert.fail("historical tool must never execute"); } }] });
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "save", description: "Synthetic", kind: "write", parameters: noArguments,
+    resultSchema: { type: "boolean" }, async invoke() { assert.fail("historical tool must never execute"); } }] });
   const { runId } = await send(f.runner, { text: "A" });
   await until(f.runner, runId, v => v.status === "idle");
   await conversationTesting.releaseOwner(await realpath(f.recordDirectory));

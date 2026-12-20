@@ -8,13 +8,13 @@ import { conversationTesting } from "../../conversation/runner.ts";
 import { conversationJson } from "../../conversation/json.ts";
 import { stringifyJson } from "../../json.ts";
 import { code } from "../fixtures.ts";
-import { answer, conversationFixture, createConversationRunner, modelFixture, noArguments, requestTool, send, snapshot, stop, until } from "./fixtures.ts";
+import { answer, conversationFixture, createConversationRunner, modelFixture, noArguments, requestRead, send, snapshot, stop, until } from "./fixtures.ts";
 
 for (const corruption of ["duplicate-response", "missing-response", "wrong-kind", "legacy-policy", "missing-kind"] as const)
   test(`raw policy provenance rejects ${corruption} without executing or repairing`, async t => {
     const model = modelFixture(t); let executed = 0;
-    const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "Read", parameters: noArguments, resultSchema: {}, execute() { executed++; return { status: "completed", result: null }; } }] });
-    model.reply = () => model.calls.length === 1 ? requestTool("native-opaque") : answer();
+    const f = await conversationFixture(t, { fixtureOperations: [{ name: "lookup", description: "Read", parameters: noArguments, resultSchema: {}, invoke() { executed++; return null; } }] });
+    model.reply = () => model.calls.length === 1 ? requestRead("native-opaque") : answer();
     const { runId } = await send(f.runner, { text: "A" }); await until(f.runner, runId, view => view.status === "idle");
     const path = join(f.recordDirectory, "conversations", `${runId}.jsonl`);
     const rows = (await readFile(path, "utf8")).trimEnd().split("\n").map(line => {
@@ -44,7 +44,7 @@ for (const corruption of ["duplicate-response", "missing-response", "wrong-kind"
     }
     await conversationTesting.releaseOwner(await realpath(f.recordDirectory));
     const raw = rows.map(row => stringifyJson(row) + "\n").join("");
-    await writeFile(path, raw); const cold = createConversationRunner({ ...f.options, tools: [] }), calls = model.calls.length;
+    await writeFile(path, raw); const cold = createConversationRunner({ ...f.options, fixtureOperations: [] }), calls = model.calls.length;
     assert.ok(await cold.getConversation({ conversationId: runId }), "identity get does not scan corrupt bodies");
     await assert.rejects(snapshot(cold, runId), cause => {
       assert.ok(code("INVALID_DATA")(cause)); assert.equal((cause as { conversationId?: string }).conversationId, runId); return true;

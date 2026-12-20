@@ -13,7 +13,7 @@ import { conversationTesting } from "../../conversation/runner.ts";
 import { ConversationFile } from "../../conversation/files.ts";
 import { io } from "../../store/files.ts";
 import { code, isRawConversationPath } from "../fixtures.ts";
-import { answer, conversationFixture, conversationRows, modelFixture, noArguments, requestTool, snapshot, until } from "./fixtures.ts";
+import { answer, conversationFixture, conversationRows, modelFixture, noArguments, requestRead, snapshot, until } from "./fixtures.ts";
 
 const pathOf = (root: string, conversationId: string) => join(root, "conversations", `${conversationId}.jsonl`);
 const indexOf = (root: string, conversationId: string) => join(root, "results", "conversations", `${conversationId}.jsonl`);
@@ -51,8 +51,8 @@ test("append and explicit rebuild produce identical immutable rows and independe
 });
 
 test("8 rebuilt histories exceeding 200MB have zero raw opens and historical schema compilation in cold/repeated list/get", { timeout: testGuardMs }, async t => {
-  const model = modelFixture(t), f = await conversationFixture(t, { tools: [{ name: "lookup", description: "Read", parameters: noArguments, resultSchema: { type: "number" }, execute: () => ({ status: "completed", result: 1 }) }] });
-  model.reply = () => model.calls.length === 1 ? requestTool() : answer();
+  const model = modelFixture(t), f = await conversationFixture(t, { fixtureOperations: [{ name: "lookup", description: "Read", parameters: noArguments, resultSchema: { type: "number" }, invoke: () => (1) }] });
+  model.reply = () => model.calls.length === 1 ? requestRead() : answer();
   const { runId } = await send(f.runner, { text: "A" }); await until(f.runner, runId, v => v.status === "idle");
   const template: RunRecord[] = await conversationRows(f.recordDirectory, runId); await conversationTesting.releaseOwner(await realpath(f.recordDirectory));
   await rm(pathOf(f.recordDirectory, runId)); await rm(indexOf(f.recordDirectory, runId));

@@ -1,7 +1,7 @@
 import { decisionFields } from "./fixture-fields.ts";
 import { recordsJsonl } from "../record-view.ts";
 import type { ConversationRecordOf as RecordOf } from "../record-view.ts";
-import { type ConversationToolContext, createConversationRunner, getSummary, send, submitDecision, stop } from "./fixtures.ts";
+import { type ToolContext, createConversationRunner, getSummary, send, submitDecision, stop } from "./fixtures.ts";
 /** Server policy, persisted stream and registration boundaries; no real materials. */
 import assert from "node:assert/strict";
 import { readFile, realpath, writeFile, rename, mkdir } from "node:fs/promises";
@@ -11,7 +11,6 @@ import { io } from "../../store/files.ts";
 import test from "node:test";
 
 import { createJobRunner } from "../../index.ts";
-import { captureTools } from "../../conversation/tools.ts";
 import { checkFixtureRecord as checkRunRecord } from "../record-check.ts";
 import { conversationTesting } from "../../conversation/runner.ts";
 import { code, configuration, prefixRecords } from "../fixtures.ts";
@@ -90,21 +89,6 @@ for (const representation of ["plain", "null-prototype", "frozen"] as const)
     await assert.rejects(submitDecision(f.runner, runId, {...data,decision:"reject"}), code("INVALID_ARGUMENT"));
   });
 
-test("kind capture preserves zero proxy/getter traps and sends only the authoritative declaration to the model", () => {
-  let traps = 0;
-  const tool = { name: "tool", description: "Synthetic", parameters: noArguments, resultSchema: {}, execute: () => ({ status: "completed" as const, result: null }) };
-  for (const kind of [null, "invalid", undefined, true]) assert.throws(() => captureTools([{ ...tool, kind }]), code("INVALID_ARGUMENT"));
-  assert.throws(() => captureTools([Object.defineProperty({ ...tool }, "kind", { enumerable: true, get() { traps++; return "write"; } })]), code("INVALID_ARGUMENT"));
-  assert.throws(() => captureTools([new Proxy({ ...tool, kind: "write" }, { ownKeys() { traps++; return []; } })]), code("INVALID_ARGUMENT"));
-  assert.equal(traps, 0);
-  for (const kind of ["read", "write"] as const) {
-    const source = { ...tool, kind }, captured = captureTools([source]); source.kind = kind === "read" ? "write" : "read";
-    assert.equal(captured.tools[0].kind, kind);
-    assert.deepEqual(Object.keys(captured.declarations[0]).sort(), ["description", "name", "parameters", "type"]);
-    assert.equal(captured.declarations[0].type, "function"); assert.equal(captured.declarations[0].strict, undefined);
-  }
-  assert.equal(captureTools([tool]).tools[0].kind, "read");
-});
 
 for (const corruption of ["result-without-approval", "duplicate-result", "conflicting-approval", "approval-extra-text", "approval-reference"] as const)
   test(`persisted write lifecycle rejects ${corruption}`, async t => {
@@ -135,7 +119,7 @@ for (const corruption of ["result-without-approval", "duplicate-result", "confli
 
 for (const detection of ["repeat-approval", "snapshot", "list", "get-summary"] as const)
   test(`${detection} after replacement keeps readers independent and execution quarantine expires parked approval admission`, async t => {
-    const model = modelFixture(t); let context!: ConversationToolContext;
+    const model = modelFixture(t); let context!: ToolContext;
     const composition = writer();
     observeManaged(t, "storage", ctx => { context = ctx; });
     const f = await conversationFixture(t, composition);

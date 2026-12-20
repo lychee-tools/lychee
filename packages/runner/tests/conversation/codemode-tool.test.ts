@@ -1,6 +1,6 @@
 import { captureOperationRegistry } from "../../conversation/operations.ts";
 import { renderCodeDeclarations } from "../../conversation/codemode/tool.ts";
-import { sandboxTool } from "./operation-fixtures.ts";
+import { capturedFixtureTools, sandboxTool } from "./operation-fixtures.ts";
 import { documentation } from "../fixtures/operation-docs.ts";
 /** CodeMode capture for real host declarations, without binding or executing a client. */
 import assert from "node:assert/strict";
@@ -38,8 +38,9 @@ test("native function call preserves Unicode title and code; a titleless proposa
 test("library method metadata supplies the native business declaration without leaking execution policy", () => {
   const method = storageDocs.methods.find(value => value.name === "applyChanges")!;
   assert.equal(method.kind, "write");
-  const { name, description, parameters } = method;
-  const { declarations, tools } = captureTools([{ ...method, execute: () => assert.fail("declaration only") }]);
+  const { description, parameters } = method;
+  const { declarations: allDeclarations, tools: allTools } = capturedFixtureTools({ storage: fixtureStorage("/private/synthetic.yaml") });
+  const name = "storage_applyChanges", declarations = allDeclarations.filter(tool => tool.name === name), tools = allTools.filter(tool => tool.name === name);
   assert.deepEqual(structuredClone(declarations), [{ type: "function", name, description: declarations[0].description, parameters }]);
   assert.ok(declarations[0].description?.startsWith(description));
   assert.equal(declarations[0].parameters, tools[0].parameters);

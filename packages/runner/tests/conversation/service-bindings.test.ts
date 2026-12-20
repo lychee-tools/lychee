@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Type } from "typebox";
 import { defineService, type JsonValue } from "@lychee-tools/contract";
-import type { ConversationToolContext, ConversationTool } from "../../index.ts";
+import type { ToolContext } from "../../conversation/tool-types.ts";
 import { WriteInvocation, writeBindingFor, methodValue } from "../../conversation/write-binding.ts";
 import { code } from "../fixtures.ts";
-import { answer, capturedFixtureTools, conversationFixture, isToolResult, modelFixture, noArguments, send, stop, submitDecision, until } from "./fixtures.ts";
+import { answer, capturedFixtureTools, conversationFixture, isToolResult, modelFixture, send, stop, submitDecision, until } from "./fixtures.ts";
 
 const empty = Type.Object({}, { additionalProperties: false });
 const paletteInput = Type.Object({ label: Type.String(), values: Type.Array(Type.Integer()) }, { additionalProperties: false });
@@ -62,28 +62,20 @@ for (const order of ["writer-first", "reader-first"] as const) test(`raw write/r
   assert.equal(view.messages.filter(isToolResult)[0].status, "failed");
 });
 
-test("host read view and CodeMode cannot borrow a write adapter or access undeclared methods", async t => {
+test("CodeMode exposes neither writes nor undeclared methods", async t => {
   const model = modelFixture(t);
   let writes = 0, reads = 0;
   const definition = defineService({ description: "Palette", operations: { inspect: read, save }, async createClient() {
     return { inspect(input: object) { void input; return ++reads; }, save(input: typeof args) { void input; writes++; return { caption: "x", count: 1 }; },
       spare() { throw new Error("must not run"); }, async [Symbol.asyncDispose]() {} };
   } });
-  const { tools } = capturedFixtureTools({ palette: definition });
-  const borrowed = tools.find(t => t.name === "palette_save")!;
-  const probe: ConversationTool = { name: "probe", description: "Trusted synthetic probe", parameters: noArguments, resultSchema: { type: "boolean" },
-    async execute(_args, ctx) {
-      assert.deepEqual(Object.keys(Reflect.get(ctx.clients, "palette")), ["inspect"]);
-      await assert.rejects(async () => borrowed.execute(args, ctx), code("INVALID_ARGUMENT"));
-      return { status: "completed", result: true };
-    } };
-  const f = await conversationFixture(t, { configureServices: () => ({ palette: definition }), tools: [probe] });
-  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("probe", "probe", {}), toolCall("query", "run_code", {
+  const f = await conversationFixture(t, { configureServices: () => ({ palette: definition }) });
+  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("query", "run_code", {
     title: "Probe read scope", code: "const blocked = []; for (const key of ['save','spare']) { try { await palette[key]({}); } catch (e) { blocked.push(e.message.includes('does not exist')); } } return [...blocked, await palette.inspect({})];",
   })] } : answer();
   const { runId } = await send(f.runner, { text: "Inspect" });
   const view = await until(f.runner, runId, v => v.status === "idle");
-  assert.deepEqual(view.messages.filter(isToolResult).map(m => m.result), [true, { value: [true, true, 1], output: [] }]);
+  assert.deepEqual(view.messages.filter(isToolResult).map(m => m.result), [{ value: [true, true, 1], output: [] }]);
   assert.equal(writes, 0);
 });
 
@@ -96,7 +88,7 @@ for (const attack of ["no-approval", "wrong-operation", "wrong-owner", "wrong-ad
     const tool = native(), otherTool = native();
     const binding = writeBindingFor(tool)!, other = writeBindingFor(otherTool)!;
     assert.equal(binding.name, other.name); assert.notEqual(binding.owner, other.owner);
-    const method = methodValue(receiver, "save"), ctx = {} as ConversationToolContext;
+    const method = methodValue(receiver, "save"), ctx = {} as ToolContext;
     const scope = new WriteInvocation(attack === "no-approval" ? undefined : binding, args, () => {}, async () => {
       if (attack === "replace-during-owner-check") receiver.save = () => { executions++; return { caption: "replacement", count: 1 }; };
     }, async () => {});

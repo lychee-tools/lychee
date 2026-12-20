@@ -66,7 +66,7 @@ test("generated write adapter validates raw results against full business constr
     async createClient() { return receiver; } };
   const [tool] = capturedFixtureTools({ writer }).tools, binding = writeBindingFor(tool)!;
   const invoke = async () => {
-    const context = {} as import("../../index.ts").ConversationToolContext;
+    const context = {} as import("../../conversation/tool-types.ts").ToolContext;
     const scope = new WriteInvocation(binding, {}, () => {}, async () => {}, async () => {});
     scope.attach(context);
     scope.addTargets("writer", new Map([["save", { owner: binding.owner, authority: binding.method.authority, receiver, method: methodValue(receiver, "save") }]]));

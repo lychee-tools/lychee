@@ -13,7 +13,8 @@ import { hangGuardMs } from "../hang-guard.ts";
 import type { LlmClient, LlmClientOptions, LlmRequestRecord, LlmResponseRecord } from "../fixtures/llm.ts";
 import { createHash } from "node:crypto";
 import { chatToolsSha256, type FixtureChatAuditEntry } from "../fixtures/chat.ts";
-import type { ChatRequest } from "@lychee-tools/contract";
+import type { ChatRequest, JsonValue } from "@lychee-tools/contract";
+import type { TSchema } from "typebox";
 import { chatTesting, createChatService } from "../fixtures/chat.ts";
 import { createLedgerService } from "../fixtures/ledger.ts";
 import { createStorageService } from "../fixtures/storage.ts";
@@ -34,7 +35,15 @@ import { llmClient } from "../fixtures/services.ts";
 import { conversationTesting } from "../../conversation/runner.ts";
 
 export const answer = (message = "Synthetic answer"): ScenarioReply => ({ status: "completed", output: [{ type: "assistant.message", message }] });
-export const requestTool = (callId = "tool-one", name = "lookup"): ScenarioReply => ({ status: "completed", output: [{ type: "tool.request", callId, data: { name, arguments: {} } }] });
+export const requestTool = (callId: string, name: string): ScenarioReply => ({
+  status: "completed", output: [{ type: "tool.request", callId, data: { name, arguments: {} } }],
+});
+export const codeArguments = (code: string) => ({ name: "run_code", arguments: { title: "Synthetic read", code } });
+export const readArguments = (method: string, args: JsonValue = {}) => codeArguments(`return await ${method}(${JSON.stringify(args)});`);
+export const requestCode = (callId: string, code: string): ScenarioReply => ({
+  status: "completed", output: [{ type: "tool.request", callId, data: codeArguments(code) }],
+});
+export const requestRead = (callId = "tool-one", method = "fixture.lookup"): ScenarioReply => requestCode(callId, `return await ${method}({});`);
 // Only the real execution recorder carries process-local admission; historical replay never grants it.
 const liveExecutions = new Map<string, ConversationExecution>();
 export function modelFixture(t: TestContext) {
@@ -109,14 +118,28 @@ function fixtureServices(ledgerFile?: string, gmailAccount?: string) {
   };
 }
 export type FixtureServices = ReturnType<typeof fixtureServices>;
+export type FixtureOperation = {
+  name: string; description: string; kind?: "read" | "write"; parameters: JSONSchema7; resultSchema: JSONSchema7;
+  invoke(input: Record<string, JsonValue>): unknown;
+};
+export function fixtureService(operations: readonly FixtureOperation[]) {
+  return {
+    description: "Synthetic operations",
+    operations: Object.fromEntries(operations.map(op => [op.name, {
+      kind: op.kind ?? "read", description: op.description, inputSchema: op.parameters as TSchema, outputSchema: op.resultSchema as TSchema,
+    }])),
+    async createClient() { return Object.fromEntries(operations.map(op => [op.name, op.invoke])); },
+  };
+}
 export type ConversationRunnerOptions = Omit<RunnerOptions<FixtureServices>, "chatService" | "services"> & {
   ledgerFile?: string; gmailAccount?: string;
+  fixtureOperations?: readonly FixtureOperation[];
   configureServices?: (services: FixtureServices) => ServiceDefinitions;
 };
 export function injectedOptions(options: ConversationRunnerOptions): RunnerOptions<FixtureServices, FixtureChatAuditEntry> {
-  const { ledgerFile, gmailAccount, configureServices, ...rest } = options;
+  const { ledgerFile, gmailAccount, configureServices, fixtureOperations, ...rest } = options;
   const defaults = fixtureServices(ledgerFile, gmailAccount);
-  // Tool-level fixtures expose only read methods outside the registered synthetic write.
+  // Keep the default audit sources without adding operations to the model's catalog.
   function programmatic(): ServiceDefinitions {
     const { ledger, llm, storage, receipts, gmail } = defaults;
     function direct<D extends { operations: object }>(definition: D) {
@@ -136,19 +159,19 @@ export function injectedOptions(options: ConversationRunnerOptions): RunnerOptio
       } } }),
     };
   }
-  const services = configureServices ? configureServices(defaults) : programmatic();
+  const services = { ...(configureServices ? configureServices(defaults) : programmatic()),
+    ...(fixtureOperations?.length ? { fixture: fixtureService(fixtureOperations) } : {}) };
   return { ...rest, services: services as FixtureServices, chatService: createChatService() };
 }
 export const stage2Services = {
   chat: { summarizeAudit: summarizeChatAudit }, llm: { summarizeAudit: summarizeLlmAudit }, storage: { summarizeAudit: summarizeStorageAudit },
 };
-export type ConversationTool = import("../../index.ts").ConversationTool<FixtureServices>;
-export type ConversationToolContext = import("../../index.ts").ConversationToolContext<FixtureServices>;
+export type { ToolContext, DerivedTool } from "../../conversation/tool-types.ts";
 export { capturedFixtureTools } from "./operation-fixtures.ts";
 export async function conversationFixture(t: TestContext, options: Partial<ConversationRunnerOptions> = {}) {
   const parent = await realpath(await mkdtemp(join(tmpdir(), "runner-conversations-"))), recordDirectory = join(parent, "history"), ledgerFile = join(parent, "ledger.yaml");
   await writeFile(ledgerFile, JSON.stringify({ procurements: [], transactions: [], fulfillments: [] }), { mode: 0o600 });
-  const configuration: ConversationRunnerOptions = { recordDirectory, instructions: "Synthetic system", tools: [], ledgerFile, ...options };
+  const configuration: ConversationRunnerOptions = { recordDirectory, instructions: "Synthetic system", ledgerFile, ...options };
   if (Object.hasOwn(options, "ledgerFile") && options.ledgerFile === undefined) delete configuration.ledgerFile;
   const runner = createConversationRunner(configuration);
   t.after(async () => { try { await conversationTesting.releaseOwner(await realpath(recordDirectory)); } catch { /* The lazy root may not have been created. */ } await rm(parent, { recursive: true, force: true }); });
@@ -252,6 +275,10 @@ export async function until(runner: ConversationRunner, runId: string, predicate
     if (predicate(value)) { await conversationTesting.flush(await realpath(roots.get(runner)!), runId); return value; }
   } } finally { clearTimeout(timer); controller.abort(); }
   return assert.fail("Conversation condition did not settle");
+}
+export async function activeSignal(root: string, conversationId: string) {
+  const execution = liveExecutions.get(join(await realpath(root), "conversations", `${conversationId}.jsonl`));
+  assert(execution); return execution.controller.signal;
 }
 export async function conversationRows(root: string, conversationId: string) {
   return (await readFile(join(root, "conversations", `${conversationId}.jsonl`), "utf8")).trim().split("\n").map(line => {

@@ -16,7 +16,7 @@ import { readConversation } from "../conversation/files.ts";
 import { ConversationExecution } from "../conversation/execute.ts";
 import type { AuditCallback } from "@lychee-tools/contract";
 import { summarizeLlmAudit } from "./fixtures/usage.ts";
-import { stage2Services, answer, conversationFixture, createConversationRunner, modelFixture, noArguments, requestTool, until } from "./conversation/fixtures.ts";
+import { stage2Services, answer, conversationFixture, createConversationRunner, modelFixture, requestCode, until } from "./conversation/fixtures.ts";
 
 const at = "2026-01-01T00:00:00.000Z";
 const envelope = { sequence: 2, at };
@@ -76,12 +76,8 @@ test("audit event names and auxiliary LLM responses cannot project messages, dec
 
 test("real Conversation auxiliary writer, raw replay and result rebuild share service.audit without altering main history", async t => {
   const model = modelFixture(t);
-  model.reply = () => model.calls.length === 1 ? requestTool("native-read") : answer("controlled answer");
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "Synthetic auxiliary call", parameters: noArguments,
-    resultSchema: { type: "object" }, async execute(_input, context) {
-      const response = await context.clients.llm.generate({ instructions: "synthetic", input: stringifyJson(material), outputSchema: { type: "object" } });
-      assert.equal(response.status, "completed"); return { status: "completed", result: material };
-    } }] });
+  model.reply = () => model.calls.length === 1 ? requestCode("native-read", `await llm.generate({ instructions: "synthetic", input: ${JSON.stringify(stringifyJson(material))}, outputSchema: { type: "object" } }); return ${JSON.stringify(material)};`) : answer("controlled answer");
+  const f = await conversationFixture(t, { configureServices: ({ llm, storage }) => ({ llm, storage: storage! }) });
   const handle = await f.runner.createConversation(); await handle.sendMessage({ text: "synthetic input" });
   await until(f.runner, handle.conversationId, view => view.status === "idle");
   const path = join(f.recordDirectory, "conversations", `${handle.conversationId}.jsonl`), bytes = await readFile(path, "utf8");
@@ -249,7 +245,7 @@ test("Conversation compares complete auxiliary LLM repeats before metering", asy
 
 test("live Conversation saves the terminal and warns once without advancing the invalid derived collection", async t => {
   const model = modelFixture(t); let warnings = 0;
-  model.reply = () => model.calls.length === 1 ? requestTool("model-tool") : answer("done");
+  model.reply = () => model.calls.length === 1 ? requestCode("model-tool", 'await llm.generate({ instructions: "synthetic", input: "independent", outputSchema: { type: "object" } }); return {};') : answer("done");
   const audit = ConversationExecution.prototype.audit;
   t.mock.method(ConversationExecution.prototype, "audit", function(this: ConversationExecution, ...[service, entry]: Parameters<typeof audit>) {
     return audit.call(this, service, service === "llm" && entry.event === "llm.response"
@@ -259,12 +255,7 @@ test("live Conversation saves the terminal and warns once without advancing the 
     warnings++; assert.match(String(message), /conversation.result_append/);
     assert.equal((options as { code: string }).code, "RUNNER_CONVERSATION_RESULT");
   });
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "Synthetic auxiliary call", parameters: noArguments,
-    resultSchema: { type: "object" }, async execute(_input, context) {
-      assert.equal((await context.clients.llm.generate({ instructions: "synthetic", input: "independent", outputSchema: {} })).status, "completed");
-      return { status: "completed", result: {} };
-    },
-  }] });
+  const f = await conversationFixture(t, { configureServices: ({ llm, storage }) => ({ llm, storage: storage! }) });
   const handle = await f.runner.createConversation(), root = await realpath(f.recordDirectory), conversationId = handle.conversationId;
   const raw = join(root, "conversations", `${conversationId}.jsonl`), index = join(root, "results", "conversations", `${conversationId}.jsonl`), original = await readFile(index);
   for (const [input, calls] of [["first", 2], ["next", 3]] as const) {

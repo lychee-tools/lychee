@@ -8,7 +8,7 @@ import { createConversationReader, createConversationRunner, rebuildConversation
 import { ConversationExecution } from "../../conversation/execute.ts";
 import { conversationTesting } from "../../conversation/runner.ts";
 import type { ServiceDefinitions } from "../../index.ts";
-import { answer, conversationFixture, conversationRows, injectedOptions, modelFixture, noArguments, requestTool, stage2Services } from "./fixtures.ts";
+import { answer, conversationFixture, conversationRows, injectedOptions, modelFixture, noArguments, requestRead, stage2Services } from "./fixtures.ts";
 
 async function terminal(handle: { subscribeRecords(input: { signal: AbortSignal }): AsyncIterable<{ type: string }> },
   signal = AbortSignal.timeout(hangGuardMs), missing = "Missing durable terminal") {
@@ -21,7 +21,7 @@ async function terminal(handle: { subscribeRecords(input: { signal: AbortSignal 
 test("Conversation captures independent definitions; client receiver, disposal and dynamic summary sources", async t => {
   const model = modelFixture(t), f = await conversationFixture(t), observed: string[] = [];
   const sharedClient = { inspect() { assert.equal(this, sharedClient); return 7; }, async [Symbol.asyncDispose]() { observed.push("dispose"); } };
-  const first = { description: "Synthetic scoped test service.", async createClient(this: void, audit: Parameters<NonNullable<ServiceDefinitions[string]>["createClient"]>[0]) {
+  const first = { description: "Synthetic scoped test service.", operations: { inspect: operation("read", "Inspect", noArguments, { type: "number" }) }, async createClient(this: void, audit: Parameters<NonNullable<ServiceDefinitions[string]>["createClient"]>[0]) {
     assert.equal(this, undefined); observed.push("first");
     await audit({ event: "fixture.seen", payload: { count: 7 } }); return sharedClient;
   } };
@@ -35,22 +35,17 @@ test("Conversation captures independent definitions; client receiver, disposal a
   const services = { first, "counter \u{1F9EE}": { description: "Synthetic scoped test service.",
     async createClient() { observed.push("second"); return sharedClient; }, ...reduce,
   }, number: { description: "Synthetic scoped test service.", async createClient() { return sharedClient; }, async summarizeAudit() { return 7; } } } satisfies ServiceDefinitions;
-  const runner = createConversationRunner({ ...injectedOptions(f.options), services, tools: [{
-    name: "lookup", description: "Synthetic injected read", parameters: noArguments, resultSchema: { type: "number" },
-    async execute(_args, { clients }) {
-      assert.deepEqual(Object.keys(clients.first), ["inspect"]);
-      const first: Promise<number> = clients.first.inspect();
-      const value = await first;
-      assert.equal(value, await clients["counter \u{1F9EE}"].inspect());
-      return { status: "completed", result: value };
-    },
-  }] });
+  const runner = createConversationRunner({ ...injectedOptions(f.options), services });
   first.createClient = async () => assert.fail("Late factory replacement must not be used");
   const handle = await runner.createConversation();
   assert.deepEqual(observed, []);
-  model.reply = () => model.calls.length === 1 ? requestTool() : answer();
+  model.reply = () => model.calls.length === 1 ? requestRead("inspect", "first.inspect") : answer();
   await handle.sendMessage({ text: "Synthetic" });
   await terminal(handle);
+  const rows = await conversationRows(f.recordDirectory, handle.conversationId);
+  const result = rows.find(row => row.type === "tool.response");
+  assert(result?.status === "completed");
+  assert.deepEqual(result.result, { value: 7, output: [] });
   const root = await realpath(f.recordDirectory);
   await conversationTesting.flush(root, handle.conversationId);
   await conversationTesting.releaseOwner(root);
@@ -84,36 +79,28 @@ test("Conversation tool scopes skip missing disposal and accept a non-enumerable
     assert.equal(this, nonenumerable); disposed++;
   } });
   const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
-    missing: { description: "Resource-free.", async createClient() { return { read() { return 1; } }; } },
+    missing: { description: "Resource-free.", operations: { read: operation("read", "Read", noArguments, { type: "number" }) }, async createClient() { return { read() { return 1; } }; } },
     nonenumerable: { description: "Non-enumerable disposer.", async createClient() { return nonenumerable; } },
-  }, tools: [{ name: "probe", description: "Read scope", parameters: noArguments, resultSchema: { type: "number" },
-    async execute(_args, { clients }) {
-      return { status: "completed", result: await clients.missing.read() };
-    },
-  }] });
-  model.reply = () => model.calls.length === 1 ? requestTool("probe", "probe") : answer();
+  } });
+  model.reply = () => model.calls.length === 1 ? requestRead("probe", "missing.read") : answer();
   const handle = await runner.createConversation();
   await handle.sendMessage({ text: "probe scope" }); await terminal(handle);
   assert.equal(disposed, 1);
 });
 
 for (const target of ["conversation file", "writer lock"] as const)
-  test(`a paused tool cannot start a client method after replacing the ${target}`, { timeout: testGuardMs }, async t => {
+  test(`a paused tool factory cannot lead to a client call after replacing the ${target}`, { timeout: testGuardMs }, async t => {
     const model = modelFixture(t), f = await conversationFixture(t);
     const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>(), done = Promise.withResolvers<void>();
     let starts = 0;
     t.after(() => resume.resolve());
     const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
-      synthetic: { description: "Synthetic scoped test service.", async createClient() { return { async query() { starts++; return true; }, async [Symbol.asyncDispose]() {} }; } },
-    }, tools: [{ name: "lookup", description: "Read synthetic data", parameters: noArguments, resultSchema: { type: "boolean" },
-      async execute(_args, { clients }) {
-        const client = clients.synthetic;
+      synthetic: { description: "Synthetic scoped test service.", operations: { query: operation("read", "Query", noArguments, { type: "boolean" }) }, async createClient() {
         entered.resolve(); await resume.promise;
-        try { return { status: "completed", result: await client.query() }; }
-        finally { done.resolve(); }
-      },
-    }] });
-    model.reply = () => model.calls.length === 1 ? requestTool() : answer();
+        return { async query() { starts++; return true; }, async [Symbol.asyncDispose]() { done.resolve(); } };
+      } },
+    } });
+    model.reply = () => model.calls.length === 1 ? requestRead("ownership", "synthetic.query") : answer();
     const handle = await runner.createConversation();
     await handle.sendMessage({ text: "Synthetic ownership check" });
     await entered.promise;
@@ -140,7 +127,7 @@ test("a QuickJS deadline closes a nested client read still waiting for the real 
   const services = { bridge: { description: "Synthetic Service", operations: { query: operation("read", "Read", noArguments, { type: "boolean" }) }, async createClient() {
     return { async query() { starts++; return true; }, async [Symbol.asyncDispose]() {} };
   } } };
-  const runner = createConversationRunner({ ...injectedOptions(f.options), services, tools: [] });
+  const runner = createConversationRunner({ ...injectedOptions(f.options), services });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "deadline", data: {
     name: "run_code", arguments: { title: "Synthetic deadline", code: "return await bridge.query({});" },
   } }] } : answer();
@@ -174,11 +161,12 @@ test("stop during an admitted factory disposes the obtained client and never ope
   let disposed = 0;
   t.after(() => finish.resolve());
   const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
-    first: { description: "Synthetic scoped test service.", async createClient() { entered.resolve(); await finish.promise; return { async [Symbol.asyncDispose]() { disposed++; } }; } },
+    first: { description: "Synthetic scoped test service.", operations: { read: operation("read", "Read", noArguments, {}) }, async createClient() {
+      entered.resolve(); await finish.promise; return { read() { assert.fail("operation started after stop"); }, async [Symbol.asyncDispose]() { disposed++; } };
+    } },
     second: { description: "Synthetic scoped test service.", async createClient() { return assert.fail("later factory opened after stop"); } },
-  }, tools: [{ name: "lookup", description: "Synthetic", parameters: noArguments, resultSchema: {},
-    execute() { return assert.fail("tool started after stop"); } }] });
-  model.reply = () => requestTool();
+  } });
+  model.reply = () => requestRead("stop", "first.read");
   const handle = await runner.createConversation();
   await handle.sendMessage({ text: "Stop an in-flight factory" });
   await entered.promise;

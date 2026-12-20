@@ -117,14 +117,14 @@ test("approve and reject queued during a mixed proposal append cannot outrun adm
   const preparationQueued = Promise.withResolvers<void>(), bothDecisionsQueued = Promise.withResolvers<void>();
   const decide = Promise.withResolvers<void>();
   t.after(() => { publish.resolve(); decide.resolve(); });
-  const f = await conversationFixture(t, { tools: [{ name: "write", kind: "write", description: "Synthetic",
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "write", kind: "write", description: "Synthetic",
     parameters: parametersFixture({ type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false }),
-    resultSchema: { type: "boolean" }, execute(args) { executed.push(args.count); return { status: "completed", result: true }; },
+    resultSchema: { type: "boolean" }, invoke(args) { executed.push(args.count); return true; },
   }] });
   const invalid = "invalid_full", valid = "valid_full";
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [
-    { type: "tool.request", callId: invalid, itemId: "fc_invalid", data: { name: "write", arguments: { count: "bad" } } },
-    { type: "tool.request", callId: valid, itemId: "fc_valid", data: { name: "write", arguments: { count: 7 } } },
+    { type: "tool.request", callId: invalid, itemId: "fc_invalid", data: { name: "fixture_write", arguments: { count: "bad" } } },
+    { type: "tool.request", callId: valid, itemId: "fc_valid", data: { name: "fixture_write", arguments: { count: 7 } } },
   ] } : answer();
   const choices = ["approve", "reject"] as const;
   const command = new AsyncLocalStorage<typeof choices[number]>();

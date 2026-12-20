@@ -9,7 +9,7 @@ import type { LogLevel, LogPayload } from "../../types.ts";
 import { argument } from "../../value.ts";
 import { conversationJson } from "../json.ts";
 import { guestFailureMessage } from "../failure.ts";
-import type { ConversationToolContext } from "../types.ts";
+import type { ToolContext } from "../tool-types.ts";
 import type { CapturedOperation, CapturedOperationSource } from "../operations.ts";
 import { methodValue } from "../write-binding.ts";
 import { invokeScopedClientMethod } from "../client-method.ts";
@@ -20,8 +20,8 @@ export class CodeInvocation {
   private accepting = true;
   private readonly pending = new Set<Promise<unknown>>();
   private recordingFailed = false;
-  private readonly context: ConversationToolContext;
-  constructor(context: ConversationToolContext) {
+  private readonly context: ToolContext;
+  constructor(context: ToolContext) {
     this.context = context;
     this.signal = AbortSignal.any([context.abortSignal, this.controller.signal]);
   }

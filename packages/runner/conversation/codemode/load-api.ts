@@ -2,11 +2,11 @@
 import type { JSONSchema7 } from "json-schema";
 import { conversationJson } from "../json.ts";
 import { captureTools, captureToolResult } from "../tools.ts";
-import type { ConversationTool } from "../types.ts";
+import type { DerivedTool } from "../tool-types.ts";
 import type { CapturedOperationSource } from "../operations.ts";
 
-const loaders = new WeakSet<ConversationTool["execute"]>();
-export const isApiLoader = (execute: ConversationTool["execute"]): boolean => loaders.has(execute);
+const loaders = new WeakSet<DerivedTool["execute"]>();
+export const isApiLoader = (execute: DerivedTool["execute"]): boolean => loaders.has(execute);
 export const loadApiName = "load_api";
 const parameters = { type: "object", properties: {
   module: { type: "string", minLength: 1, description: "Exact module name from the available read-only module directory." },
@@ -29,9 +29,9 @@ const resultSchema = { anyOf: [
 ] } satisfies JSONSchema7;
 export const discoveryInstructions = "Available read-only modules (name and description only) are listed below. Use load_api({module, methods: null}) for a module's read method directory, or load_api({module, methods: [methodName, ...]}) for selected complete declarations. Known method names can be requested directly. Documentation only: loading does not register, authorize or enable methods and is not required for execution. Use the latest successful complete declaration for the same module/method as the reference; history remains append-only. On argument mismatch, consult load_api again. Write tools retain their own native declarations and approval policy.\n";
 
-export function createApiLoader(modules: readonly CapturedOperationSource[]): ConversationTool {
+export function createApiLoader(modules: readonly CapturedOperationSource[]): DerivedTool {
   const inventory = new Map(modules.map(module => [module.name, module]));
-  const tool: ConversationTool = {
+  const tool: DerivedTool = {
     name: loadApiName, kind: "read", parameters, resultSchema,
     description: "Read API documentation for the host-authorized read-only modules used by the code tool. methods: null returns a name/description method directory; a nonempty array returns selected complete operation declarations as raw input/result JSON Schema documents, including field descriptions and local definitions. Known names may be requested directly. No imports, service calls, registration, permissions or loading state. Use the latest successful complete declaration for a method as reference. Unknown modules/methods, write methods and duplicate selections fail as a whole. Results exceeding 1,000,000 UTF-8 JSON bytes fail without truncation; request fewer methods.",
     execute(args) {

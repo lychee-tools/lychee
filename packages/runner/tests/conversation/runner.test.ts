@@ -1,5 +1,5 @@
 import type { ConversationRecordOf as RecordOf } from "../record-view.ts";
-import { type ConversationToolContext, getSummary, isToolResult, createConversationRunner, send, stop } from "./fixtures.ts";
+import { getSummary, isToolResult, createConversationRunner, send, stop } from "./fixtures.ts";
 /** Persistent conversations: one file, follow-up input, explicit model calls and independent snapshot readers. */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -7,7 +7,7 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { checkFixtureRecord as checkRunRecord } from "../record-check.ts";
-import { answer, conversationFixture, conversationRows, modelFixture, noArguments, requestTool, snapshot, until } from "./fixtures.ts";
+import { answer, conversationFixture, conversationRows, modelFixture, noArguments, requestCode, requestRead, snapshot, until } from "./fixtures.ts";
 import { code } from "../fixtures.ts";
 import { fixtureMetrics, publishedTotals } from "./fixture-summary.ts";
 
@@ -56,9 +56,9 @@ test("several inputs retain one run and original model history without projectio
 
 test("messages arriving during tools are durable follow-ups, never inserted into the current model context", async t => {
   const model = modelFixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "Synthetic lookup", parameters: noArguments, resultSchema: { type: "object", properties: { value: { type: "number" } }, required: ["value"], additionalProperties: false },
-    async execute() { entered.resolve(); await release.promise; return { status: "completed", result: { value: 5 } }; } }] });
-  model.reply = () => model.calls.length === 1 ? requestTool() : answer();
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "lookup", description: "Synthetic lookup", parameters: noArguments, resultSchema: { type: "object", properties: { value: { type: "number" } }, required: ["value"], additionalProperties: false },
+    async invoke() { entered.resolve(); await release.promise; return { value: 5 }; } }] });
+  model.reply = () => model.calls.length === 1 ? requestRead() : answer();
   const { runId } = await send(f.runner, { text: "A" }); await entered.promise;
   await Promise.all([send(f.runner, { runId, text: "B" }), send(f.runner, { runId, text: "C" })]);
   const waiting = await snapshot(f.runner, runId);
@@ -77,22 +77,21 @@ test("messages arriving during tools are durable follow-ups, never inserted into
   await snapshot(f.runner, runId); assert.deepEqual(await readFile(join(f.recordDirectory, "conversations", `${runId}.jsonl`)), before);
 });
 
-test("read-only service handles audit auxiliary model calls, drain unawaited calls and close retained contexts", async t => {
-  const model = modelFixture(t), started = Promise.withResolvers<void>(); let retained!: ConversationToolContext;
-  model.auxiliaryStarted = started.resolve;
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "Synthetic read-only capability", parameters: noArguments, resultSchema: { type: "number" },
-    async execute(_args, context) {
-      retained = context; assert.equal("read" in context.clients.ledger, false); assert.equal("applyChanges" in context.clients.storage!, false); assert.equal("commit" in context.clients.storage!, false); assert.equal("run" in context.jobs, false); assert.equal("chat" in context.clients.llm, false);
-      assert.deepEqual((await context.clients.storage!.read({})).transactions, []);
-      void context.clients.llm.generate({ instructions: "Synthetic", input: "", outputSchema: { type: "object" } });
-      await started.promise;
-      return { status: "completed", result: 7 };
-    } }] });
-  model.reply = () => model.calls.length === 1 ? requestTool() : answer();
+test("CodeMode awaits read operations and keeps auxiliary model output out of chat history", async t => {
+  const model = modelFixture(t), started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  model.auxiliaryStarted = started.resolve; model.auxiliaryGate = release.promise;
+  t.after(() => release.resolve());
+  const f = await conversationFixture(t, { configureServices: ({ llm }) => ({ llm }) });
+  model.reply = () => model.calls.length === 1 ? requestCode("auxiliary", `
+    return (await llm.generate({ instructions: "Synthetic", input: "x", outputSchema: { type: "object" } })).status === "completed";
+  `) : answer();
   const { runId } = await send(f.runner, { text: "read" });
-  await until(f.runner, runId, v => v.status === "idle" && v.messages.some(m => m.type === "turn.assistant"));
-  assert.equal(model.auxiliary, 1); await assert.rejects(retained.clients.storage!.read({}), code("CONTEXT_CLOSED"));
-  await assert.rejects(retained.clients.ledger.sumAmounts({ amounts: [] }), code("CONTEXT_CLOSED"));
+  await Promise.race([started.promise, until(f.runner, runId, v => v.status === "idle").then(() => assert.fail("Auxiliary read did not start"))]);
+  assert.equal(model.calls.length, 1);
+  release.resolve();
+  const view = await until(f.runner, runId, v => v.status === "idle");
+  assert.deepEqual(view.messages.find(isToolResult)?.result, { value: true, output: [] });
+  assert.equal(model.auxiliary, 1);
   const rows = await conversationRows(f.recordDirectory, runId), response = rows.findIndex(r => r.type === "llm.response" && r.data.operation === "generate");
   assert.ok(response > 0 && response < rows.findIndex(r => r.type === "tool.response"));
   assert.equal(model.calls[1].native.input.filter(item => "role" in item && item.role === "assistant").length, 0, "auxiliary JSON is not an assistant message");

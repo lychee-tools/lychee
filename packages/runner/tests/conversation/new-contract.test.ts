@@ -18,7 +18,7 @@ import { conversationTesting } from "../../conversation/runner.ts";
 import { io } from "../../store/files.ts";
 import { runIdEntropy } from "../../store/ids.ts";
 import { code, isRawConversationPath } from "../fixtures.ts";
-import { createConversationRunner, answer, conversationFixture, conversationRows, modelFixture, noArguments, requestTool } from "./fixtures.ts";
+import { createConversationRunner, answer, conversationFixture, conversationRows, modelFixture, noArguments, requestTool, send, until } from "./fixtures.ts";
 
 async function through(conversation: Conversation, predicate: (record: RunRecord) => boolean): Promise<RunRecord[]> {
   const observation = new AbortController(), timer = setTimeout(() => observation.abort(), hangGuardMs), records: RunRecord[] = [];
@@ -135,14 +135,17 @@ test("independent readers replay info, observe later input, and return cancels a
 test("FIFO input identities come from accepted sequence, results start at FIFO turn.start and stop only captures current run", async t => {
   const model = modelFixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const thirdEntered = Promise.withResolvers<void>(), thirdRelease = Promise.withResolvers<void>();
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "Read", parameters: noArguments, resultSchema: { type: "number" },
-    async execute() { entered.resolve(); await release.promise; return { status: "completed", result: -0 }; } }] });
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "save", kind: "write", description: "Write", parameters: noArguments, resultSchema: { type: "number" },
+    async invoke() { entered.resolve(); await release.promise; return -0; } }] });
   t.after(() => { release.resolve(); thirdRelease.resolve(); });
   model.reply = async () => {
     if (model.calls.length === 3) { thirdEntered.resolve(); await thirdRelease.promise; }
-    return model.calls.length === 1 ? requestTool() : answer();
+    return model.calls.length === 1 ? requestTool("save", "fixture_save") : answer();
   };
-  const conversation = await f.runner.createConversation(); await conversation.sendMessage({ text: "A" }); await entered.promise;
+  const conversation = await f.runner.createConversation(); await conversation.sendMessage({ text: "A" });
+  await through(conversation, row => row.type === "tool.request");
+  await conversation.decide({ callIds: ["save"], decision: "approve" });
+  await entered.promise;
   await conversation.sendMessage({ text: "B" }); await conversation.sendMessage({ text: "C" }); await conversation.stop();
   const conversationId = conversation.conversationId;
   const thirdInput = (await conversationRows(f.recordDirectory, conversationId)).filter((r): r is RecordOf<"turn.user"> => r.type === "turn.user")[2].sequence;
@@ -159,7 +162,7 @@ test("FIFO input identities come from accepted sequence, results start at FIFO t
   const responses = raw.flatMap(row => row.type === "service.audit" && row.service === "chat" && row.event === "chat.response" ? [jsonObject(row.payload)] : []);
   assert.deepEqual(responses.map(payload => payload.status), ["completed", "completed", "completed"]);
   assert(responses.every(payload => !Object.hasOwn(payload, "output")));
-  assert.equal(requireRecord(raw.find((r): r is RecordOf<"tool.request"> => r.type === "tool.request"), "tool.request").kind, "read");
+  assert.equal(requireRecord(raw.find((r): r is RecordOf<"tool.request"> => r.type === "tool.request"), "tool.request").kind, "write");
   for (let n = 0; (await conversation.getSummary()).runCount !== 3; n++) { assert.ok(n < 1000); await delay(5); }
   const rows = (await readFile(join(f.recordDirectory, "results", "conversations", `${conversationId}.jsonl`), "utf8")).trim().split("\n").map(line => JSON.parse(line));
   assert.equal(rows.length, 4); assert.ok(rows.slice(1).every(checkConversationRunResult));
@@ -188,18 +191,51 @@ test("tail recovery atomically replaces inode, preserves complete bytes, invalid
   assert.equal((await fresh.next()).value.sequence, 1); await fresh.return?.();
 });
 
+test("a completed turn still reads, rebuilds, and replays after its operation is removed", async t => {
+  const model = modelFixture(t);
+  let executions = 0;
+  const f = await conversationFixture(t, { configureServices: () => ({}), fixtureOperations: [{
+    name: "save", kind: "write", description: "Save a synthetic value", parameters: noArguments,
+    resultSchema: { type: "number" }, invoke: () => ++executions,
+  }] });
+  model.reply = () => model.calls.length === 1 ? requestTool("archived-call", "fixture_save") : answer();
+  const { runId } = await send(f.runner, { text: "Save a value" });
+  const handle = (await f.runner.getConversation({ conversationId: runId }))!;
+  await until(f.runner, runId, v => !!v.pendingApprovals?.length);
+  await handle.decide({ callIds: ["archived-call"], decision: "approve" });
+  await until(f.runner, handle.conversationId, v => v.status === "idle");
+  const before = await handle.listRunResults();
+  assert.equal(before.length, 1);
+  assert.equal(before[0].status, "completed");
+  await conversationTesting.releaseOwner(await realpath(f.recordDirectory));
+
+  const cold = createConversationRunner({ ...f.options, fixtureOperations: [] });
+  const restored = (await cold.getConversation({ conversationId: handle.conversationId }))!;
+  const archived = await through(restored, row => row.type === "turn.end");
+  assert(archived.some(row => row.type === "tool.request" && row.name === "fixture_save"));
+  await cold.rebuildConversationResults();
+  assert.deepEqual(await restored.listRunResults(), before);
+  await restored.sendMessage({ text: "Continue" });
+  await until(cold, handle.conversationId, v => v.status === "idle");
+  const replay = model.calls[2].native;
+  assert.deepEqual(replay.tools, []);
+  assert(replay.input.some(item => item.type === "function_call" && item.name === "fixture_save" && item.call_id === "archived-call"));
+  assert(replay.input.some(item => item.type === "function_call_output" && item.call_id === "archived-call"));
+  assert.equal(executions, 1);
+});
+
 test("recovery of a saved proposal retains write policy after registry removal and never reruns old tools", async t => {
   const model = modelFixture(t); let executions = 0;
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "Write", kind: "write", parameters: noArguments,
-    resultSchema: {}, execute() { executions++; return { status: "completed", result: true }; } }] });
-  model.reply = () => requestTool("write-full");
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "lookup", description: "Write", kind: "write", parameters: noArguments,
+    resultSchema: {}, invoke() { executions++; return true; } }] });
+  model.reply = () => requestTool("write-full", "fixture_lookup");
   const conversation = await f.runner.createConversation(); await conversation.sendMessage({ text: "A" });
   await through(conversation, record => record.type === "tool.request");
   await conversationTesting.flush(await realpath(f.recordDirectory), conversation.conversationId);
   const conversationId = conversation.conversationId, path = join(f.recordDirectory, "conversations", `${conversationId}.jsonl`), rows = await conversationRows(f.recordDirectory, conversationId);
   await conversationTesting.releaseOwner(await realpath(f.recordDirectory));
   const prefix = rows.slice(0, rows.findIndex(r => r.type === "tool.request") + 1), text = recordsJsonl(prefix);
-  await writeFile(path, text); const cold = createConversationRunner({ ...f.options, tools: [] }), handle = (await cold.getConversation({ conversationId: conversationId }))!;
+  await writeFile(path, text); const cold = createConversationRunner({ ...f.options, fixtureOperations: [] }), handle = (await cold.getConversation({ conversationId: conversationId }))!;
   await cold.rebuildConversationResults(); await handle.stop();
   const recovered = await conversationRows(f.recordDirectory, conversationId);
   assert.equal(requireRecord(recovered.find((r): r is RecordOf<"tool.request"> => r.type === "tool.request"), "tool.request").kind, "write");

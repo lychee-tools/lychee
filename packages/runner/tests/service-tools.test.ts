@@ -6,7 +6,8 @@ import { defineService } from "@lychee-tools/contract";
 import { captureOperationRegistry } from "../conversation/operations.ts";
 import { writeBindingFor, WriteInvocation } from "../conversation/write-binding.ts";
 import { captureConversationConfig } from "../conversation/config.ts";
-import { createConversationRunner, type ConversationTool, type ConversationToolContext } from "../index.ts";
+import { createConversationRunner } from "../index.ts";
+import type { ToolContext } from "../conversation/tool-types.ts";
 import { capturedFixtureTools } from "./conversation/operation-fixtures.ts";
 import { createChatService } from "./fixtures/chat.ts";
 import { code } from "./fixtures.ts";
@@ -18,7 +19,7 @@ const definition = { description: " Synthetic description — keep whitespace. "
   assert.fail("This factory must not run during capture");
 } };
 
-const options = { recordDirectory: "/private/synthetic", instructions: "Synthetic", chatService: createChatService(), tools: [] };
+const options = { recordDirectory: "/private/synthetic", instructions: "Synthetic", chatService: createChatService() };
 
 test("ordered read/write inventory derives names only from the registered keys", async () => {
   const services = {
@@ -33,7 +34,7 @@ test("ordered read/write inventory derives names only from the registered keys",
     { name: "zebra", description: definition.description }, { name: "alpha", description: services.alpha.description },
   ])));
   assert.doesNotMatch(description, /"name":"(?:save|writer)"/);
-  const result = await tools[3].execute({ module: "alpha", methods: ["read"] }, {} as ConversationToolContext);
+  const result = await tools[3].execute({ module: "alpha", methods: ["read"] }, {} as ToolContext);
   assert.deepEqual(JSON.parse(JSON.stringify(result)), { status: "completed", result: { module: "alpha", type: "declarations", methods: [
     { name: "read", description: read.description, kind: "read", parameters: read.inputSchema, resultSchema: read.outputSchema },
   ] } });
@@ -47,13 +48,12 @@ test("programmatic Services and empty operation maps derive no tools", () => {
   assert.throws(() => createConversationRunner({ ...options, services: { "invalid-prefix": { ...definition, operations: { save: write } } } }), code("INVALID_ARGUMENT"));
 });
 
-test("construction rejects the removed option, reserved host names and derived write collisions", () => {
+test("construction rejects removed options and reserved derived write names", () => {
   const services = { archive: { ...definition, operations: { save: write } } };
   const config = { ...options, services };
   assert.throws(() => createConversationRunner({ ...config, ...{ agent: undefined } }), code("INVALID_ARGUMENT"));
-  for (const name of ["run_code", "load_api", "archive_save"]) {
-    const tool: ConversationTool = { name, description: "Host tool", parameters: empty, resultSchema: {}, execute: () => assert.fail("Not executed") };
-    assert.throws(() => createConversationRunner({ ...config, tools: [tool] }), code("INVALID_ARGUMENT"), name);
+  for (const tools of [[], undefined]) {
+    assert.throws(() => createConversationRunner({ ...config, ...{ tools } }), code("INVALID_ARGUMENT"));
   }
   assert.doesNotThrow(() => createConversationRunner(config));
   const writer = (method: string) => ({ ...definition, operations: { [method]: write } });
@@ -88,7 +88,7 @@ test("write receiver and immutable operation schema survive mutation; one exact 
   const [tool] = capturedFixtureTools({ counter: service }).tools, binding = writeBindingFor(tool)!;
   assert.equal(binding.method.authority, operation);
   Reflect.set(schema, "additionalProperties", true); operation.description = "Late change";
-  const context = {} as ConversationToolContext;
+  const context = {} as ToolContext;
   await assert.rejects(async () => tool.execute({}, context), code("INVALID_ARGUMENT"));
   const scope = new WriteInvocation(binding, {}, () => {}, async () => {}, async () => {});
   scope.attach(context);
@@ -96,7 +96,7 @@ test("write receiver and immutable operation schema survive mutation; one exact 
   assert.equal((await tool.execute({}, context)).result, 1);
   await assert.rejects(async () => tool.execute({}, context), code("INVALID_ARGUMENT"));
   assert.equal(calls, 1);
-  await assert.rejects(async () => tool.execute({ extra: 1 }, {} as ConversationToolContext), code("INVALID_ARGUMENT"));
+  await assert.rejects(async () => tool.execute({ extra: 1 }, {} as ToolContext), code("INVALID_ARGUMENT"));
 });
 
 test("construction rejects malformed operations and tool name collisions but admits ordinary dictionaries", () => {

@@ -16,7 +16,7 @@ chatTesting.create=async audit=>({
     return new Promise(()=>{});
   },async [Symbol.asyncDispose](){},
 });
-const runner=createConversationRunner({recordDirectory:directory,instructions:"Synthetic child",tools:[]});
+const runner=createConversationRunner({recordDirectory:directory,instructions:"Synthetic child"});
 if(mode==="hold"){
   process.on("message",async(input:{type:string;runId:string;text:string})=>{
     if(input.type==="send"){

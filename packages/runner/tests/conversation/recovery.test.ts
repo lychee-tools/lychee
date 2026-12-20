@@ -1,3 +1,4 @@
+import { readArguments } from "./fixtures.ts";
 import { stringifyJson } from "../../json.ts";
 import type { ConversationRecord } from "../../index.ts";
 import { createConversationRunner, send, stop } from "./fixtures.ts";
@@ -18,13 +19,13 @@ const rawRecords=async(path:string):Promise<ConversationRecord[]> =>
 for(const boundary of ["received","claimed","request","response","partial-projection","one-result","final-response"] as const){
   test(`recovery at ${boundary} preserves only saved facts and never replays claimed work`,async t=>{
     const model=modelFixture(t);let executed=0;
-    const f=await conversationFixture(t,{tools:[{name:"lookup",description:"read",parameters:noArguments,resultSchema:{type:"number"},
-      execute(){executed++;return {status:"completed",result:5};}}]});
+    const f=await conversationFixture(t,{fixtureOperations:[{name:"lookup",description:"read",parameters:noArguments,resultSchema:{type:"number"},
+      invoke(){executed++;return 5;}}]});
     model.reply=()=>model.calls.length===1?{status:"completed",output:[
       {type:"assistant.reasoning",opaqueData:{privateMarker:"opaque-secret"}},
       {type:"assistant.message",message:"Checking"},
-      {type:"tool.request",callId:"call-a",data:{name:"lookup",arguments:{}}},
-      {type:"tool.request",callId:"call-b",data:{name:"lookup",arguments:{}}},
+      {type:"tool.request",callId:"call-a",data:readArguments("fixture.lookup", {})},
+      {type:"tool.request",callId:"call-b",data:readArguments("fixture.lookup", {})},
     ]}:answer("Finished");
     const {runId}=await send(f.runner,{text:"A"});await until(f.runner,runId,v=>v.status==="idle"&&v.messages.filter(m=>m.type==="turn.assistant").length===2);
     assert.equal(executed,2);

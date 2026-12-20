@@ -1,3 +1,4 @@
+import { operation } from "./conversation/operation-fixtures.ts";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import { hangGuardMs } from "./hang-guard.ts";
 import type { AuditCallback, JsonValue } from "@lychee-tools/contract";
 import { createJobRunner, createConversationReader, createConversationRunner, rebuildConversationResults } from "../index.ts";
 import { conversationTesting } from "../conversation/runner.ts";
-import { conversationFixture, conversationRows, modelFixture, requestTool, stage2Services } from "./conversation/fixtures.ts";
+import { conversationFixture, conversationRows, modelFixture, noArguments, requestRead, stage2Services } from "./conversation/fixtures.ts";
 import { createChatService } from "./fixtures/chat.ts";
 import { observeThroughTurnEnd } from "./conversation/observe.ts";
 
@@ -17,13 +18,13 @@ for (const [name, payload] of Object.entries(nonObjects)) {
   test(`audit, Job log and tool log reject a live ${name} payload as a recording failure`, async t => {
     const f = await conversationFixture(t, { ledgerFile: undefined });
     const model = modelFixture(t);
-    model.reply = () => requestTool("call-sink", "send");
+    model.reply = () => requestRead("call-sink", "sink.send");
     let rejections = 0;
-    const sink = { description: "Synthetic audit producer", async createClient(audit: AuditCallback) {
+    const sink = { description: "Synthetic audit producer", operations: { send: operation("read", "Send", noArguments, { type: "boolean" }) }, async createClient(audit: AuditCallback) {
       return { async send() {
         // Exercise the runtime boundary as an untyped caller would; both callers catch the ACK rejection.
         await assert.rejects(Reflect.apply(audit, undefined, [{ event: "sink.request", payload }]), { code: "INVALID_ARGUMENT" });
-        rejections++;
+        rejections++; return true;
       }, async [Symbol.asyncDispose]() {} };
     } };
     const jobs = createJobRunner({ recordDirectory: f.recordDirectory, services: { sink } });
@@ -38,14 +39,7 @@ for (const [name, payload] of Object.entries(nonObjects)) {
     assert(!jobRows.some(row => row.type === "job.log"));
 
     const conversations = createConversationRunner({ recordDirectory: f.recordDirectory, instructions: "Synthetic test", chatService: createChatService(),
-      services: { sink }, tools: [{ name: "send", kind: "read", description: "Invoke the audit producer",
-        parameters: { type: "object", properties: {}, additionalProperties: false }, resultSchema: { type: "boolean" },
-        async execute(_args, { clients, logger }) {
-          await clients.sink.send();
-          await assert.rejects(Reflect.apply(logger.warning, undefined, ["synthetic tool log", payload as never]), { code: "INVALID_ARGUMENT" });
-          return { status: "completed", result: true };
-        },
-      }],
+      services: { sink },
     });
     const handle = await conversations.createConversation();
     await handle.sendMessage({ text: "Invoke the synthetic tool" });
@@ -54,7 +48,6 @@ for (const [name, payload] of Object.entries(nonObjects)) {
     const rows = await conversationRows(f.recordDirectory, handle.conversationId), end = rows.at(-1);
     assert.ok(end?.type === "turn.end" && end.status === "failed" && end.errorCode === "RECORDING_FAILED");
     assert(!rows.some(row => row.type === "service.audit" && row.service === service));
-    assert(!rows.some(row => row.type === "tool.log"));
     assert.equal(rejections, 2);
     assert.equal(model.calls.length, 1);
   });
@@ -155,20 +148,18 @@ for (const [name, rows] of [
   await assert.rejects(bad.subscribe(), { code: "INVALID_DATA" }); await assert.rejects(bad.rebuild(), { code: "INVALID_DATA" });
 });
 
-test("audit, Job log and tool log share the same deep safe-object capture boundary", async t => {
+test("audit and Job log share the same deep safe-object capture boundary", async t => {
   let payload: Record<string, JsonValue> = { value: true };
   for (let i = 0; i < 140; i++) payload = { nested: payload };
   const f = await conversationFixture(t, { ledgerFile: undefined }), model = modelFixture(t);
-  model.reply = () => requestTool("deep-call", "deep");
-  const sink = { description: "Deep shared payload", async createClient(audit: AuditCallback) {
-    return { async deep() { await audit({ event: "sink.request", payload }); }, async [Symbol.asyncDispose]() {} };
+  model.reply = () => requestRead("deep-call", "sink.deep");
+  const sink = { description: "Deep shared payload", operations: { deep: operation("read", "Deep read", noArguments, { type: "boolean" }) }, async createClient(audit: AuditCallback) {
+    return { async deep() { await audit({ event: "sink.request", payload }); return true; }, async [Symbol.asyncDispose]() {} };
   } };
   const jobs = createJobRunner({ recordDirectory: f.recordDirectory, services: { sink } });
   const job = await jobs.run({ jobId: "deep-shared", async execute({ sink }, logger) { await sink.deep(); await logger.info("deep Job log", payload); } });
   assert.equal(job.status, "completed");
-  const conversations = createConversationRunner({ recordDirectory: f.recordDirectory, instructions: "Synthetic test", chatService: createChatService(), services: { sink },
-    tools: [{ name: "deep", kind: "read", description: "Deep shared payload", parameters: { type: "object", properties: {}, additionalProperties: false }, resultSchema: { type: "boolean" },
-      async execute(_args, { clients, logger }) { await clients.sink.deep(); await logger.info("deep tool log", payload); return { status: "completed", result: true }; } }] });
+  const conversations = createConversationRunner({ recordDirectory: f.recordDirectory, instructions: "Synthetic test", chatService: createChatService(), services: { sink } });
   const handle = await conversations.createConversation(); await handle.sendMessage({ text: "deep" });
   await observeThroughTurnEnd(handle);
   await conversationTesting.flush(f.recordDirectory, handle.conversationId);

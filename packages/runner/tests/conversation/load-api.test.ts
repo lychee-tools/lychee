@@ -9,9 +9,9 @@ import { compileToolSchema } from "../../conversation/tools.ts";
 import { conversationTesting } from "../../conversation/runner.ts";
 import { documentation } from "../fixtures/operation-docs.ts";
 import { capturedFixtureTools, operation } from "./operation-fixtures.ts";
-import { answer, conversationFixture, createConversationRunner, modelFixture, noArguments, send, until, type ConversationToolContext } from "./fixtures.ts";
+import { answer, conversationFixture, createConversationRunner, modelFixture, noArguments, send, until, type ToolContext } from "./fixtures.ts";
 
-const context = {} as ConversationToolContext;
+const context = {} as ToolContext;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value));
 function service() {
   return { description: "Inspect host-selected synthetic records; no persistence.", operations: {

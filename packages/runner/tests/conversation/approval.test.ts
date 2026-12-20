@@ -1,3 +1,4 @@
+import { methodValue } from "../../conversation/write-binding.ts";
 import { sandboxTool } from "./operation-fixtures.ts";
 import { fixtureStorage } from "./fixtures.ts";
 import { decisionFields, outcomeFields } from "./fixture-fields.ts";
@@ -5,7 +6,7 @@ import { publishedTotals } from "./fixture-summary.ts";
 import { recordsJsonl } from "../record-view.ts";
 import { requireRecord } from "../record-view.ts";
 import type { ConversationRecordOf as RecordOf } from "../record-view.ts";
-import { type ConversationTool, type ConversationToolContext, createConversationRunner, send, submitDecision, stop, isToolResult } from "./fixtures.ts";
+import { type DerivedTool, type ToolContext, createConversationRunner, send, submitDecision, stop, isToolResult } from "./fixtures.ts";
 /** Durable approval admission, native synthetic ledger writes, and conservative crash-prefix recovery. */
 import assert from "node:assert/strict";
 import { readFile, realpath, writeFile } from "node:fs/promises";
@@ -21,14 +22,14 @@ import { ConversationExecution } from "../../conversation/execute.ts";
 import { conversationTesting } from "../../conversation/runner.ts";
 import { io } from "../../store/files.ts";
 import { code } from "../fixtures.ts";
-import { answer, conversationFixture, conversationRows, modelFixture, noArguments, snapshot, until } from "./fixtures.ts";
+import { answer, conversationFixture, conversationRows, modelFixture, noArguments, requestRead, snapshot, until } from "./fixtures.ts";
 
 const decide = (callId: string, decision: "approve" | "reject" = "approve", reason?: string): ToolDecision =>
   captureDecisionCommand({ callIds: [callId], decision, ...(reason === undefined ? {} : { reason }) });
 const call = (callId: string, args: JsonValue = newProcurement as unknown as JsonValue) => ({ type: "tool.request" as const, callId, data: { name: "storage_applyChanges", arguments: { changes: [{ type: "create_procurement", ...args as { [key: string]: JsonValue } }] } } });
 const newProcurement = { procurement: { id: "p0001", area: "synthetic", title: "synthetic", item_ids: [], pending_items: [] } };
-function writeConfiguration(t: TestContext, execute?: (args: Record<string, JsonValue>, ctx: ConversationToolContext,
-  native: (...args: unknown[]) => Promise<unknown>) => ReturnType<ConversationTool["execute"]>) {
+function writeConfiguration(t: TestContext, execute?: (args: Record<string, JsonValue>, ctx: ToolContext,
+  native: (...args: unknown[]) => Promise<unknown>) => ReturnType<DerivedTool["execute"]>) {
   return storageConversation(t, "applyChanges", execute ? { async invoke(args, ctx, native) {
     return (await execute(args, ctx, native)).result;
   } } : {});
@@ -42,7 +43,7 @@ function outputs(model: ReturnType<typeof modelFixture>, callIndex: number) {
 }
 
 test("write request yields with no service binding; pasted JSON remains FIFO text; exact approvals bypass FIFO and claim once", async t => {
-  const model = modelFixture(t); let executed = 0, context!: ConversationToolContext;
+  const model = modelFixture(t); let executed = 0, context!: ToolContext;
   const f = await conversationFixture(t, { ...writeConfiguration(t, async (args, ctx, native) => {
     executed++; context = ctx;
     assert.ok(Object.isFrozen(args) && Object.isFrozen(args.changes));
@@ -85,7 +86,7 @@ test("write request yields with no service binding; pasted JSON remains FIFO tex
   assert.ok(rows.indexOf(ledger[0]) > rows.indexOf(native[0]) && rows.indexOf(ledger[1]) < rows.indexOf(native[1]));
   assert.equal(requireRecord(final.messages.find(isToolResult), "tool.response").result, true);
   assert.equal(Object.hasOwn(context.clients.storage!, "createProcurement"), false);
-  await assert.rejects(context.clients.storage!.read({}), code("CONTEXT_CLOSED"));
+  await assert.rejects(async () => methodValue(context.clients.storage, "read")({}), code("CONTEXT_CLOSED"));
   const saved = await readFile(join(f.recordDirectory, "conversations", `${runId}.jsonl`));
   await submitDecision(f.runner, runId, approval);
   assert.deepEqual(await readFile(join(f.recordDirectory, "conversations", `${runId}.jsonl`)), saved);
@@ -173,7 +174,7 @@ test("a recording fault closes new admission without interpreting an admitted Se
       await assert.rejects(ctx.logger.info("", {}));
       assert(newRequest);
       await assert.rejects(newRequest(), code("CONTEXT_CLOSED"));
-      await assert.rejects(ctx.clients.storage!.read({}), code("CONTEXT_CLOSED"));
+      await assert.rejects(async () => methodValue(ctx.clients.storage, "read")({}), code("CONTEXT_CLOSED"));
     } finally { release.resolve(); }
     assert.equal(await pending, true);
     return { status: "completed", result: false };
@@ -191,7 +192,7 @@ test("a recording fault closes new admission without interpreting an admitted Se
 });
 
 test("stop drains an admitted native write and keeps its actual boolean/outcome; fresh services close", async t => {
-  const model = modelFixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let context!: ConversationToolContext;
+  const model = modelFixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let context!: ToolContext;
   const audit = ConversationExecution.prototype.audit;
   t.mock.method(ConversationExecution.prototype, "audit", async function(this: ConversationExecution, ...args: Parameters<typeof audit>) {
     if (args[1].event === "storage.beforeCommit") { entered.resolve(); await release.promise; }
@@ -202,7 +203,7 @@ test("stop drains an admitted native write and keeps its actual boolean/outcome;
   const { runId } = await send(f.runner, { text: "A" }); await parked(f.runner, runId);
   await submitDecision(f.runner, runId, decide("drain")); await entered.promise;
   await stop(f.runner, { runId }); assert.equal((await snapshot(f.runner, runId)).status, "stopping");
-  await assert.rejects(context.clients.storage!.read({}), code("CONTEXT_CLOSED")); release.resolve();
+  await assert.rejects(async () => methodValue(context.clients.storage, "read")({}), code("CONTEXT_CLOSED")); release.resolve();
   const view = await until(f.runner, runId, v => v.status === "idle");
   assert.equal(requireRecord(view.messages.find(isToolResult), "tool.response").result, true);
   const end = view.messages.at(-1); assert(end?.type === "turn.end" && end.status === "stopped");
@@ -246,7 +247,7 @@ for (const boundary of ["parked", "approval", "committed"] as const) test(`resta
   const prefix = rows.slice(0, index + 1);
   await conversationTesting.releaseOwner(await realpath(f.recordDirectory));
   await writeFile(path, recordsJsonl(prefix) + '{"partial":', { mode: 0o600 });
-  const runner = createConversationRunner({ ...f.options, tools: [] }), before = await readFile(path), ledgerBefore = await readFile(f.ledgerFile);
+  const runner = createConversationRunner({ ...f.options }), before = await readFile(path), ledgerBefore = await readFile(f.ledgerFile);
   await runner.rebuildConversationResults();
   const readonly = await snapshot(runner, runId); assert.equal(readonly.status, "running"); assert.equal(readonly.pendingApprovals, undefined);
   assert.deepEqual(await readFile(path), before); const calls = model.calls.length;
@@ -276,12 +277,11 @@ test("approval persistence failure admits no execution or storage work", async t
   assert.equal((await conversationRows(f.recordDirectory, runId)).some(r => r.type.startsWith("storage.")), false);
 });
 
-test("ordinary read context remains without applyChanges and historical missing kind is invalid data", async t => {
-  const model = modelFixture(t); let sawMutate = true;
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "boolean" },
-    execute(_args, ctx) { sawMutate = Object.hasOwn(ctx.clients.storage!, "applyChanges"); return { status: "completed", result: false }; } }] });
-  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "legacy", data: { name: "lookup", arguments: {} } }] } : answer();
-  const { runId } = await send(f.runner, { text: "A" }); await until(f.runner, runId, v => v.status === "idle"); assert.equal(sawMutate, false);
+test("historical request missing kind is invalid data", async t => {
+  const model = modelFixture(t);
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "boolean" }, invoke: () => false }] });
+  model.reply = () => model.calls.length === 1 ? requestRead("legacy") : answer();
+  const { runId } = await send(f.runner, { text: "A" }); await until(f.runner, runId, v => v.status === "idle");
   const rows = await conversationRows(f.recordDirectory, runId); assert.equal(requireRecord(rows.find((r): r is RecordOf<"tool.request"> => r.type === "tool.request"), "tool.request").kind, "read");
   Reflect.deleteProperty(requireRecord(rows.find((r): r is RecordOf<"tool.request"> => r.type === "tool.request"), "tool.request"), "kind");
   const legacy = rows;

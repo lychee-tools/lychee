@@ -153,7 +153,7 @@ test("live invalid chat usage preserves completed raw turns and blocks subsequen
       };
     },
   });
-  const runner = createConversationRunner({ recordDirectory, instructions: "Synthetic instructions", tools: [], services: {}, chatService });
+  const runner = createConversationRunner({ recordDirectory, instructions: "Synthetic instructions", services: {}, chatService });
   const handle = await runner.createConversation(), { conversationId } = handle;
   const rawPath = join(recordDirectory, "conversations", `${conversationId}.jsonl`);
   const publishedPath = join(recordDirectory, "results", "conversations", `${conversationId}.jsonl`);

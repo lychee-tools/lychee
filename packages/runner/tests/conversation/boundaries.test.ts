@@ -9,16 +9,14 @@ import test from "node:test";
 import { createConversationRunner } from "../../index.ts";
 import type { FixtureRecord as RunRecord } from "../record-check.ts";
 import { code } from "../fixtures.ts";
-import { injectedOptions, answer, conversationFixture, conversationRows, modelFixture, noArguments, requestTool, snapshot, until } from "./fixtures.ts";
+import { injectedOptions, answer, conversationFixture, conversationRows, modelFixture, noArguments, requestCode, submitDecision, snapshot, until } from "./fixtures.ts";
 
-for (const name of ["missing-tools", "missing-chat", "reserved-chat", "unknown-key", "removed-budget", "bad-schema", "duplicate-tools"] as const) test(`conversation configuration rejects ${name} synchronously`, () => {
-  const tool = { name: "lookup", description: "Read", parameters: noArguments, resultSchema: { type: "string" }, execute: () => ({ status: "completed", result: "ok" }) };
-  const base = injectedOptions({ recordDirectory: "/private/fixture", instructions: "Synthetic", tools: [] });
-  const value = name === "missing-tools" ? { ...base, tools: undefined }
+for (const name of ["removed-tools", "missing-chat", "reserved-chat", "unknown-key", "removed-budget"] as const) test(`conversation configuration rejects ${name} synchronously`, () => {
+  const base = injectedOptions({ recordDirectory: "/private/fixture", instructions: "Synthetic" });
+  const value = name === "removed-tools" ? { ...base, tools: [] }
     : name === "missing-chat" ? { ...base, chatService: undefined }
     : name === "reserved-chat" ? { ...base, services: { ...base.services, chat: base.chatService } }
-    : name === "unknown-key" ? { ...base, llm: {} } : name === "removed-budget" ? { ...base, budgets: { maxModelCalls: 8 } }
-    : name === "bad-schema" ? { ...base, tools: [{ ...tool, parameters: { type: "wrong" } }] } : { ...base, tools: [tool, tool] };
+    : name === "unknown-key" ? { ...base, llm: {} } : { ...base, budgets: { maxModelCalls: 8 } };
   assert.throws(() => createConversationRunner(value as never), code("INVALID_ARGUMENT"));
 });
 
@@ -57,10 +55,13 @@ test("stop cancels an admitted chat, keeps later follow-ups and does not poison 
 
 test("stop waits for an unabortable admitted tool result and closes the rest of the batch honestly", async t => {
   const model = modelFixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let tools = 0;
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "read", parameters: noArguments, resultSchema: { type: "number" },
-    async execute() { tools++; entered.resolve(); await release.promise; return { status: "completed", result: 5 }; } }] });
-  model.reply = () => ({ status: "completed", output: [{ type: "tool.request", callId: "a", data: { name: "lookup", arguments: {} } }, { type: "tool.request", callId: "b", data: { name: "lookup", arguments: {} } }] });
-  const { runId } = await send(f.runner, { text: "A" }); await entered.promise; await stop(f.runner, { runId });
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "save", kind: "write", description: "Synthetic write", parameters: noArguments, resultSchema: { type: "number" },
+    async invoke() { tools++; entered.resolve(); await release.promise; return 5; } }] });
+  model.reply = () => ({ status: "completed", output: [{ type: "tool.request", callId: "a", data: { name: "fixture_save", arguments: {} } }, { type: "tool.request", callId: "b", data: { name: "fixture_save", arguments: {} } }] });
+  const { runId } = await send(f.runner, { text: "A" });
+  await until(f.runner, runId, v => !!v.pendingApprovals?.length);
+  await submitDecision(f.runner, runId, { callIds: ["a", "b"], decision: "approve" });
+  await entered.promise; await stop(f.runner, { runId });
   assert.equal((await snapshot(f.runner, runId)).status, "stopping"); release.resolve();
   const view = await until(f.runner, runId, v => v.status === "idle");
   assert.equal(tools, 1); assert.equal(model.calls.length, 1);
@@ -115,19 +116,16 @@ test("pre-aborted subscription does not read, while missing conversation and mal
 });
 
 test("model, auxiliary calls and tool iterations continue past the former Runner call caps", async t => {
-  const model = modelFixture(t); let calls = 0;
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "read", parameters: noArguments, resultSchema: { type: "number" },
-    async execute(_args, context) {
-      calls++;
-      await context.clients.llm.generate({ instructions: "Synthetic", input: "fixture", outputSchema: { type: "object" } });
-      await context.clients.llm.search({ query: "Synthetic", outputSchema: { type: "object" } });
-      return { status: "completed", result: calls };
-    } }] });
-  model.reply = () => model.calls.length <= 18 ? requestTool(`tool-${model.calls.length}`) : answer();
+  const model = modelFixture(t);
+  const f = await conversationFixture(t, { configureServices: ({ llm, storage }) => ({ llm, storage: storage! }) });
+  model.reply = () => model.calls.length <= 18 ? requestCode(`tool-${model.calls.length}`, `
+    await llm.generate({ instructions: "Synthetic", input: "fixture", outputSchema: { type: "object" } });
+    await llm.search({ query: "Synthetic", outputSchema: { type: "object" } });
+    return true;`) : answer();
   const { runId } = await send(f.runner, { text: "A" });
   // The 55 audited model calls are a stress workload, not the ordinary single-turn wait budget.
   const view = await until(f.runner, runId, v => v.status === "idle" && v.messages.at(-1)?.type === "turn.assistant");
-  assert.equal(calls, 18); assert.equal(model.calls.length, 19); assert.equal(model.auxiliary, 36);
+  assert.equal(model.calls.length, 19); assert.equal(model.auxiliary, 36);
   assert.equal(view.messages.filter(isToolResult).length, 18);
   assert.equal(view.messages.some(m => (m.type === "turn.end" && m.status === "failed")), false);
   const end = (await conversationRows(f.recordDirectory, runId)).at(-1);
@@ -180,17 +178,19 @@ test("large inputs and more than 32 pending follow-ups remain durable and execut
 
 test("tool arguments and results above the former per-tool caps are preserved", async t => {
   const model = modelFixture(t), argument = "x".repeat(64_001), result = "y".repeat(1_000_001);
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "read", parameters: {
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "save", kind: "write", description: "Synthetic write", parameters: {
     type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false,
-  }, resultSchema: { type: "string" }, execute(args) {
-    assert.equal(args.text, argument); return { status: "completed", result };
+  }, resultSchema: { type: "string" }, invoke(args) {
+    assert.equal(args.text, argument); return result;
   } }] });
-  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "large-tool", data: { name: "lookup", arguments: { text: argument } } }] } : answer();
+  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "large-tool", data: { name: "fixture_save", arguments: { text: argument } } }] } : answer();
   const { runId } = await send(f.runner, { text: "A" });
+  await until(f.runner, runId, v => !!v.pendingApprovals?.length);
+  await submitDecision(f.runner, runId, { callIds: ["large-tool"], decision: "approve" });
   const view = await until(f.runner, runId, v => v.status === "idle" && v.messages.at(-1)?.type === "turn.assistant");
   assert.equal(requireRecord(view.messages.find(isToolResult), "tool.response").result, result);
   const output = model.calls[1].native.input.find(item => item.type === "function_call_output");
   assert(output?.type === "function_call_output" && typeof output.output === "string");
   assert.equal(output.call_id, "large-tool");
-  assert.deepEqual(JSON.parse(output.output), { status: "completed", result });
+  assert.deepEqual(JSON.parse(output.output), { status: "completed", result, review: { decision: "approve" } });
 });
