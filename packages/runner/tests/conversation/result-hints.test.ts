@@ -1,8 +1,8 @@
-import { operation, sandboxTool } from "./operation-fixtures.ts";
+import { capturedFixtureTools, operation, sandboxTool } from "./operation-fixtures.ts";
 import { renderCodeDeclarations } from "../../conversation/codemode/tool.ts";
 import { captureOperationRegistry } from "../../conversation/operations.ts";
 import { chatToolsSha256 } from "../fixtures/chat.ts";
-import { type ConversationTool, send, isToolResult } from "./fixtures.ts";
+import { send, isToolResult } from "./fixtures.ts";
 /** Native result hints are declaration-only SDK views, never replacements for local validation. */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -11,20 +11,17 @@ import { schemaToType, type CodemodeJsonSchema } from "@earendil-works/pi-codemo
 import { Type } from "typebox";
 import type { JSONSchema7 as JsonSchema } from "json-schema";
 import { type ConversationToolResult } from "../../index.ts";
-import { captureToolResult, captureTools, type CapturedTool } from "../../conversation/tools.ts";
+import { captureToolResult, captureTools } from "../../conversation/tools.ts";
 import { code } from "../fixtures.ts";
 import { jsonObject } from "../record-view.ts";
-import { answer, conversationFixture, conversationRows, createConversationRunner, modelFixture, noArguments, requestTool, until } from "./fixtures.ts";
+import { answer, conversationFixture, conversationRows, fixtureService, modelFixture, noArguments, requestTool, submitDecision, type FixtureOperation, until } from "./fixtures.ts";
 
 const heading = "Successful tool result type (the result field when status is completed):";
-const tool = (resultSchema: JsonSchema, description = "  Authored tool description.\nKeep whitespace.  "): ConversationTool => ({
-  name: "lookup", description, parameters: noArguments, resultSchema,
-  execute: () => ({ status: "completed", result: null }),
-});
-const publicTool = (captured: CapturedTool): ConversationTool => ({
-  name: captured.name, description: captured.description, parameters: captured.parameters,
-  resultSchema: captured.resultSchema, execute: captured.execute,
-});
+const writer = (resultSchema: JsonSchema, description = "  Operation description.\nKeep whitespace.  ") => ({
+  name: "save", kind: "write", description, parameters: noArguments as JsonSchema, resultSchema,
+  invoke: () => null as unknown,
+} satisfies FixtureOperation);
+const captureWriter = (source: FixtureOperation) => capturedFixtureTools({ data: fixtureService([source]) });
 const hintOf = (description: string) => description.split(heading + "\n\n")[1].split("\n\nResponses function_call_output")[0].split("\n").map(line => {
   assert.ok(line.startsWith("    ")); return line.slice(4);
 }).join("\n");
@@ -54,7 +51,7 @@ const cases: [string, JsonSchema, string][] = [
   ["type beyond the former Runner text ceiling", { const: "x".repeat(16_001) }, JSON.stringify("x".repeat(16_001))],
 ];
 for (const [name, schema, expected] of cases) test(`native successful-result hint uses SDK semantics: ${name}`, () => {
-  const source = tool(schema), captured = captureTools([source]), declaration = captured.declarations[0];
+  const source = writer(schema), captured = captureWriter(source), declaration = captured.declarations[0];
   assert.equal(captured.tools[0].description, source.description);
   assert.ok(declaration.description.startsWith(source.description + "\n\n"));
   assert.equal(hintOf(declaration.description), expected);
@@ -72,8 +69,8 @@ for (const [name, schema, expected] of cases) test(`native successful-result hin
 test("CR and CRLF in result comments remain inside the indented hint without changing authored metadata", () => {
   const explanation = "First\r```ts\rNo fence escape\r\nLast";
   const schema: JsonSchema = { type: "object", properties: { flag: { type: "boolean", description: explanation } }, required: ["flag"], additionalProperties: false };
-  const source = tool(schema, "Authored\rdescription");
-  const captured = captureTools([source]);
+  const source = writer(schema, "Authored\rdescription");
+  const captured = captureWriter(source);
   const hint = hintOf(captured.declarations[0].description);
   assert.equal(hint, schemaToType(schema as CodemodeJsonSchema).replace(/\r\n?|\n/g, "\n"));
   assert.ok(!hint.includes("\r"));
@@ -83,8 +80,8 @@ test("CR and CRLF in result comments remain inside the indented hint without cha
 });
 
 test("TypeBox result annotations are captured before rendering", () => {
-  const source = tool(Type.Object({ flag: Type.Boolean(), optional: Type.Optional(Type.String()) }, { additionalProperties: false }));
-  const captured = captureTools([source]);
+  const source = writer(Type.Object({ flag: Type.Boolean(), optional: Type.Optional(Type.String()) }, { additionalProperties: false }));
+  const captured = captureWriter(source);
   assert.equal(hintOf(captured.declarations[0].description), "{ flag: boolean; optional?: string; }");
   assert.deepEqual(structuredClone(captured.tools[0].resultSchema), JSON.parse(JSON.stringify(source.resultSchema)));
 });
@@ -92,14 +89,13 @@ test("TypeBox result annotations are captured before rendering", () => {
 test("metadata is frozen, caller mutations are isolated, and execution shares captured parameters with declarations", () => {
   const schema = { type: "object" as const, properties: { value: { type: "string" as "string" | "number", description: "Initial explanation" } }, required: ["value"], additionalProperties: false };
   const parameters = { type: "object" as const, properties: { id: { type: "string" as const } }, required: ["id"], additionalProperties: false as const };
-  const source = { ...tool(schema), parameters }, input = [source], captured = captureTools(input);
-  const declarationBefore = structuredClone(captured.declarations[0]), schemaBefore = structuredClone(captured.tools[0].resultSchema), execute = source.execute;
-  source.description = "Changed"; source.name = "changed"; Object.assign(source, { execute: () => ({ status: "failed", result: "changed" }) });
+  const source = { ...writer(schema), parameters }, captured = captureWriter(source);
+  const declarationBefore = structuredClone(captured.declarations[0]), schemaBefore = structuredClone(captured.tools[0].resultSchema);
+  source.description = "Changed"; source.name = "changed";
   schema.properties.value.type = "number"; schema.properties.value.description = "Changed explanation"; schema.required.length = 0;
-  parameters.properties.id.type = "number" as "string"; parameters.required.length = 0; input.length = 0;
+  parameters.properties.id.type = "number" as "string"; parameters.required.length = 0;
   assert.deepEqual(structuredClone(captured.declarations[0]), declarationBefore);
   assert.deepEqual(structuredClone(captured.tools[0].resultSchema), schemaBefore);
-  assert.equal(captured.tools[0].execute, execute);
   assert.equal(captured.tools[0].validateArguments({ id: "initial" }), true);
   assert.equal(captured.tools[0].validateArguments({ id: 1 }), false);
   assert.equal(captured.tools[0].validateResult({ value: "initial" }), true);
@@ -112,16 +108,14 @@ test("metadata is frozen, caller mutations are isolated, and execution shares ca
   assert.throws(() => { captured.declarations[0].description = "Mutate"; }, TypeError);
 });
 
-test("repeated public-tool capture never appends to execution metadata or strips authored heading text", () => {
-  const source = tool({ type: "number" }, `Authored: ${heading}\n\n    do not strip this text`);
-  const first = captureTools([source]);
-  let next = source;
+test("repeated derivation preserves operation descriptions with exactly one appended hint", () => {
+  const source = writer({ type: "number" }, `Operation: ${heading}\n\n    preserve this text`);
+  const first = captureWriter(source);
   for (let i = 0; i < 4; i++) {
-    const captured = captureTools([next]);
+    const captured = captureWriter(source);
     assert.equal(captured.tools[0].description, source.description);
     assert.equal(captured.declarations[0].description, first.declarations[0].description);
-    assert.equal(captured.declarations[0].description.split(heading).length - 1, 2, "authored label remains intact plus one generated label");
-    next = publicTool(captured.tools[0]);
+    assert.equal(captured.declarations[0].description.split(heading).length - 1, 2);
   }
 });
 
@@ -133,20 +127,14 @@ test("result getters, proxies, toJSON and invalid data are rejected before Ajv c
   for (const resultSchema of [getter, new Proxy({ type: "string" }, { get: trap, ownKeys: trap, getPrototypeOf: trap }),
     { type: "object", properties: { value: getter } }, { toJSON: trap }, { description: "\ud800" },
     { type: "string", const: Infinity }, { type: "string", description: "x".repeat(1_000_000) }]) {
-    assert.throws(() => captureTools([{ ...tool(resultSchema as JsonSchema), execute() { executions++; return { status: "completed", result: null }; } }]), code("INVALID_ARGUMENT"));
-  }
-  const registration = tool({ type: "string" });
-  for (const input of [[Object.defineProperty({ ...registration }, "resultSchema", { enumerable: true, get: trap })],
-    [new Proxy(registration, { get: trap, ownKeys: trap, getPrototypeOf: trap })],
-    new Proxy([registration], { get: trap, ownKeys: trap, getPrototypeOf: trap })]) {
-    assert.throws(() => captureTools(input), code("INVALID_ARGUMENT"));
+    assert.throws(() => captureWriter({ ...writer(resultSchema as JsonSchema), invoke() { executions++; return null; } }), code("INVALID_ARGUMENT"));
   }
   assert.equal(callbacks, 0); assert.equal(compilations, 0); assert.equal(executions, 0);
 });
 
 test("both schemas are safely captured before compilation and SDK rendering ignores later caller mutation", t => {
   const resultSchema = { type: "object" as const, properties: { value: { type: "string" as const, description: "Original" } }, required: ["value"], additionalProperties: false };
-  const source = tool(resultSchema), originalCompile = Ajv.prototype.compile;
+  const source = writer(resultSchema), originalCompile = Ajv.prototype.compile;
   let compilations = 0, callbacks = 0;
   t.mock.method(Ajv.prototype, "compile", function (this: Ajv, schema: JsonSchema) {
     compilations++;
@@ -154,8 +142,8 @@ test("both schemas are safely captured before compilation and SDK rendering igno
     Object.defineProperty(resultSchema.properties.value, "description", { enumerable: true, configurable: true, get() { callbacks++; throw new Error("late getter"); } });
     return Reflect.apply(originalCompile, this, [schema]);
   });
-  const captured = captureTools([source]);
-  assert.equal(compilations, 2); assert.equal(callbacks, 0);
+  const captured = captureWriter(source);
+  assert.equal(compilations, 4); assert.equal(callbacks, 0);
   assert.match(captured.declarations[0].description, /\/\/ Original/);
   assert.equal(captured.tools[0].validateResult({ value: "ok" }), true);
 });
@@ -163,7 +151,7 @@ test("both schemas are safely captured before compilation and SDK rendering igno
 test("invalid full result schemas still reject at construction instead of becoming unknown hints", () => {
   for (const resultSchema of [{ type: "invalid" }, { type: "string", format: "unregistered" }, { $ref: "#/$defs/missing" },
     { $ref: "https://example.invalid/schema" }, { $async: true }, { type: "string", description: 1 }]) {
-    assert.throws(() => captureTools([tool(resultSchema as JsonSchema)]), code("INVALID_ARGUMENT"));
+    assert.throws(() => captureWriter(writer(resultSchema as JsonSchema)), code("INVALID_ARGUMENT"));
   }
 });
 
@@ -178,7 +166,7 @@ test("bounded schemas beyond the former depth/node/text ceilings render fully th
     { type: "object", properties: { value: { type: "string", description: "Field purpose. ".repeat(1500) } }, additionalProperties: false }];
   for (const schema of schemas) {
     const expected = schemaToType(schema as CodemodeJsonSchema);
-    const captured = captureTools([tool(schema)]);
+    const captured = captureWriter(writer(schema));
     assert.equal(hintOf(captured.declarations[0].description), expected);
     assert.notEqual(expected, "unknown");
     assert.deepEqual(structuredClone(captured.tools[0].resultSchema), schema);
@@ -188,7 +176,7 @@ test("bounded schemas beyond the former depth/node/text ceilings render fully th
 test("SDK reference expansion limits remain SDK-local instead of making the whole result unknown", () => {
   const schema: JsonSchema = { type: "object", properties: Object.fromEntries(Array.from({ length: 33 }, (_, i) =>
     [`p${String(i).padStart(2, "0")}`, { $ref: "#/$defs/value" }])), additionalProperties: false, $defs: { value: { type: "string" } } };
-  const captured = captureTools([tool(schema)]), hint = hintOf(captured.declarations[0].description);
+  const captured = captureWriter(writer(schema)), hint = hintOf(captured.declarations[0].description);
   assert.equal(hint, schemaToType(schema as CodemodeJsonSchema));
   assert.match(hint, /p00\?: string/); assert.match(hint, /p32\?: unknown/);
   assert.notEqual(hint, "unknown");
@@ -199,7 +187,7 @@ test("SDK constraint tags are informative declarations and keep local validation
   const label = { anyOf: [{ type: "string" as const, minLength: 2 }, { type: "null" as const }], deprecated: true };
   const schema: JsonSchema = { type: "object", properties: { count: { type: "integer", minimum: 1, maximum: 5, default: 2 },
     label }, required: ["count", "label"], additionalProperties: false };
-  const captured = captureTools([tool(schema)]), hint = hintOf(captured.declarations[0].description);
+  const captured = captureWriter(writer(schema)), hint = hintOf(captured.declarations[0].description);
   assert.equal(hint, schemaToType(schema as CodemodeJsonSchema));
   assert.match(hint, /@integer @minimum 1 @maximum 5 @default 2/);
   assert.match(hint, /@minLength 2 @deprecated/);
@@ -209,7 +197,7 @@ test("SDK constraint tags are informative declarations and keep local validation
 
 test("SDK tag omission does not discard the result structure or weaken execution validation", async t => {
   const schema: JsonSchema = { type: "object", properties: { value: { type: "string", default: "x".repeat(2000) } }, required: ["value"], additionalProperties: false };
-  const native = captureTools([tool(schema)]), expected = schemaToType(schema as CodemodeJsonSchema);
+  const native = captureWriter(writer(schema)), expected = schemaToType(schema as CodemodeJsonSchema);
   assert.equal(hintOf(native.declarations[0].description), expected);
   assert.equal(expected, "{ value: string; }");
   assert.deepEqual(structuredClone(native.tools[0].resultSchema), schema);
@@ -232,7 +220,7 @@ test("bounded numeric literal types longer than 16000 remain complete and locall
   const value = -0.0000010000000000000002, schema: JsonSchema = { const: Array(639).fill(value) };
   const expected = schemaToType(schema as CodemodeJsonSchema);
   assert.equal(expected.length, 16_615);
-  const captured = captureTools([tool(schema)]);
+  const captured = captureWriter(writer(schema));
   assert.equal(hintOf(captured.declarations[0].description), expected);
   assert.deepEqual(structuredClone(captured.tools[0].resultSchema), schema);
   assert.equal(captured.tools[0].validateResult(schema.const), true);
@@ -241,18 +229,18 @@ test("bounded numeric literal types longer than 16000 remain complete and locall
 
 test("boolean true/false sub-schemas and failed payloads keep their original validation semantics", () => {
   const schema: JsonSchema = { type: "object", properties: { allowed: true, blocked: false }, additionalProperties: false };
-  const captured = captureTools([tool(schema)]);
+  const captured = captureWriter(writer(schema));
   assert.equal(hintOf(captured.declarations[0].description), "{ allowed?: unknown; blocked?: never; }");
   assert.equal(captured.tools[0].validateResult({ allowed: [true, false, null] }), true);
   assert.equal(captured.tools[0].validateResult({ blocked: null }), false);
   assert.deepEqual(structuredClone(captureToolResult({ status: "failed", result: { blocked: null } }, captured.tools[0])), { status: "failed", result: { blocked: null } });
 });
-test("constructing a Runner rejects a native tool with a non-object parameter root", async t => {
-  const source = tool({ type: "string" }), { options } = await conversationFixture(t);
+test("a write operation requires an object parameter root", () => {
+  const source = writer({ type: "string" });
   for (const type of ["string", "array", "number", "null"] as const) {
-    assert.throws(() => createConversationRunner({ ...options, tools: [{ ...source, parameters: { type } }] }), code("INVALID_ARGUMENT"));
+    assert.throws(() => captureWriter({ ...source, parameters: { type } }), code("INVALID_ARGUMENT"));
   }
-  assert.doesNotThrow(() => createConversationRunner({ ...options, tools: [source] }));
+  assert.doesNotThrow(() => captureWriter(source));
 });
 
 test("result schema capture keeps its independent inclusive 1000000 UTF-8 JSON-byte budget", () => {
@@ -260,10 +248,10 @@ test("result schema capture keeps its independent inclusive 1000000 UTF-8 JSON-b
   const description = "界".repeat(Math.floor(remaining / 3)) + "x".repeat(remaining % 3);
   const schema: JsonSchema = { type: "number", description };
   assert.equal(Buffer.byteLength(JSON.stringify(schema)), 1_000_000);
-  const captured = captureTools([tool(schema)]);
+  const captured = captureWriter(writer(schema));
   assert.equal(captured.tools[0].resultSchema.description, description);
   assert.equal(hintOf(captured.declarations[0].description), "number", "SDK does not copy root descriptions into the structural type");
-  assert.throws(() => captureTools([tool({ ...schema, description: description + "x" })]), code("INVALID_ARGUMENT"));
+  assert.throws(() => captureWriter(writer({ ...schema, description: description + "x" })), code("INVALID_ARGUMENT"));
 });
 
 test("hints do not weaken full successful-result validation and failed payloads remain independent JSON", () => {
@@ -272,7 +260,7 @@ test("hints do not weaken full successful-result validation and failed payloads 
     values: { type: "array", items: { type: "integer" }, uniqueItems: true, minItems: 1 },
     choice: { oneOf: [{ type: "string", minLength: 2 }, { type: "integer", minimum: 2 }] },
   }, required: ["date", "label", "values", "choice"], additionalProperties: false };
-  const captured = captureTools([tool(resultSchema)]).tools[0];
+  const captured = captureWriter(writer(resultSchema)).tools[0];
   const valid = { date: "2026-01-01", label: "OK", values: [1, 2], choice: "ok" };
   const completed: ConversationToolResult = { status: "completed", result: valid };
   assert.deepEqual(structuredClone(captureToolResult(completed, captured)), completed);
@@ -289,7 +277,7 @@ test("hints do not weaken full successful-result validation and failed payloads 
 });
 
 test("a business result.status never determines the native wrapper status", () => {
-  const captured = captureTools([tool({ type: "object", properties: { status: { const: "failed" } }, required: ["status"], additionalProperties: false })]);
+  const captured = captureWriter(writer({ type: "object", properties: { status: { const: "failed" } }, required: ["status"], additionalProperties: false }));
   const completed = { status: "completed", result: { status: "failed" } };
   assert.deepEqual(structuredClone(captureToolResult(completed, captured.tools[0])), completed);
   const failed = { status: "failed", result: { status: "completed" } };
@@ -298,12 +286,15 @@ test("a business result.status never determines the native wrapper status", () =
 });
 
 test("actual model declarations, host audit and persisted audit agree after configuration mutation", async t => {
-  const model = modelFixture(t), source = tool({ type: "string" });
-  Object.assign(source, { execute: () => ({ status: "failed", result: { reason: "Synthetic independent failed JSON", status: "completed" } }) });
-  const expected = structuredClone(captureTools([source]).declarations), f = await conversationFixture(t, { tools: [source] });
-  source.description = "Changed later"; source.resultSchema = { type: "number" }; source.parameters = { ...noArguments, properties: { changed: { type: "string" } }, required: ["changed"] };
-  model.reply = () => model.calls.length === 1 ? requestTool() : answer();
+  const model = modelFixture(t), source = writer({ type: "string" });
+  source.invoke = () => { throw new Error("Synthetic failure"); };
+  const services = { data: fixtureService([source]) };
+  const expected = structuredClone(capturedFixtureTools(services).declarations), f = await conversationFixture(t, { configureServices: () => services });
+  services.data.operations.save.description = "Changed later";
+  model.reply = () => model.calls.length === 1 ? requestTool("tool-one", "data_save") : answer();
   const { runId } = await send(f.runner, { text: "A" });
+  await until(f.runner, runId, v => !!v.pendingApprovals?.length);
+  await submitDecision(f.runner, runId, { callIds: ["tool-one"], decision: "approve" });
   const view = await until(f.runner, runId, v => v.status === "idle" && v.messages.at(-1)?.type === "turn.assistant");
   assert.equal(model.calls.length, 2);
   const records = model.chatRecords.filter(row=>row.event==="chat.request");
@@ -318,10 +309,10 @@ test("actual model declarations, host audit and persisted audit agree after conf
   }
   const response = view.messages.find(isToolResult);
   assert.equal(response?.type, "tool.response");
-  if (response?.type === "tool.response") assert.deepEqual({status:response.status,result:response.result}, { status: "failed", result: { reason: "Synthetic independent failed JSON", status: "completed" } });
+  if (response?.type === "tool.response") assert.deepEqual({status:response.status,result:response.result}, { status: "failed", result: { name: "Error", message: "Synthetic failure" } });
   const output = model.calls[1].native.input.find(item => item.type === "function_call_output" && item.call_id === "tool-one");
   assert(output?.type === "function_call_output" && typeof output.output === "string");
-  assert.deepEqual(JSON.parse(output.output), { status: "failed", result: { reason: "Synthetic independent failed JSON", status: "completed" } });
+  assert.deepEqual(JSON.parse(output.output), { status: "failed", result: { name: "Error", message: "Synthetic failure" }, review: { decision: "approve" } });
 });
 
 test("CodeTool nested raw-return declarations and outer completed payload hints are separate, with no double append", async t => {
@@ -338,7 +329,7 @@ test("CodeTool nested raw-return declarations and outer completed payload hints 
   assert.equal(first.tools[0].description, query.description);
   assert.equal(first.declarations[0].description.split(heading).length - 1, 1);
   assert.equal(hintOf(first.declarations[0].description), "{ output: Array<string>; value: unknown; }");
-  assert.equal(captureTools([publicTool(first.tools[0])]).declarations[0].description, first.declarations[0].description);
+  assert.equal(captureTools([first.tools[0]]).declarations[0].description, first.declarations[0].description);
   const model = modelFixture(t), f = await conversationFixture(t, { configureServices: () => services });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "query-one", data: { name: "run_code", arguments: { title: "Read data and check result hint", code: "return await data.lookup({});" } } }] } : answer();
   const { runId } = await send(f.runner, { text: "A" });

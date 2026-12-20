@@ -13,9 +13,8 @@ import { renderCodeDeclarations } from "../../conversation/codemode/tool.ts";
 import { scopedFixtureClients, sandboxTool, capturedFixtureTools } from "./operation-fixtures.ts";
 import { documentation as apiDocs } from "../fixtures/operation-docs.ts";
 import type { JSONSchema7 } from "json-schema";
-import { captureTools } from "../../conversation/tools.ts";
 import { code } from "../fixtures.ts";
-import { type ConversationToolContext, modelFixture, conversationFixture, send, until, conversationRows } from "./fixtures.ts";
+import { type ToolContext, modelFixture, conversationFixture, send, until, conversationRows } from "./fixtures.ts";
 import { ConversationFile } from "../../conversation/files.ts";
 
 const outputSchema = { type: "object" as const, properties: { ok: { type: "boolean" as const } }, required: ["ok"], additionalProperties: false };
@@ -28,9 +27,9 @@ const only = (inputSchema: unknown, kind: "read" | "write" = "read", outputSchem
 function fixture(llm?: Pick<LlmClient, "generate" | "search">) {
   const controller = new AbortController();
   const absent = async (): Promise<never> => { throw new Error("Unavailable synthetic capability"); };
-  const context: ConversationToolContext = { abortSignal: controller.signal,
+  const context: ToolContext = { abortSignal: controller.signal,
     logger: { info: async () => {}, warning: async () => {}, error: async () => {} },
-    clients: { llm: llm ?? withFakeLifecycle({ generate: absent, search: absent } satisfies Pick<import("../fixtures/llm.ts").LlmClient, "generate" | "search">) }, jobs: { listJobs: absent, listRunResults: absent, getRunResult: absent, subscribeRecords() { throw new Error("Unavailable"); } } } as unknown as ConversationToolContext;
+    clients: { llm: llm ?? withFakeLifecycle({ generate: absent, search: absent } satisfies Pick<import("../fixtures/llm.ts").LlmClient, "generate" | "search">) } } as unknown as ToolContext;
   return { controller, context: { ...context, clients: scopedFixtureClients(context.clients) as typeof context.clients } };
 }
 const tool = () => sandboxTool({ llm });
@@ -57,7 +56,7 @@ test("business method schemas allow dynamic outputSchema and recursive JSON, inc
   }
   assert.equal(calls, 1);
   for (const method of apiDocs(llm.operations)) {
-    const { declarations: [native] } = captureTools([{ ...method, execute: () => ({ status: "completed", result: null }) }]);
+    const { declarations: [native] } = capturedFixtureTools({ llm: only(method.parameters, "write") });
     assert.deepEqual(structuredClone(native.parameters), structuredClone(method.parameters));
     assert.equal(native.strict, undefined);
     assert.doesNotThrow(() => captureOperationRegistry({ llm: only(method.parameters, "write") }));
@@ -91,9 +90,6 @@ test("native business declarations are independent of source/tool names and acce
     const [dictionary] = capturedFixtureTools({ [name]: only(dynamic, "write") }).tools;
     assert.deepEqual(structuredClone(dictionary.parameters), dynamic);
     assert.equal(dictionary.validateArguments({ key: "" }), true);
-    const { declarations: [host] } = captureTools([{ name: "run_code", description: "Synthetic", resultSchema: {}, parameters: dynamic, execute: () => ({ status: "completed", result: null }) }]);
-    assert.deepEqual(structuredClone(host.parameters), dynamic);
-    assert.equal(host.strict, undefined);
   }
 });
 

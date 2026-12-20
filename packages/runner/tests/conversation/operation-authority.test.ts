@@ -4,7 +4,8 @@ import test from "node:test";
 import { Type } from "typebox";
 import { defineService } from "@lychee-tools/contract";
 import { captureConversationConfig } from "../../conversation/config.ts";
-import type { ConversationRecord, ConversationToolContext } from "../../index.ts";
+import type { ConversationRecord } from "../../index.ts";
+import type { ToolContext } from "../../conversation/tool-types.ts";
 import type { ConversationPayload } from "../../conversation/state.ts";
 import { ConversationExecution } from "../../conversation/execute.ts";
 import { ConversationFile } from "../../conversation/files.ts";
@@ -25,7 +26,7 @@ for (const mismatch of ["none", "callId", "turnSequence", "method", "parameters"
       return client;
     } });
     const f = await conversationFixture(t, { ledgerFile: undefined });
-    const config = captureConversationConfig({ ...injectedOptions(f.options), services: { palette: definition }, tools: [] });
+    const config = captureConversationConfig({ ...injectedOptions(f.options), services: { palette: definition } });
     const [tool] = config.tools; assert.equal(tool.name, "palette_save");
     await mkdir(f.recordDirectory, { mode: 0o700 });
     const callId = "scope-full", conversationId = "synthetic-scope";
@@ -74,7 +75,7 @@ for (const which of ["wrong-binding", "wrong-fingerprint", "invalid-input", "met
     const definition = defineService({ description: "Synthetic writer", operations: { save: write }, async createClient() { return client; } });
     const native = () => capturedFixtureTools({ palette: definition }).tools[0];
     const tool = native(), other = native(), binding = writeBindingFor(tool)!;
-    const scope = new WriteInvocation(binding, args, () => {}, async () => {}, async () => {}), context = {} as ConversationToolContext;
+    const scope = new WriteInvocation(binding, args, () => {}, async () => {}, async () => {}), context = {} as ToolContext;
     scope.attach(context);
     scope.addTargets("palette", new Map([["save", { owner: binding.owner, authority: binding.method.authority, method: methodValue(client, "save"), receiver: client }]]));
     await assert.rejects(async () => (which === "wrong-binding" ? other : tool).execute(

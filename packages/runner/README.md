@@ -19,7 +19,7 @@ Install the package with its peer dependencies, the [Service contract](../contra
 
 ## Service registration and audit sources
 
-Both JobRunner and ConversationRunner take a Service registry as `services`. Jobs access clients by registration name through `execute(clients, logger)`; Conversation tools access them by registration name through `context.clients`. Each registration key is both the `service` source name in that Service's audit records and the key in the published `summary`. The corresponding Service's `summarizeAudit` produces the summary value. See the [Service contract](../contract/README.md) for the Service shape, Operation schemas, and Service author obligations.
+Both JobRunner and ConversationRunner take a Service registry as `services`. Jobs access clients by registration name through `execute(clients, logger)`. Each registration key is both the `service` source name in that Service's audit records and the key in the published `summary`. The corresponding Service's `summarizeAudit` produces the summary value. See the [Service contract](../contract/README.md) for the Service shape, Operation schemas, and Service author obligations.
 
 Runner creates clients in the order returned by `Object.entries(services)` over the registry's own enumerable string keys. The executor snapshots the definitions and uses the snapshot at runtime. The host decides which capabilities to register and supplies credentials and resource paths. For Conversation model tools, see [tool derivation from the registry](CONVERSATION.md#conversation-configuration-and-tool-binding).
 
@@ -44,7 +44,7 @@ If client binding fails, Runner still disposes clients already acquired before c
 ### Auxiliary tool scope
 
 1. When tool execution ends or client binding fails, stop admitting new calls through the tool scope.
-2. Dispose acquired clients and finish child record subscriptions.
+2. Dispose acquired clients.
 3. Wait for pending calls and audit work to settle.
 4. Close the scope's audit admission.
 5. Record the `tool.response` when the [Conversation fault rules](CONVERSATION.md#conversation-faults) allow it.
@@ -63,7 +63,7 @@ The code entry for Runner is `@lychee-tools/runner`, which provides the APIs and
 | To | See |
 | --- | --- |
 | Define, run, and observe a Job | [JobRunner](JOB.md) |
-| Create, run, and observe a Conversation, and connect tools | [ConversationRunner](CONVERSATION.md) |
+| Create, run, and observe a Conversation with tools derived from Services | [ConversationRunner](CONVERSATION.md) |
 | Supply clients and audit evidence to Jobs and Conversations | [Service contract](../contract/README.md) |
 | Query Job results, subscribe to raw Job records, or rebuild Job results | [Job queries, subscriptions, and rebuilding](JOB.md#job-queries-subscriptions-and-rebuilding) |
 | Query Conversation results, subscribe to raw records, or rebuild results | [Conversation queries and subscriptions](CONVERSATION.md#conversation-queries-and-subscriptions), [Rebuilding Conversation results](CONVERSATION.md#rebuilding-conversation-results) |
@@ -86,7 +86,7 @@ Use the stable code to classify failures and choose localized labels: `RunnerErr
 Runner captures snapshots from own data properties of JavaScript inputs without reading input getters or triggering Proxy traps. Object snapshots have a null prototype, and array snapshots have the standard prototype and contiguous indices. Shared references are copied independently at each occurrence. See [Safe JSON](RECORDS.md#safe-json) for value, Unicode, and negative-zero rules.
 
 - Logs, audit payloads, and result summaries use strict capture: ordinary fields must have enumerable string keys, with an exception for the array's built-in `length`. When a byte budget applies, capture counts compact UTF-8 JSON as it goes.
-- Capture of Conversation tool declarations, arguments, and results considers only enumerable own properties. Schema builders can attach metadata using non-enumerable properties, including symbol keys. Enumerable fields still require string keys and data properties, and every array index must still be enumerable. The byte limit applies to the snapshot's complete compact UTF-8 JSON.
+- Capture of Conversation operation schemas, tool arguments, and tool results considers only enumerable own properties. Schema builders can attach metadata using non-enumerable properties, including symbol keys. Enumerable fields still require string keys and data properties, and every array index must still be enumerable. The byte limit applies to the snapshot's complete compact UTF-8 JSON.
 
 ## Quick start
 

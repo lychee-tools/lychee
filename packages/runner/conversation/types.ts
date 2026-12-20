@@ -1,10 +1,7 @@
 /** Public conversation capabilities, independent of transport, provider objects and file handles. */
-import type { JsonValue, Operation, Service, SummarizeAudit, ChatAuditEntry, ChatModel } from "@lychee-tools/contract";
-import type { JSONSchema7 } from "json-schema";
-import type { ClientsOf } from "../job/types.ts";
-import type { JobRunner } from "../job/types.ts";
-import type { Logger, RunResultFields, ServiceDefinitions } from "../types.ts";
-import type { ConversationErrorCode, ConversationRecord, ConversationToolResult, ToolDecision } from "./contracts.ts";
+import type { JsonValue, Service, SummarizeAudit, ChatAuditEntry, ChatModel } from "@lychee-tools/contract";
+import type { RunResultFields, ServiceDefinitions } from "../types.ts";
+import type { ConversationErrorCode, ConversationRecord, ToolDecision } from "./contracts.ts";
 type ChatSummary<C> = NonNullable<C> extends { readonly summarizeAudit: SummarizeAudit<infer R, never> } ? { readonly chat: R } : object;
 export type ConversationRunSummary<C = unknown> = Record<string, JsonValue> & ChatSummary<C>;
 export type ConversationRunResult<C = unknown> = RunResultFields & {
@@ -63,36 +60,8 @@ export interface ConversationRunnerOptions<S extends ServiceDefinitions = Servic
   clock?: ConversationClock;
   chatService: Service<ChatModel, E>;
   services: S & { readonly chat?: never };
-  tools: readonly ConversationTool<NoInfer<S>>[];
   toolAudit?: ToolAuditPolicy;
 }
 export interface ToolAuditPolicy {
   readonly recheckAfterAck?: Readonly<Record<string, readonly string[]>>;
-}
-type ReadKeys<S, C> = S extends { readonly operations: infer O }
-  ? { [K in keyof O]: O[K] extends { readonly kind: "read" } ? K : never }[keyof O] & keyof C & string
-  : keyof C & string;
-type ScopedClientMethods<C, KRead extends keyof C> = {
-  [K in KRead as K extends "managedWrites" ? never : K]:
-    C[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never;
-};
-export type ConversationToolClients<S extends ServiceDefinitions> = {
-  readonly [K in keyof S]: ScopedClientMethods<NonNullable<ClientsOf<S>[K]>, ReadKeys<NonNullable<S[K]>, NonNullable<ClientsOf<S>[K]>>>;
-};
-export interface ConversationToolContext<S extends ServiceDefinitions = ServiceDefinitions> {
-  readonly abortSignal: AbortSignal;
-  readonly logger: Logger;
-  readonly clients: ConversationToolClients<S>;
-  readonly jobs: Pick<JobRunner, "listJobs" | "listRunResults" | "getRunResult" | "subscribeRecords">;
-}
-export type ToolArguments = { [key: string]: JsonValue };
-export interface ConversationTool<S extends ServiceDefinitions = ServiceDefinitions> {
-  name: string;
-  description: string;
-  resultSchema: JSONSchema7;
-  /** Caller-authored schema, used as-is for declarations and local argument validation. */
-  parameters: JSONSchema7;
-  kind?: Operation["kind"];
-  readonly execute: (arguments_: ToolArguments, context: ConversationToolContext<S>) =>
-    ConversationToolResult | Promise<ConversationToolResult>;
 }

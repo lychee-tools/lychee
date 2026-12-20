@@ -22,7 +22,7 @@ async function finished(directory: string, runId: string, jobId: string): Promis
   return saveRun(directory, runId, raw.result, jobId);
 }
 function conversationRunner(t: test.TestContext, f: Awaited<ReturnType<typeof fixture>>) {
-  const runner = createConversationRunner({ recordDirectory: f.directory, instructions: "Synthetic system", tools: [], ledgerFile: f.ledgerFile });
+  const runner = createConversationRunner({ recordDirectory: f.directory, instructions: "Synthetic system", ledgerFile: f.ledgerFile });
   t.after(async () => { try { await conversationTesting.releaseOwner(await realpath(f.directory)); } catch { /* The root may not exist. */ } });
   return runner;
 }

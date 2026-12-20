@@ -1,10 +1,8 @@
 /** Per-call audited services and invocation-local views of explicitly supplied read capabilities. */
 import { isPromise } from "node:util/types";
 import { argument, object } from "../value.ts";
-import { queries } from "../job/queries.ts";
-import { childRecordScope } from "./child-records.ts";
 import { RunnerError } from "../errors.ts";
-import type { ConversationToolContext } from "./types.ts";
+import type { ToolContext } from "./tool-types.ts";
 import type { LogPayload } from "../types.ts";
 import { WriteInvocation, writeBindingFor, methodValue, type WriteTarget } from "./write-binding.ts";
 import { captureAsyncDisposable, clientMethods, disposeServices } from "../services.ts";
@@ -51,15 +49,11 @@ export async function bindConversationServices(execution: ConversationExecution,
     })();
     return track(operation);
   };
-  const history = queries(execution.config.recordDirectory);
-  const children = childRecordScope(history.subscribeRecords, execution.controller.signal, admit);
   async function cleanup() {
     accepting = false; invocation.close();
     try {
-      const [clients, observations] = await Promise.allSettled([disposeServices(owned.values()), children.finish()]);
-      await Promise.allSettled([...pending]);
-      const failures = [clients, observations].flatMap(result => result.status === "rejected" ? [result.reason] : []);
-      if (failures.length) throw new AggregateError(failures, "Conversation service cleanup failed.");
+      try { await disposeServices(owned.values()); }
+      finally { await Promise.allSettled([...pending]); }
     } finally { auditing = false; }
   }
   try {
@@ -93,7 +87,7 @@ export async function bindConversationServices(execution: ConversationExecution,
         }
         invocation.addTargets(source, targets);
       }
-      const reads = owner ? owner.methods.filter(operation => operation.kind === "read").map(operation => operation.name) : Object.keys(methods);
+      const reads = owner?.methods.filter(operation => operation.kind === "read").map(operation => operation.name) ?? [];
       for (const name of reads) {
         argument(!unsafeMembers.has(name));
         const method = methodValue(client, name);
@@ -107,7 +101,7 @@ export async function bindConversationServices(execution: ConversationExecution,
       }
       clients[source] = Object.freeze(view);
     }
-    const context: ConversationToolContext = Object.freeze({
+    const context: ToolContext = Object.freeze({
       clients: Object.freeze(clients), abortSignal: execution.controller.signal,
       // Admitted completion logs remain writable during stop/draining, until the view closes.
       logger: Object.freeze({
@@ -115,11 +109,7 @@ export async function bindConversationServices(execution: ConversationExecution,
         warning: (event: string, payload?: LogPayload) => tracked(() => execution.log("warning", event, payload), false),
         error: (event: string, payload?: LogPayload) => tracked(() => execution.log("error", event, payload), false),
       }),
-      jobs: Object.freeze({ listJobs: (...args) => tracked(() => history.listJobs(...args)),
-        listRunResults: (...args) => tracked(() => history.listRunResults(...args)),
-        getRunResult: (...args) => tracked(() => history.getRunResult(...args)),
-        subscribeRecords: children.subscribe } satisfies ConversationToolContext["jobs"]),
-    } satisfies ConversationToolContext);
+    });
     invocation.attach(context);
     return { context, finish: cleanup };
   } catch (cause) {

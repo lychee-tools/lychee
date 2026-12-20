@@ -2,7 +2,6 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import { schemaToType, type CodemodeJsonSchema } from "@earendil-works/pi-codemode";
-import { isProxy } from "node:util/types";
 import { Compile } from "typebox/compile";
 import { Type } from "typebox";
 import { chatParameterLimits, type ChatFunctionTool } from "@lychee-tools/contract";
@@ -10,13 +9,13 @@ import { closed, definitions, jsonObject, nonempty } from "../schema.ts";
 import type { JSONSchema7 as JsonSchema } from "json-schema";
 import { conversationToolResultSchema } from "./contracts.ts";
 import { error } from "../errors.ts";
-import { argument, properties } from "../value.ts";
+import { argument } from "../value.ts";
 import { conversationJson, freezeJson } from "./json.ts";
 export { freezeJson } from "./json.ts";
 import { writeBindingFor } from "./write-binding.ts";
 import { jsonEquality } from "./schema-equality.ts";
 import { assertBusinessReferences } from "./business-schema.ts";
-import type { ConversationTool } from "./types.ts";
+import type { DerivedTool } from "./tool-types.ts";
 import type { ConversationToolResult } from "./contracts.ts";
 
 /** A union's unrelated branches often fail first. Prefer an existing Ajv error from branches
@@ -88,21 +87,14 @@ const toolFields = {
 const toolOptions = { ...closed, $defs: definitions };
 const checkTool = Compile(Type.Object(toolFields, toolOptions));
 const checkResult = Compile(conversationToolResultSchema);
-export type CapturedTool = ConversationTool & {
+export type CapturedTool = DerivedTool & {
   validateArguments: ToolSchemaValidator; validateResult(value: unknown): boolean;
 };
-export const maxToolCount = 64;
-export function captureTools(input: unknown): { tools: readonly CapturedTool[]; declarations: readonly ChatFunctionTool[] } {
-  argument(!isProxy(input) && Array.isArray(input) && Object.getPrototypeOf(input) === Array.prototype && input.length <= maxToolCount);
-  const fields = Object.getOwnPropertyDescriptors(input), keys = Reflect.ownKeys(fields);
-  argument(keys.length === input.length + 1);
+const maxToolCount = 64;
+export function captureTools(input: readonly DerivedTool[]): { tools: readonly CapturedTool[]; declarations: readonly ChatFunctionTool[] } {
+  argument(input.length <= maxToolCount);
   const names = new Set<string>(), tools: CapturedTool[] = [], declarations: ChatFunctionTool[] = [];
-  for (let i = 0; i < input.length; i++) {
-    const field = fields[String(i)]; argument(field && Object.hasOwn(field, "value") && field.enumerable);
-    argument(!isProxy(field.value));
-    const tool = properties(field.value, ["name", "description", "parameters", "resultSchema", "execute", "kind"]);
-    argument(typeof tool.execute === "function");
-    argument(!Object.hasOwn(tool, "kind") || tool.kind === "read" || tool.kind === "write");
+  for (const tool of input) {
     const declaration: unknown = {
       name: conversationJson(tool.name, 1_000_000),
       description: conversationJson(tool.description, 1_000_000),
@@ -120,8 +112,8 @@ export function captureTools(input: unknown): { tools: readonly CapturedTool[]; 
     argument(typeof description === "string");
     const admitted = { ...declaration, description, type: "function" } satisfies ChatFunctionTool;
     freezeJson(admitted);
-    const captured = Object.freeze({ ...declaration, kind: tool.kind as ConversationTool["kind"] ?? "read", parameters, resultSchema,
-      execute: tool.execute as ConversationTool["execute"], validateArguments, validateResult });
+    const captured = Object.freeze({ ...declaration, kind: tool.kind, resultSchema,
+      execute: tool.execute, validateArguments, validateResult });
     writeBindingFor(captured); // Registered adapters keep their captured identity and schemas; names alone carry no capability.
     tools.push(captured);
     declarations.push(admitted);

@@ -2,7 +2,7 @@ import { sandboxTool, operation, scopedFixtureClients } from "./operation-fixtur
 import { outcomeFields } from "./fixture-fields.ts";
 import { requireRecord } from "../record-view.ts";
 import { fakeClient as withFakeLifecycle } from "../fixtures/disposable.ts";
-import { type ConversationTool, type ConversationToolContext, send, isToolResult } from "./fixtures.ts";
+import { type FixtureOperation, type ToolContext, send, isToolResult } from "./fixtures.ts";
 /** Generic Error name/message transport for native tools and CodeMode; synthetic data only. */
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
@@ -11,7 +11,12 @@ import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { publicToolFailure } from "../../conversation/failure.ts";
 
 import type { JsonValue } from "@lychee-tools/contract";
-import { answer, conversationFixture, conversationRows, modelFixture, noArguments, requestTool, until } from "./fixtures.ts";
+import { answer, conversationFixture, conversationRows, modelFixture, noArguments, requestTool, submitDecision, until } from "./fixtures.ts";
+
+async function approveAll(runner: Parameters<typeof until>[0], runId: string, count: number) {
+  await until(runner, runId, v => v.pendingApprovals?.length === count);
+  for (let i = 0; i < count; i++) await submitDecision(runner, runId, { callIds: [`failure-${i}`], decision: "approve" });
+}
 
 const nonError = { name: "NonError", message: "Thrown value is not a readable Error." };
 function validation() {
@@ -70,10 +75,15 @@ test("ordinary Error, TypeError and any named Error reach view and next LLM unch
   const errors = [new Error("ordinary error"), new TypeError("exact type failure"),
     Object.assign(new Error("Authorization: Bearer synthetic-token; token=synthetic-secret /synthetic/path"),
       { name: "ThirdPartyFailure", code: "THIRD_PARTY", stack: "synthetic-stack", cause: "synthetic-cause", snapshot: "synthetic-snapshot" })];
-  const tools: ConversationTool[] = errors.map((cause, i) => ({ name: `failure_${i}`, description: "Synthetic", parameters: noArguments, resultSchema: { type: "boolean" }, execute() { throw cause; } }));
-  const model = modelFixture(t), f = await conversationFixture(t, { tools });
-  model.reply = () => model.calls.length === 1 ? { status: "completed", output: tools.map((tool, i) => ({ type: "tool.request", callId: `failure-${i}`, data: { name: tool.name, arguments: {} } })) } : answer();
-  const { runId } = await send(f.runner, { text: "Synthetic errors" }), view = await until(f.runner, runId, v => v.status === "idle");
+  const fixtureOperations: FixtureOperation[] = errors.map((cause, i) => ({ name: `failure_${i}`, description: "Synthetic", kind: "write", parameters: noArguments, resultSchema: { type: "boolean" }, invoke() { throw cause; } }));
+  const model = modelFixture(t), f = await conversationFixture(t, { fixtureOperations });
+  model.reply = () => model.calls.length === 1 ? { status: "completed", output: fixtureOperations.flatMap((op, i) => [
+    { type: "assistant.message" as const, message: `Separate request ${i}` },
+    { type: "tool.request" as const, callId: `failure-${i}`, data: { name: `fixture_${op.name}`, arguments: {} } },
+  ]) } : answer();
+  const { runId } = await send(f.runner, { text: "Synthetic errors" });
+  await approveAll(f.runner, runId, fixtureOperations.length);
+  const view = await until(f.runner, runId, v => v.status === "idle");
   const responses = view.messages.filter(isToolResult), context = model.calls[1].messages.filter(m => m.type === "tool.response");
   assert.equal(responses.length, errors.length);
   for (let i = 0; i < errors.length; i++) {
@@ -87,18 +97,19 @@ test("ordinary Error, TypeError and any named Error reach view and next LLM unch
 
 
 test("native Error fields are captured at catch before draining admitted services or changed fields", async t => {
-  const cause = new TypeError("at catch"), model = modelFixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  t.after(() => release.resolve()); let callbacks = 0;
-  model.auxiliaryGate = release.promise.then(() => {
-    cause.message = "mutated while draining";
-    Object.defineProperty(cause, "name", { configurable: true, get() { callbacks++; throw new Error("getter"); } });
-  });
-  const f = await conversationFixture(t, { tools: [{ name: "lookup", description: "Synthetic", parameters: noArguments, resultSchema: { type: "number" }, execute(_args, ctx) {
-    void ctx.clients.llm.generate({ instructions: "Synthetic", input: "", outputSchema: {} }); entered.resolve(); throw cause;
-  } }] });
-  model.reply = () => model.calls.length === 1 ? requestTool() : answer();
-  const { runId } = await send(f.runner, { text: "Synthetic capture" }); await entered.promise;
-  await new Promise(resolve => setImmediate(resolve)); release.resolve();
+  const cause = new TypeError("at catch"), model = modelFixture(t);
+  let callbacks = 0;
+  const f = await conversationFixture(t, { configureServices: () => ({ data: {
+    description: "Synthetic write error", operations: { save: operation("write", "Save", noArguments, { type: "number" }) },
+    async createClient() { return { save() { throw cause; }, async [Symbol.asyncDispose]() {
+      cause.message = "mutated while draining";
+      Object.defineProperty(cause, "name", { configurable: true, get() { callbacks++; throw new Error("getter"); } });
+    } }; },
+  } }) });
+  model.reply = () => model.calls.length === 1 ? requestTool("save", "data_save") : answer();
+  const { runId } = await send(f.runner, { text: "Synthetic capture" });
+  await until(f.runner, runId, v => !!v.pendingApprovals?.length);
+  await submitDecision(f.runner, runId, { callIds: ["save"], decision: "approve" });
   const view = await until(f.runner, runId, v => v.status === "idle"), expected = { name: "TypeError", message: "at catch" };
   assert.deepEqual(responseData(view), { status: "failed", result: expected });
   assert.deepEqual(model.calls[1].messages.find(m => m.type === "tool.response")!.data.result, expected); assert.equal(callbacks, 0);
@@ -109,10 +120,15 @@ test("non-Error, Proxy and getter throws do not execute callbacks; subsequent mo
   const accessor = Object.defineProperties({}, { name: { get: trap }, message: { get: trap }, stack: { get: trap }, cause: { get: trap } });
   const revoked = Proxy.revocable(new Error("wrapped"), {}); revoked.revoke();
   const causes = [accessor, new Proxy(new Error("wrapped"), { get: trap, getPrototypeOf: trap, ownKeys: trap }), revoked.proxy, "text", null];
-  const tools: ConversationTool[] = causes.map((cause, i) => ({ name: `failure_${i}`, description: "Synthetic", parameters: noArguments, resultSchema: {}, execute() { throw cause; } }));
-  const model = modelFixture(t), f = await conversationFixture(t, { tools });
-  model.reply = () => model.calls.length === 1 ? { status: "completed", output: tools.map((tool, i) => ({ type: "tool.request", callId: `failure-${i}`, data: { name: tool.name, arguments: {} } })) } : answer();
-  const { runId } = await send(f.runner, { text: "Synthetic" }), view = await until(f.runner, runId, v => v.status === "idle");
+  const fixtureOperations: FixtureOperation[] = causes.map((cause, i) => ({ name: `failure_${i}`, description: "Synthetic", kind: "write", parameters: noArguments, resultSchema: {}, invoke() { throw cause; } }));
+  const model = modelFixture(t), f = await conversationFixture(t, { fixtureOperations });
+  model.reply = () => model.calls.length === 1 ? { status: "completed", output: fixtureOperations.flatMap((op, i) => [
+    { type: "assistant.message" as const, message: `Separate request ${i}` },
+    { type: "tool.request" as const, callId: `failure-${i}`, data: { name: `fixture_${op.name}`, arguments: {} } },
+  ]) } : answer();
+  const { runId } = await send(f.runner, { text: "Synthetic" });
+  await approveAll(f.runner, runId, fixtureOperations.length);
+  const view = await until(f.runner, runId, v => v.status === "idle");
   for (const response of view.messages.filter(isToolResult)) assert.deepEqual(outcomeFields(response), { status: "failed", result: nonError });
   assert.equal(callbacks, 0); assert.equal(model.calls.length, 2);
 });
@@ -124,9 +140,8 @@ test("non-Error, Proxy and getter throws do not execute callbacks; subsequent mo
 function codeContext() {
   const logs: { message: string; data?: JsonValue }[] = [];
   const unsupported = async (): Promise<never> => { throw new Error("unavailable service"); };
-  const context: ConversationToolContext = { abortSignal: new AbortController().signal,
-    logger: { info: async (message, data) => { logs.push({ message, data }); }, warning: async () => {}, error: async () => {} }, clients: { ledger: withFakeLifecycle({ sumAmounts: unsupported }), llm: withFakeLifecycle({ generate: unsupported, search: unsupported } satisfies Pick<import("../fixtures/llm.ts").LlmClient, "generate" | "search">) },
-    jobs: { listJobs: unsupported, listRunResults: unsupported, getRunResult: unsupported, subscribeRecords: () => { throw new Error("Unsupported child records"); } } };
+  const context: ToolContext = { abortSignal: new AbortController().signal,
+    logger: { info: async (message, data) => { logs.push({ message, data }); }, warning: async () => {}, error: async () => {} }, clients: { ledger: withFakeLifecycle({ sumAmounts: unsupported }), llm: withFakeLifecycle({ generate: unsupported, search: unsupported } satisfies Pick<import("../fixtures/llm.ts").LlmClient, "generate" | "search">) } };
   return { context, logs };
 }
 function source(lookup: () => unknown) {

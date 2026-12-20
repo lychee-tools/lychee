@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Type } from "typebox";
-import type { ConversationToolContext } from "../../index.ts";
+import type { ToolContext } from "../../conversation/tool-types.ts";
 import { writeBindingFor, WriteInvocation, methodValue } from "../../conversation/write-binding.ts";
 import { capturedFixtureTools } from "./fixtures.ts";
 
 function scoped(save: () => unknown) {
-  const receiver = { save, async [Symbol.asyncDispose]() {} }, context = {} as ConversationToolContext;
+  const receiver = { save, async [Symbol.asyncDispose]() {} }, context = {} as ToolContext;
   const [tool] = capturedFixtureTools({ palette: { description: "Synthetic writer", operations: { save: { description: "Save", kind: "write", inputSchema: Type.Object({}, { additionalProperties: false }), outputSchema: Type.Unknown() } }, async createClient() { return receiver; } } }).tools;
   const binding = writeBindingFor(tool)!, inv = new WriteInvocation(binding, {}, () => {}, async () => {}, async () => {});
   inv.attach(context);

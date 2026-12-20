@@ -9,16 +9,14 @@ import { captureOperationRegistry } from "../../conversation/operations.ts";
 import { renderCodeDeclarations } from "../../conversation/codemode/tool.ts";
 import { CodeInvocation } from "../../conversation/codemode/calls.ts";
 import { ConversationFile } from "../../conversation/files.ts";
-import type { ConversationToolContext } from "../../index.ts";
+import type { ToolContext } from "../../conversation/tool-types.ts";
 import { code } from "../fixtures.ts";
 import { answer, conversationFixture, conversationRows, modelFixture, noArguments, send, until } from "./fixtures.ts";
 import { capturedFixtureTools, operation, sandboxTool, scopedFixtureClients } from "./operation-fixtures.ts";
 
 function context(clients: Record<string, object> = {}) {
   const controller = new AbortController(), logs: { message: string; data?: JsonValue }[] = [];
-  const unavailable = () => { throw new Error("Unavailable fixture"); };
-  const scope: ConversationToolContext = { abortSignal: controller.signal, clients: scopedFixtureClients(clients),
-    jobs: { listJobs: unavailable, listRunResults: unavailable, getRunResult: unavailable, subscribeRecords: unavailable },
+  const scope: ToolContext = { abortSignal: controller.signal, clients: scopedFixtureClients(clients),
     logger: { info: async (message, data) => { logs.push(structuredClone({ message, data })); }, warning: async () => {}, error: async () => {} } };
   return { scope, controller, logs };
 }

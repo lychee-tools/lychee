@@ -1,17 +1,17 @@
+import { readArguments } from "./fixtures.ts";
 import { outcomeFields } from "./fixture-fields.ts";
 import { publishedTotals } from "./fixture-summary.ts";
 import { jsonObject } from "../record-view.ts";
 /** Host failures stop only the exact approved proposal; skipped records never stand in for unknown execution. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { type ConversationToolResult } from "../../index.ts";
 import { ConversationExecution } from "../../conversation/execute.ts";
 import { ConversationFile } from "../../conversation/files.ts";
 import { receiptsClient, storageClient } from "../fixtures/services.ts";
 import { code } from "../fixtures.ts";
 import { answer, conversationFixture, conversationRows, isToolResult, modelFixture, noArguments, send, submitDecision, until } from "./fixtures.ts";
 const ids = ["A", "B", "C", "D"];
-const call = (callId: string, name = "write", args = {}) => ({ type: "tool.request" as const, callId, data: { name, arguments: args } });
+const call = (callId: string, name = "write", args = {}) => ({ type: "tool.request" as const, callId, data: name === "read" ? readArguments("fixture.read", args) : { name: "fixture_write", arguments: args } });
 const approve = (callIds: string[], decision: "approve" | "reject" = "approve") => ({ callIds, decision });
 const skipped = (failedCallId: string) => ({ status: "skipped" as const, result: {
   code: "PREVIOUS_CALL_FAILED", failedCallId, message: `An earlier call in the same approved proposal (${failedCallId}) failed. This call did not run.`,
@@ -21,12 +21,12 @@ for (const failureIndex of [-1, 0, 1, 3]) for (const decision of ["approve", "re
   const storage = storageClient.create, receipts = receiptsClient.create;
   t.mock.method(storageClient, "create", (...args: Parameters<typeof storage>) => { services++; return storage(...args); });
   t.mock.method(receiptsClient, "create", (...args: Parameters<typeof receipts>) => { services++; return receipts(...args); });
-  const f = await conversationFixture(t, { tools: [{ name: "write", kind: "write", description: "Synthetic", parameters: {
+  const f = await conversationFixture(t, { fixtureOperations: [{ name: "write", kind: "write", description: "Synthetic", parameters: {
     type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false,
-  }, resultSchema: { type: "boolean" }, execute(args) {
+  }, resultSchema: { type: "boolean" }, invoke(args) {
     const callId = args.id as string; executed.push(callId);
     if (ids.indexOf(callId) === failureIndex) throw new TypeError("literal <failure> 😀");
-    return { status: "completed", result: false };
+    return false;
   } }] });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: ids.map(callId => call(callId, "write", { id: callId })) } : answer();
   const { runId } = await send(f.runner, { text: "Synthetic ordered writes" });
@@ -55,12 +55,12 @@ for (const failureIndex of [-1, 0, 1, 3]) for (const decision of ["approve", "re
 
 test("single-member failure and a skipped batch remain resumable only through fresh native calls and approval", async t => {
   const model = modelFixture(t), executed: string[] = [];
-  const f = await conversationFixture(t, { ledgerFile: undefined, tools: [{ name: "write", kind: "write", description: "Synthetic", parameters: {
+  const f = await conversationFixture(t, { ledgerFile: undefined, fixtureOperations: [{ name: "write", kind: "write", description: "Synthetic", parameters: {
     type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false,
-  }, resultSchema: { type: "boolean" }, execute(args) {
+  }, resultSchema: { type: "boolean" }, invoke(args) {
     const callId = args.id as string; executed.push(callId);
     if (callId !== "fresh") throw new Error("Synthetic failed attempt");
-    return { status: "completed", result: false };
+    return false;
   } }] });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [call("single", "write", { id: "single" })] }
     : model.calls.length === 2 ? { status: "completed", output: [call("A", "write", { id: "A" }), call("B", "write", { id: "B" })] }
@@ -78,12 +78,13 @@ test("single-member failure and a skipped batch remain resumable only through fr
 
 for (const boundary of ["read", "message", "invalid"] as const) test(`failure does not skip past ${boundary} boundary; nested business statuses never schedule`, async t => {
   const model = modelFixture(t), executed: string[] = [];
-  const f = await conversationFixture(t, { ledgerFile: undefined, tools: [
-    { name: "write", kind: "write", description: "Synthetic", parameters: noArguments, resultSchema: {}, execute(): ConversationToolResult {
-      executed.push("write"); return executed.length === 1 ? { status: "failed", result: { name: "Error", message: "confirmed" } }
-        : { status: "completed", result: { status: "failed", result: { status: "skipped" }, code: "RESULT_UNAVAILABLE" } };
+  const f = await conversationFixture(t, { ledgerFile: undefined, fixtureOperations: [
+    { name: "write", kind: "write", description: "Synthetic", parameters: noArguments, resultSchema: {}, invoke() {
+      executed.push("write");
+      if (executed.length === 1) throw new Error("confirmed");
+      return { status: "failed", result: { status: "skipped" }, code: "RESULT_UNAVAILABLE" };
     } },
-    { name: "read", kind: "read", description: "Synthetic", parameters: noArguments, resultSchema: {}, execute() { executed.push("read"); return { status: "failed", result: false }; } },
+    { name: "read", kind: "read", description: "Synthetic", parameters: noArguments, resultSchema: {}, invoke() { executed.push("read"); return { status: "failed", result: false }; } },
   ] });
   const middle = boundary === "read" ? call("R", "read") : boundary === "message" ? { type: "assistant.message" as const, message: "Boundary" } : call("bad", "write", { extra: true });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [call("A"), call("B"), middle, call("C"), call("D")] } : answer();
@@ -96,22 +97,10 @@ for (const boundary of ["read", "message", "invalid"] as const) test(`failure do
   if (boundary === "invalid") assert.equal(results.find(r => r.callId === "bad")!.status, "failed");
 });
 
-for (const result of [skipped("earlier"), { status: "completed", result: "not boolean" }, { status: "failed" }] as const)
-  test(`untrusted/invalid tool outcome closes run conservatively without skips: ${JSON.stringify(result)}`, async t => {
-    const model = modelFixture(t); let executed = 0;
-    const f = await conversationFixture(t, { ledgerFile: undefined, tools: [{ name: "write", kind: "write", description: "Synthetic", parameters: noArguments,
-      resultSchema: { type: "boolean" }, execute() { executed++; return result as never; } }] });
-    model.reply = () => ({ status: "completed", output: [call("A"), call("B")] });
-    const { runId } = await send(f.runner, { text: "Synthetic invalid result" }); await until(f.runner, runId, v => !!v.pendingApprovals?.length);
-    await submitDecision(f.runner, runId, approve(["A", "B"])); const final = await until(f.runner, runId, v => v.status === "idle");
-    assert.equal(executed, 1); assert.ok(final.messages.filter(isToolResult).every(r => r.status === "failed"));
-    assert.ok(final.messages.some(r => (r.type === "turn.end" && r.status === "failed") && r.errorCode === "TOOL_FAILED"));
-  });
-
 for (const fault of ["stop", "ownership", "recording"] as const) test(`${fault} between saved failure and skip preserves failure and never starts B`, async t => {
   const model = modelFixture(t); let executed = 0;
-  const f = await conversationFixture(t, { ledgerFile: undefined, tools: [{ name: "write", kind: "write", description: "Synthetic", parameters: noArguments,
-    resultSchema: {}, execute() { executed++; throw new Error("real failure"); } }] });
+  const f = await conversationFixture(t, { ledgerFile: undefined, fixtureOperations: [{ name: "write", kind: "write", description: "Synthetic", parameters: noArguments,
+    resultSchema: {}, invoke() { executed++; throw new Error("real failure"); } }] });
   let stopExecution: () => Promise<void>;
   const audit = ConversationExecution.prototype.audit;
   t.mock.method(ConversationExecution.prototype, "audit", function(this: ConversationExecution, ...args: Parameters<typeof audit>) {

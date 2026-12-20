@@ -5,28 +5,27 @@ import { argument } from "../value.ts";
 import { RunnerError } from "../errors.ts";
 import { conversationJson, freezeJson } from "./json.ts";
 import { fingerprint } from "../json.ts";
-import type { ConversationTool, ConversationToolContext, ToolArguments } from "./types.ts";
+import type { DerivedTool, ToolContext, ToolInput } from "./tool-types.ts";
 import type { ConversationToolResult } from "./contracts.ts";
 import type { CapturedOperation, CapturedOperationSource } from "./operations.ts";
-import type { ServiceDefinitions } from "../types.ts";
 
 export type WriteBinding = Readonly<{ name: string; owner: CapturedOperationSource; method: CapturedOperation }>;
 export type WriteTarget = Readonly<{ owner: CapturedOperationSource; receiver: object; method: (...args: unknown[]) => unknown; authority: object }>;
 const sameJson = (a: unknown, b: unknown) => fingerprint(a as JsonValue) === fingerprint(b as JsonValue);
-const bindings = new WeakMap<ConversationTool["execute"], WriteBinding>();
+const bindings = new WeakMap<DerivedTool["execute"], WriteBinding>();
 const invocations = new WeakMap<object, WriteInvocation>();
 
-export function registerWriteBinding(execute: ConversationTool["execute"], binding: WriteBinding): void {
+export function registerWriteBinding(execute: DerivedTool["execute"], binding: WriteBinding): void {
   argument(!bindings.has(execute)); bindings.set(execute, Object.freeze(binding));
 }
-export function writeBindingFor<S extends ServiceDefinitions>(tool: ConversationTool<S>): WriteBinding | undefined {
-  const binding = bindings.get(tool.execute as ConversationTool["execute"]);
+export function writeBindingFor(tool: DerivedTool): WriteBinding | undefined {
+  const binding = bindings.get(tool.execute);
   if (!binding) return undefined;
   argument(tool.name === binding.name && tool.kind === "write"
     && sameJson(tool.parameters, binding.method.parameters) && sameJson(tool.resultSchema, binding.method.resultSchema));
   return binding;
 }
-function input(value: unknown, validate: (value: unknown) => boolean): ToolArguments {
+function input(value: unknown, validate: (value: unknown) => boolean): ToolInput {
   const captured = conversationJson(value, 100_000_000);
   argument(captured !== null && typeof captured === "object" && !Array.isArray(captured) && validate(captured));
   freezeJson(captured); return captured;
@@ -40,19 +39,19 @@ export function methodValue(receiver: object, name: string): (...args: unknown[]
 /** One current call, one resolved receiver/function, one exact argument fingerprint and one attempt. */
 export class WriteInvocation {
   private accepting = true;
-  private context?: ConversationToolContext;
+  private context?: ToolContext;
   private attempted = false;
   private readonly binding: WriteBinding | undefined;
-  private readonly original: ToolArguments;
+  private readonly original: ToolInput;
   private readonly admit: () => void;
   private readonly checkOwner: () => Promise<void>;
   private readonly targets = new Map<string, ReadonlyMap<string, WriteTarget>>();
   private readonly report: (cause: unknown) => Promise<void>;
-  constructor(binding: WriteBinding | undefined, original: ToolArguments, admit: () => void,
+  constructor(binding: WriteBinding | undefined, original: ToolInput, admit: () => void,
     checkOwner: () => Promise<void>, report: (cause: unknown) => Promise<void>) {
     this.binding = binding; this.original = original; this.admit = admit; this.checkOwner = checkOwner; this.report = report;
   }
-  attach(context: ConversationToolContext): void {
+  attach(context: ToolContext): void {
     argument(!this.context && !invocations.has(context)); this.context = context; invocations.set(context, this);
   }
   addTargets(source: string, targets: ReadonlyMap<string, WriteTarget>): void { this.targets.set(source, targets); }
@@ -61,7 +60,7 @@ export class WriteInvocation {
     if (!this.accepting) throw new RunnerError("CONTEXT_CLOSED", "conversation.write_method");
     this.admit();
   }
-  async invoke(binding: WriteBinding, context: ConversationToolContext, value: unknown, validate: (value: unknown) => boolean,
+  async invoke(binding: WriteBinding, context: ToolContext, value: unknown, validate: (value: unknown) => boolean,
     capture: (value: unknown) => ConversationToolResult): Promise<ConversationToolResult> {
     this.check();
     argument(!this.attempted); this.attempted = true;
@@ -84,7 +83,7 @@ export class WriteInvocation {
     return capture(resolved);
   }
 }
-export async function invokeWriteBinding(binding: WriteBinding, context: ConversationToolContext, value: unknown,
+export async function invokeWriteBinding(binding: WriteBinding, context: ToolContext, value: unknown,
   validate: (value: unknown) => boolean, capture: (value: unknown) => ConversationToolResult): Promise<ConversationToolResult> {
   const invocation = invocations.get(context);
   argument(invocation);

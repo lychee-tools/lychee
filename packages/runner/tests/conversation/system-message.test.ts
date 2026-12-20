@@ -11,12 +11,12 @@ import { conversationTesting } from "../../conversation/runner.ts";
 import { io } from "../../store/files.ts";
 import { runIdEntropy } from "../../store/ids.ts";
 import { configuration,isRawConversationPath,job,runRecords } from "../fixtures.ts";
-import { type ConversationTool, answer,conversationFixture,createConversationRunner,modelFixture,noArguments,send,stop,until } from "./fixtures.ts";
+import { type FixtureOperation, answer,conversationFixture,createConversationRunner,modelFixture,noArguments,send,stop,until } from "./fixtures.ts";
 
 const first="old stable policy",second="fresh stable policy";
 const hash=(text:string)=>createHash("sha256").update(text).digest("hex");
-const declaration=(name:string):ConversationTool=>({
-  name,description:"Synthetic declaration",parameters:noArguments,resultSchema:{type:"boolean"},execute(){return assert.fail("not an execution test");},
+const declaration=(name:string):FixtureOperation=>({
+  name,kind:"write",description:"Synthetic declaration",parameters:noArguments,resultSchema:{type:"boolean"},invoke(){return assert.fail("not an execution test");},
 });
 const pathFor=(root:string,conversationId:string)=>join(root,"conversations",conversationId+".jsonl");
 async function records(path:string):Promise<ConversationRecord[]> {
@@ -26,11 +26,11 @@ async function received(runner:ReturnType<typeof createConversationRunner>,runId
   return until(runner,runId,view=>view.status==="idle"&&view.messages.some(row=>row.type==="turn.user"&&row.message===text));
 }
 for(const change of ["instructions","tools","both"] as const)test(`restart updates only current ${change}, keeps old bytes and forwards only top-level policy`,async t=>{
-  const model=modelFixture(t),f=await conversationFixture(t,{instructions:first,tools:[declaration("old_tool")]});
+  const model=modelFixture(t),f=await conversationFixture(t,{instructions:first,fixtureOperations:[declaration("old_tool")]});
   const {runId}=await send(f.runner,{text:"first"});await received(f.runner,runId,"first");
   const path=pathFor(f.recordDirectory,runId),before=await readFile(path);
   const oldInput=model.calls[0].native,options={...f.options,instructions:change==="tools"?first:second,
-    tools:change==="instructions"?f.options.tools:[declaration("new_tool")]};
+    fixtureOperations:change==="instructions"?f.options.fixtureOperations:[declaration("new_tool")]};
   await conversationTesting.releaseOwner(await realpath(f.recordDirectory));
   const next=createConversationRunner(options);await next.listConversations();await next.rebuildConversationResults();
   assert.deepEqual(await readFile(path),before);assert.equal(model.calls.length,1);
@@ -39,7 +39,7 @@ for(const change of ["instructions","tools","both"] as const)test(`restart updat
   const rows=await records(path),starts=rows.filter(row=>row.type==="turn.start");
   assert.deepEqual(starts.map(row=>row.instructions),[first,change==="tools"?undefined:second]);
   const input=model.calls[1].native; assert.equal(input.instructions,options.instructions);
-  assert.deepEqual(input.tools.map(tool=>tool.name),[change==="instructions"?"old_tool":"new_tool"]);
+  assert.deepEqual(input.tools.map(tool=>tool.name),[change==="instructions"?"fixture_old_tool":"fixture_new_tool"]);
   assert.deepEqual(input.input,[
     {role:"user",content:"first"},
     {type:"message",role:"assistant",id:(rows.find(row=>row.type==="turn.assistant") as {itemId:string}).itemId,status:"completed",content:[{type:"output_text",text:"Synthetic answer",annotations:[]}]},
