@@ -1,0 +1,45 @@
+{
+  "name": "@lychee-tools/service-clock",
+  "version": "0.1.0",
+  "description": "Read current UTC time and calendar fields in a host-configured IANA time zone.",
+  "keywords": ["lychee", "service", "clock", "time-zone"],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lychee-tools/lychee.git",
+    "directory": "services/clock"
+  },
+  "homepage": "https://lychee.tools",
+  "bugs": {
+    "url": "https://github.com/lychee-tools/lychee/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": ["dist", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "node ../../scripts/legal-files.mjs copy",
+    "postpack": "node ../../scripts/legal-files.mjs clean",
+    "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
+  },
+  "peerDependencies": {
+    "@lychee-tools/contract": "^0.2.1",
+    "typebox": "^1.4.9"
+  },
+  "devDependencies": {
+    "@lychee-tools/contract": "^0.2.1",
+    "@lychee-tools/runner": "^0.2.1",
+    "typebox": "1.4.9"
+  }
+}
