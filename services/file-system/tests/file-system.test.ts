@@ -441,10 +441,21 @@ for (const code of ["EACCES", "EIO"]) test(`createDirectory reports partial fail
   const path = "first/second/last";
   const expected = { created: ["first"], uncertain: code === "EIO" ? ["first/second"] : [] };
   await assert.rejects(client.createDirectory({ path, parents: true }), error => {
-    assert.ok(rejects("IO_FAILED")(error));
+    assert.ok(error instanceof FileSystemError);
+    assert.equal(error.code, "IO_FAILED");
+    assert.match(error.message, /Created: 1 \("first"\)/u);
+    if (code === "EIO") {
+      assert.match(error.message, /Uncertain: 1 \("first\/second"\)/u);
+      assert.match(error.message, /Check uncertain paths before retrying\./u);
+    } else {
+      assert.doesNotMatch(error.message, /Uncertain:/u);
+    }
+    assert.ok(!error.message.includes(root));
+    assert.doesNotMatch(error.message, /Private path/u);
     const captured = captureFileSystemWriteFailure(error);
     assert.ok(captured?.retainIfRecordingFailed);
     assert.equal(captured.result.code, "IO_FAILED");
+    assert.equal(captured.result.message, new FileSystemError("IO_FAILED").message);
     assert.deepEqual(captured.result.writeOutcome, expected);
     assert.equal(captureFileSystemWriteFailure(captured.result), undefined);
     assert.ok(!JSON.stringify(captured).includes(root));
@@ -463,10 +474,34 @@ for (const code of ["EACCES", "EIO"]) test(`createDirectory reports partial fail
   ]);
 });
 
+test("createDirectory keeps large outcome messages within the Runner limit", posix, async t => {
+  const { root, client } = await fixture(t);
+  const segments = Array.from({ length: 20 }, (_, i) => `dir-${i}-${"a".repeat(20)}🙂`);
+  const native = createDirectoryIo.mkdir;
+  t.mock.method(createDirectoryIo, "mkdir", async (path: string) => {
+    if (basename(path) === segments.at(-1)) throw Error(`Private path: ${path}`);
+    return native(path);
+  });
+  await assert.rejects(client.createDirectory({ path: segments.join("/"), parents: true }), error => {
+    assert.ok(error instanceof FileSystemError);
+    assert.equal(error.code, "IO_FAILED");
+    assert.ok(error.message.length <= 1024);
+    assert.ok(error.message.isWellFormed());
+    assert.match(error.message, /Created: 19 \(/u);
+    assert.ok(error.message.includes(JSON.stringify(segments[0])));
+    assert.match(error.message, /and \d+ more\)\. Uncertain: 1\./u);
+    assert.match(error.message, /Check uncertain paths before retrying\.$/u);
+    assert.ok(!error.message.includes(root));
+    return true;
+  });
+});
+
 test("createDirectory audit acknowledgements gate the write and preserve confirmed evidence", posix, async t => {
   const { root, service } = await fixture(t);
   const requests = await service.createClient(async () => { throw new Error("request audit unavailable"); });
-  await assert.rejects(requests.createDirectory({ path: "before" }), rejects("AUDIT_REQUEST_FAILED"));
+  await assert.rejects(requests.createDirectory({ path: "before" }), {
+    code: "AUDIT_REQUEST_FAILED", message: new FileSystemError("AUDIT_REQUEST_FAILED").message,
+  });
   assert.equal(await present(join(root, "before")), false);
   const entries: FileSystemAuditEntry[] = [];
   const responses = await service.createClient(async entry => {
@@ -477,6 +512,9 @@ test("createDirectory audit acknowledgements gate the write and preserve confirm
     }
   });
   await assert.rejects(responses.createDirectory({ path: "after" }), error => {
+    assert.ok(error instanceof FileSystemError);
+    assert.match(error.message, /Created: 1 \("after"\)/u);
+    assert.doesNotMatch(error.message, /not-ours/u);
     const captured = captureFileSystemWriteFailure(error);
     assert.equal(captured?.result.code, "AUDIT_RESPONSE_FAILED");
     assert.deepEqual(captured.result.writeOutcome, { created: ["after"], uncertain: [] });

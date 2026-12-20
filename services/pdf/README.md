@@ -44,9 +44,11 @@ Sources are **never removed**. Use the [File System Service](../file-system/READ
 
 `PdfError.code` is stable: `INVALID_REQUEST` (invalid path, arguments, or selection), `INVALID_PDF` (invalid or unsupported PDF or exhausted processing limits), `NOT_FOUND`, `REVALIDATE`, `ALREADY_EXISTS`, `IO_FAILED` (including an unconfirmed write), `AUDIT_REQUEST_FAILED`, `AUDIT_RESPONSE_FAILED`, or `UNSUPPORTED_PLATFORM`.
 
-In write audit, `writeOutcome.published` contains confirmed output references; `uncertain` names outputs with an unconfirmed publication attempt; `notPublished` names outputs not published by this operation. This last category does not establish that a name is unused. Programmatic clients can inspect evidence associated with a write Error using `capturePdfWriteFailure`. Missing evidence does not prove no effects. Check the files before retrying an uncertain write.
+In write audit, `writeOutcome.published` contains confirmed output references; `uncertain` names outputs with an unconfirmed publication attempt; `notPublished` names outputs not published by this operation. This last category does not establish that a name is unused. Programmatic clients can inspect evidence associated with a write Error using `capturePdfWriteFailure`. Missing evidence does not prove no effects.
 
 Each validated request emits `pdf.request` before I/O and `pdf.response` afterwards, paired by `callId`. Both acknowledgements are awaited. Audit keeps relative requests, status, error codes, and compact metadata or write evidence, never absolute paths, raw platform errors, PDF contents, or base64. An unacknowledged response does not undo an already published output.
+
+After a write is attempted (including staging), a write Error's human-readable message summarizes the nonempty evidence categories with counts and, where space permits, the first relative output paths in evidence order. It directs callers to check uncertain outputs before retrying. The summary follows the audit privacy rules above and fits [Runner's tool exception message limit](../../packages/runner/CONVERSATION.md#tool-exception-serialization). Before a write attempt the Error uses the usual message. Branch on the error code rather than the message text.
 
 ## Verify
 
