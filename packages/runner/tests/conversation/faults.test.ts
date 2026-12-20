@@ -223,6 +223,50 @@ test("failed turn closes both started and unstarted calls in request order", asy
   assert.equal(model.calls.length, 1);
 });
 
+for (const recordingFault of [false, true]) test(`managed write error with ${recordingFault ? "an audit fault" : "recorded audit evidence"}`, async t => {
+  const model = modelFixture(t), message = "One output was written; verify the destination before retrying.";
+  const callId = "write-one", writeOutcome = { written: ["output.txt"] };
+  const f = await conversationFixture(t, {
+    agent: fixtureAgent(["writer"]),
+    configureServices: () => ({ writer: { description: "Synthetic writer", operations: { save: operation("write", "Save", noArguments, { type: "boolean" }) },
+      async createClient(audit: AuditCallback) {
+        return { async save() {
+          await audit({ event: "writer.request", payload: { callId } });
+          const response = audit({ event: "writer.response", payload: { callId, writeOutcome, count: recordingFault ? Infinity : 1 } });
+          if (recordingFault) await assert.rejects(response, code("INVALID_ARGUMENT"));
+          else await response;
+          throw Object.assign(new Error(message), { writeOutcome });
+        } };
+      },
+    } }),
+  });
+  model.reply = () => model.calls.length === 1 ? requestTool(callId, "writer_save") : answer();
+  const { runId } = await send(f.runner, { text: "Write an output" });
+  await until(f.runner, runId, v => v.pendingApprovals?.includes(callId) === true);
+  await submitDecision(f.runner, runId, { callIds: [callId], decision: "approve" });
+  const view = await until(f.runner, runId, v => v.status === "idle");
+  const rows = await conversationRows(f.recordDirectory, runId), end = rows.at(-1);
+  const response = view.messages.find(isToolResult);
+  const audit = rows.find(row => row.type === "service.audit" && row.service === "writer" && row.event === "writer.response");
+  assert(response?.callId === callId && response.status === "failed" && end?.type === "turn.end");
+  if (recordingFault) {
+    assert(end.status === "failed" && end.errorCode === "RECORDING_FAILED");
+    assert.deepEqual(response.result, { code: "RECORDING_FAILED", message: "This turn did not produce a confirmed tool result." });
+    assert.equal(audit, undefined);
+    assert.equal(model.calls.length, 1);
+  } else {
+    const expected = { status: "failed", result: { name: "Error", message } };
+    assert.equal(end.status, "completed");
+    assert.deepEqual(outcomeFields(response), expected);
+    assert(audit?.type === "service.audit" && audit.sequence < response.sequence);
+    assert.deepEqual(audit.payload, { callId, writeOutcome, count: 1 });
+    assert.equal(model.calls.length, 2);
+    const output = model.calls[1].native.input.find(item => item.type === "function_call_output" && item.call_id === callId);
+    assert(output?.type === "function_call_output" && typeof output.output === "string");
+    assert.deepEqual(JSON.parse(output.output), { ...expected, review: { decision: "approve" } });
+  }
+});
+
 const factoryFailure = { status: "failed", result: { name: "Error", message: "Tool dependencies are temporarily unavailable." } };
 const factoryDetail = "PRIVATE_FACTORY_INITIALIZATION_DETAIL";
 const unavailableAnswer = "The tool dependency is unavailable.";
@@ -267,9 +311,9 @@ for (const mode of ["read", "codemode"] as const) test(`${mode} auxiliary factor
 
 test("an approved write member with a failed factory drains acquired clients and skips later members", async t => {
   const model = modelFixture(t);
-  let disposals = 0, factories = 0, projected = 0;
+  let disposals = 0, factories = 0;
   const f = await conversationFixture(t, {
-    agent: fixtureAgent(["writer"], { sources: { writer: { captureWriteFailure() { projected++; throw new Error("Factory failure is outside the write method"); } } } }),
+    agent: fixtureAgent(["writer"]),
     configureServices: () => ({
       earlier: { description: "Synthetic earlier service", async createClient(audit: AuditCallback) {
         return { async [Symbol.asyncDispose]() { disposals++; await audit({ event: "fixture.disposed" }); } };
@@ -293,7 +337,7 @@ test("an approved write member with a failed factory drains acquired clients and
   assert.equal(jsonObject(second.result).code, "PREVIOUS_CALL_FAILED");
   assert.equal(jsonObject(second.result).failedCallId, "first");
   assert.deepEqual(rows.flatMap(row => row.type === "tool.start" ? [row.callId] : []), ["first"]);
-  assert.deepEqual([disposals, factories, projected, model.calls.length], [1, 1, 0, 2]);
+  assert.deepEqual([disposals, factories, model.calls.length], [1, 1, 2]);
   assert.doesNotMatch(JSON.stringify([first, second, model.calls[1]]), /PRIVATE_FACTORY/);
   assert(end?.type === "turn.end" && end.status === "completed");
 });

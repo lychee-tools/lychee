@@ -121,7 +121,7 @@ export async function bindConversationServices(execution: ConversationExecution,
         subscribeRecords: children.subscribe } satisfies ConversationToolContext["jobs"]),
     } satisfies ConversationToolContext);
     invocation.attach(context);
-    return { context, invocation, finish: cleanup };
+    return { context, finish: cleanup };
   } catch (cause) {
     try { await cleanup(); }
     catch (cleanup) { return { bindingFailure: { kind: "cleanup", cause, cleanup } } as const; }

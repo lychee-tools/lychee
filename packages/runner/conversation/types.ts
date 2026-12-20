@@ -87,11 +87,8 @@ export interface ConversationToolContext<S extends ServiceDefinitions = ServiceD
   readonly jobs: Pick<JobRunner, "listJobs" | "listRunResults" | "getRunResult" | "subscribeRecords">;
 }
 export type ToolArguments = { [key: string]: JsonValue };
-export type CaptureWriteFailure = (this: void, cause: unknown) =>
-  { readonly result: ToolArguments; readonly retainIfRecordingFailed: boolean } | undefined;
 export interface AgentSourcePolicy {
   readonly unavailableMessage?: string;
-  readonly captureWriteFailure?: CaptureWriteFailure;
 }
 export interface SourceLimit {
   readonly maxInFlight: number;

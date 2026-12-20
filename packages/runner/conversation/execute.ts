@@ -179,20 +179,17 @@ export class ConversationExecution {
       // Factory messages can contain host paths or credentials. The private diagnostic keeps the cause.
       return this.respond(callId, { status: "failed", result: { name: "Error", message: "Tool dependencies are temporarily unavailable." } }, true);
     }
-    let value: unknown, failed = false, captureFailed = false, cause: unknown, failure: ConversationToolResult | undefined;
-    let retainFailure = false;
+    let result: ConversationToolResult | undefined, failed = false, captureFailed = false, cause: unknown;
     try {
       // Async construction cleanup adds a yield; stop/ownership may have changed before execute.
       this.admitCall(scope);
       const returned = tool.execute.call(tool, original, bound.context);
       const resolved = isPromise(returned) ? await returned : returned;
-      try { value = captureToolResult(resolved, tool); }
+      try { result = captureToolResult(resolved, tool); }
       catch (caught) { captureFailed = true; cause = caught; }
     } catch (caught) {
       failed = true; cause = caught;
-      const projection = bound.invocation.projectedFailure;
-      failure = projection?.result ?? publicToolFailure(caught);
-      retainFailure = projection?.retainIfRecordingFailed === true;
+      result = publicToolFailure(caught);
     }
     finally {
       try { await bound.finish(); }
@@ -200,17 +197,9 @@ export class ConversationExecution {
       finally { this.currentCall = undefined; }
     }
     if (failed) await this.saveDiagnostic(cause);
-    if (this.reason?.kind === "failed" && this.reason.code === "RECORDING_FAILED") {
-      // Only the exact managed invocation's trusted projector can retain a safe failure.
-      if (!this.file.fault && retainFailure && failure) await this.respond(callId, failure);
-      return;
-    }
+    if (this.reason?.kind === "failed" && this.reason.code === "RECORDING_FAILED") return;
     if (captureFailed) { await this.saveDiagnostic(cause); this.fail("TOOL_FAILED"); return; }
-    let result: ConversationToolResult;
-    if (failed) {
-      result = failure!;
-    } else result = value as ConversationToolResult;
-    if (!this.file.fault) return this.respond(callId, result);
+    if (!this.file.fault) return this.respond(callId, result!);
   }
   /** The command must name the exact current invitation, not its first member or a guessed subset. */
   assertCurrentDecisionGroup(callIds: readonly string[]): void {

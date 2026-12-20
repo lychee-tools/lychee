@@ -1,11 +1,11 @@
 /** Private in-process capabilities. Wire names and historical decisions are not authority. */
 import { isPromise, isProxy } from "node:util/types";
 import type { JsonValue } from "@lychee-tools/contract";
-import { argument, properties } from "../value.ts";
+import { argument } from "../value.ts";
 import { RunnerError } from "../errors.ts";
 import { conversationJson, freezeJson } from "./json.ts";
 import { fingerprint } from "../json.ts";
-import type { CaptureWriteFailure, ConversationTool, ConversationToolContext, ToolArguments } from "./types.ts";
+import type { ConversationTool, ConversationToolContext, ToolArguments } from "./types.ts";
 import type { ConversationToolResult } from "./contracts.ts";
 import type { CapturedOperation, CapturedOperationSource } from "./operations.ts";
 import type { ServiceDefinitions } from "../types.ts";
@@ -37,16 +37,6 @@ export function methodValue(receiver: object, name: string): (...args: unknown[]
   argument(descriptor && descriptor.enumerable && "value" in descriptor && typeof descriptor.value === "function" && !isProxy(descriptor.value));
   return descriptor.value;
 }
-function failure(from: CaptureWriteFailure, cause: unknown) {
-  const value = from(cause);
-  if (value === undefined) return;
-  const { result, retainIfRecordingFailed } = properties(value, ["result", "retainIfRecordingFailed"]);
-  const captured = conversationJson(result, 100_000_000);
-  argument(typeof retainIfRecordingFailed === "boolean" && captured !== null && typeof captured === "object" && !Array.isArray(captured));
-  freezeJson(captured);
-  return { result: { status: "failed", result: captured } satisfies ConversationToolResult, retainIfRecordingFailed };
-}
-
 /** One current call, one resolved receiver/function, one exact argument fingerprint and one attempt. */
 export class AgentInvocation {
   private accepting = true;
@@ -58,7 +48,6 @@ export class AgentInvocation {
   private readonly checkOwner: () => Promise<void>;
   private readonly targets = new Map<string, ReadonlyMap<string, WriteTarget>>();
   private readonly report: (cause: unknown) => Promise<void>;
-  private projected?: ReturnType<typeof failure>;
   constructor(binding: AgentBinding | undefined, original: ToolArguments, admit: () => void,
     checkOwner: () => Promise<void>, report: (cause: unknown) => Promise<void>) {
     this.binding = binding; this.original = original; this.admit = admit; this.checkOwner = checkOwner; this.report = report;
@@ -68,7 +57,6 @@ export class AgentInvocation {
   }
   addTargets(source: string, targets: ReadonlyMap<string, WriteTarget>): void { this.targets.set(source, targets); }
   close(): void { this.accepting = false; }
-  get projectedFailure() { return this.projected; }
   private check(): void {
     if (!this.accepting) throw new RunnerError("CONTEXT_CLOSED", "conversation.agent_method");
     this.admit();
@@ -91,9 +79,6 @@ export class AgentInvocation {
       const returned = Reflect.apply(target.method, target.receiver, [captured]);
       resolved = isPromise(returned) ? await returned : returned;
     } catch (cause) {
-      // Project synchronously and only at the exact managed write boundary. A bad projector
-      // cannot hide the real cause or mint a result with an unvalidated shape.
-      try { if (owner.policy.captureWriteFailure) this.projected = failure(owner.policy.captureWriteFailure, cause); } catch { /* Use generic failure. */ }
       await this.report(cause); throw cause;
     }
     return capture(resolved);

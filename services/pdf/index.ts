@@ -26,7 +26,7 @@ function withOutcome(error: PdfError, outcome: PdfWriteOutcome | undefined) {
   return error;
 }
 
-/** Use this directly as Runner's captureWriteFailure for the PDF source. */
+/** Inspect write evidence associated with a PDF write error from a programmatic client. */
 export function capturePdfWriteFailure(cause: unknown) {
   if (cause === null || typeof cause !== "object") return undefined;
   const evidence = failures.get(cause);
