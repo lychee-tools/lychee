@@ -44,8 +44,7 @@ export async function bindConversationServices(execution: ConversationExecution,
   const bindAudit = (source: string): AuditCallback => (...args) => {
     const operation = (async () => {
       if (!auditing) throw closed("conversation.audit");
-      const event = await execution.audit(source, ...args);
-      if (execution.config.recheckAfterAck[source]?.includes(event)) { await execution.checkOwnership(); admit(); }
+      await execution.audit(source, ...args);
     })();
     return track(operation);
   };

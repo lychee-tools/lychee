@@ -159,7 +159,7 @@ test("CodeInvocation never passes a writer to a module bind, even from an admitt
 
 test("a recording fault closes new admission without interpreting an admitted Service's audit stages", async t => {
   const model = modelFixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  let newRequest: (() => Promise<string>) | undefined;
+  let newRequest: (() => Promise<void>) | undefined;
   const audit = ConversationExecution.prototype.audit;
   t.mock.method(ConversationExecution.prototype, "audit", async function(this: ConversationExecution, ...args: Parameters<typeof audit>) {
     if (args[1].event === "storage.beforeCommit") {
