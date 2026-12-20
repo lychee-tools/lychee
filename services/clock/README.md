@@ -1,0 +1,33 @@
+# Clock Service (`@lychee-tools/service-clock`)
+
+Read current UTC time and calendar fields in an IANA time zone using Node.js 24 or later. Import the factory and the `ClockServiceOptions`, `ClockClient`, and `ClockSnapshot` types from the package's public entry.
+
+```ts
+import { createClockService } from "@lychee-tools/service-clock";
+
+const clock = createClockService({ timeZone: "America/Los_Angeles" });
+// Register with createJobRunner or createConversationRunner: services: { clock }
+```
+
+`createClockService({ timeZone })` requires the host to supply an IANA time zone as a string. Pass `"UTC"` for UTC-only hosts. A missing or invalid zone (including a bare numeric offset) throws a configuration `RangeError` at construction; the service never infers the server's zone. The configured zone is a reference zone, not the user's location.
+
+## Operation
+
+The single read operation `now({})` accepts a closed, empty object and samples the clock once per call. Jobs can call `await clients.clock.now({})`; with the same registration name, conversation scripts can call `await clock.now({})` in [`run_code`](../../packages/runner/CONVERSATION.md#javascript-json-query-tool).
+
+| Field | Meaning |
+| --- | --- |
+| `utc` | ISO 8601 UTC instant with millisecond precision. |
+| `timeZone` | Configured IANA zone identifier, as supplied. |
+| `utcOffset` | Signed offset at that instant (e.g. `-08:00` or `+00:00`), with seconds when present in historical zone data. |
+| `localDate` | Gregorian date as `YYYY-MM-DD`, using a signed six-digit year outside the four-digit range. |
+| `localTime` | 24-hour time as `HH:MM:SS`. |
+| `weekday` | English weekday name. |
+
+All six fields are strings. The TypeBox schemas are available on `operations.now`.
+
+The operation has no network, file, or write effects. It emits no Service audit records or summary: reading the clock leaves no external effects to account for.
+
+## Verify
+
+Follow the [repository checks](../../CONTRIBUTING.md#verify). After building, run `npm test --workspace @lychee-tools/service-clock` for clock, schema, and Runner integration tests using a synthetic model.
