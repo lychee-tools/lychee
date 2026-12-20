@@ -53,7 +53,7 @@ The service reserves each name exclusively and renames over its own empty reserv
 
 Each validated request emits `file-system.request` before operation I/O. After I/O it emits one `file-system.response` for success or failure. Both are awaited, and the same `callId` and operation name pair the records. Requests include validated relative paths and any supplied `ctime` or `parents`; responses record status and a failure code or compact success evidence (such as the list count or new move `ctime`). Directory creation responses include `writeOutcome: { created, uncertain }`. Audit contains no absolute paths, file contents, raw platform errors, or listing results.
 
-Register the exported `captureFileSystemWriteFailure` as Runner's `captureWriteFailure` to surface directory creation failure evidence. Its `writeOutcome.created` lists confirmed creations, outermost first; `uncertain` lists an attempted path that could not be confirmed or ruled out. Already existing directories are not attributed to the call. A failed request or response audit does not erase known write evidence; absence of evidence alone does not prove no effects.
+In directory creation audit, `writeOutcome.created` lists confirmed creations, outermost first; `uncertain` lists an attempted path that could not be confirmed or ruled out. Already existing directories are not attributed to the call. Programmatic clients can inspect evidence associated with a directory creation Error using `captureFileSystemWriteFailure`. Absence of evidence alone does not prove no effects.
 
 ## Boundaries
 

@@ -3,11 +3,10 @@
 Validate and derive PDFs under a host-selected directory on **macOS and Linux, using Node.js 24 or later**. Register the Service under a name of your choice:
 
 ```ts
-import { createPdfService, capturePdfWriteFailure } from "@lychee-tools/service-pdf";
+import { createPdfService } from "@lychee-tools/service-pdf";
 
 const pdf = createPdfService("/home/operator/documents");
-// In Runner: services: { pdf }, agent: { ..., expose: ["pdf"],
-//   sources: { pdf: { captureWriteFailure: capturePdfWriteFailure } } }
+// In Runner: services: { pdf }, agent: { ..., expose: ["pdf"] }
 ```
 
 The factory resolves the absolute POSIX root once and pins its resolved directory path and identity, including when the configured root is reached through a symlink. Afterwards, file paths are relative to that directory. Each segment is well-formed Unicode, nonempty, no more than 255 UTF-8 bytes, and excludes `.`, `..`, control and format characters. Paths use `/` and may include existing subdirectories. Sources are regular files; the service checks path components with `lstat` and rejects symlink traversal on a best-effort basis. Use file names and directories controlled by trusted writers: the path checks do not make the service a sandbox against concurrent replacements.
@@ -45,7 +44,7 @@ Sources are **never removed**. Use the [File System Service](../file-system/READ
 
 `PdfError.code` is stable: `INVALID_REQUEST` (invalid path, arguments, or selection), `INVALID_PDF` (invalid or unsupported PDF or exhausted processing limits), `NOT_FOUND`, `REVALIDATE`, `ALREADY_EXISTS`, `IO_FAILED` (including an unconfirmed write), `AUDIT_REQUEST_FAILED`, `AUDIT_RESPONSE_FAILED`, or `UNSUPPORTED_PLATFORM`.
 
-Use `capturePdfWriteFailure` directly as Runner's `captureWriteFailure`. It returns trusted, safe JSON evidence for admitted writes: `published` contains confirmed output references; `uncertain` names outputs with an unconfirmed publication attempt; `notPublished` names outputs not published by this operation. This last category does not establish that a name is unused. Missing evidence does not prove no effects. Check the files before retrying an uncertain write.
+In write audit, `writeOutcome.published` contains confirmed output references; `uncertain` names outputs with an unconfirmed publication attempt; `notPublished` names outputs not published by this operation. This last category does not establish that a name is unused. Programmatic clients can inspect evidence associated with a write Error using `capturePdfWriteFailure`. Missing evidence does not prove no effects. Check the files before retrying an uncertain write.
 
 Each validated request emits `pdf.request` before I/O and `pdf.response` afterwards, paired by `callId`. Both acknowledgements are awaited. Audit keeps relative requests, status, error codes, and compact metadata or write evidence, never absolute paths, raw platform errors, PDF contents, or base64. An unacknowledged response does not undo an already published output.
 

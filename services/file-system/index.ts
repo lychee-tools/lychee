@@ -27,7 +27,7 @@ function withOutcome(error: FileSystemError, writeOutcome: CreateDirectoryOutcom
   return error;
 }
 
-/** Use this directly as Runner's captureWriteFailure for directory creation. */
+/** Inspect write evidence associated with a directory creation error from a programmatic client. */
 export function captureFileSystemWriteFailure(cause: unknown) {
   if (cause === null || typeof cause !== "object") return undefined;
   const evidence = failures.get(cause);

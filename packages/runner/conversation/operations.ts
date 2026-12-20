@@ -1,5 +1,4 @@
 /** Capture one ordered operation inventory from the execution registry and host policy. */
-import { isProxy } from "node:util/types";
 import type { JSONSchema7 as JsonSchema } from "json-schema";
 import { chatParameterLimits } from "@lychee-tools/contract";
 const CHAT_SOURCE = "chat";
@@ -40,9 +39,8 @@ export interface CapturedOperationSource {
   readonly policy: Readonly<AgentSourcePolicy>;
 }
 function policy(value: unknown): Readonly<AgentSourcePolicy> {
-  const row = properties(value, ["unavailableMessage", "captureWriteFailure"]);
+  const row = properties(value, ["unavailableMessage"]);
   argument(!Object.hasOwn(row, "unavailableMessage") || nonempty(row.unavailableMessage));
-  argument(!Object.hasOwn(row, "captureWriteFailure") || typeof row.captureWriteFailure === "function" && !isProxy(row.captureWriteFailure));
   return Object.freeze(row) as AgentSourcePolicy;
 }
 function operations(input: unknown, source: string) {
