@@ -14,7 +14,7 @@ import { createConversationRunner as createRunner, RunnerError } from "../../ind
 import { conversationTesting } from "../../conversation/runner.ts";
 import type { AuditCallback } from "@lychee-tools/contract";
 import { code } from "../fixtures.ts";
-import { answer, conversationFixture, conversationRows, fixtureAgent, injectedOptions, modelFixture, noArguments, requestTool, snapshot, submitDecision, until } from "./fixtures.ts";
+import { answer, conversationFixture, conversationRows, injectedOptions, modelFixture, noArguments, requestTool, snapshot, submitDecision, until } from "./fixtures.ts";
 import { operation } from "./operation-fixtures.ts";
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -134,7 +134,7 @@ for (const mode of ["logical", "write"] as const) test(`admitted service audit a
       else Reflect.apply(emit, process, args);
     });
   }
-  const runner = createRunner({ ...injectedOptions(f.options), agent: undefined, services: {
+  const runner = createRunner({ ...injectedOptions(f.options), services: {
     synthetic: { description: "Synthetic scoped test service.", async createClient(audit: AuditCallback) {
       async function record(event: string, value: number): Promise<string> {
         try { await audit({ event, payload: { callId: "admitted", value } }); return "ACK"; }
@@ -227,7 +227,6 @@ for (const recordingFault of [false, true]) test(`managed write error with ${rec
   const model = modelFixture(t), message = "One output was written; verify the destination before retrying.";
   const callId = "write-one", writeOutcome = { written: ["output.txt"] };
   const f = await conversationFixture(t, {
-    agent: fixtureAgent(["writer"]),
     configureServices: () => ({ writer: { description: "Synthetic writer", operations: { save: operation("write", "Save", noArguments, { type: "boolean" }) },
       async createClient(audit: AuditCallback) {
         return { async save() {
@@ -275,7 +274,7 @@ for (const mode of ["read", "codemode"] as const) test(`${mode} auxiliary factor
   const model = modelFixture(t);
   let factories = 0, executions = 0;
   const f = await conversationFixture(t, {
-    ...(mode === "codemode" ? { agent: fixtureAgent(["broken"]), tools: [] } : {
+    ...(mode === "codemode" ? {} : {
       tools: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "number" },
         execute() { executions++; return { status: "completed" as const, result: 1 }; } }],
     }),
@@ -289,7 +288,7 @@ for (const mode of ["read", "codemode"] as const) test(`${mode} auxiliary factor
     } }),
   });
   model.reply = () => model.calls.length !== 1 ? answer(unavailableAnswer) : mode === "read" ? requestTool() : ({ status: "completed", output: [
-    { type: "tool.request", callId: "tool-one", data: { name: "query", arguments: { title: "Read", code: "return await broken.lookup({});" } } },
+    { type: "tool.request", callId: "tool-one", data: { name: "run_code", arguments: { title: "Read", code: "return await broken.lookup({});" } } },
   ] });
   const { runId } = await send(f.runner, { text: "Read" });
   const view = await until(f.runner, runId, v => v.status === "idle");
@@ -313,7 +312,6 @@ test("an approved write member with a failed factory drains acquired clients and
   const model = modelFixture(t);
   let disposals = 0, factories = 0;
   const f = await conversationFixture(t, {
-    agent: fixtureAgent(["writer"]),
     configureServices: () => ({
       earlier: { description: "Synthetic earlier service", async createClient(audit: AuditCallback) {
         return { async [Symbol.asyncDispose]() { disposals++; await audit({ event: "fixture.disposed" }); } };

@@ -13,7 +13,7 @@ import { error } from "../errors.ts";
 import { argument, properties } from "../value.ts";
 import { conversationJson, freezeJson } from "./json.ts";
 export { freezeJson } from "./json.ts";
-import { agentBindingFor } from "./agent-binding.ts";
+import { writeBindingFor } from "./write-binding.ts";
 import { jsonEquality } from "./schema-equality.ts";
 import { assertBusinessReferences } from "./business-schema.ts";
 import type { ConversationTool } from "./types.ts";
@@ -91,8 +91,9 @@ const checkResult = Compile(conversationToolResultSchema);
 export type CapturedTool = ConversationTool & {
   validateArguments: ToolSchemaValidator; validateResult(value: unknown): boolean;
 };
+export const maxToolCount = 64;
 export function captureTools(input: unknown): { tools: readonly CapturedTool[]; declarations: readonly ChatFunctionTool[] } {
-  argument(!isProxy(input) && Array.isArray(input) && Object.getPrototypeOf(input) === Array.prototype && input.length <= 64);
+  argument(!isProxy(input) && Array.isArray(input) && Object.getPrototypeOf(input) === Array.prototype && input.length <= maxToolCount);
   const fields = Object.getOwnPropertyDescriptors(input), keys = Reflect.ownKeys(fields);
   argument(keys.length === input.length + 1);
   const names = new Set<string>(), tools: CapturedTool[] = [], declarations: ChatFunctionTool[] = [];
@@ -121,7 +122,7 @@ export function captureTools(input: unknown): { tools: readonly CapturedTool[]; 
     freezeJson(admitted);
     const captured = Object.freeze({ ...declaration, kind: tool.kind as ConversationTool["kind"] ?? "read", parameters, resultSchema,
       execute: tool.execute as ConversationTool["execute"], validateArguments, validateResult });
-    agentBindingFor(captured); // Registered adapters keep their captured identity and schemas; names alone carry no capability.
+    writeBindingFor(captured); // Registered adapters keep their captured identity and schemas; names alone carry no capability.
     tools.push(captured);
     declarations.push(admitted);
   }

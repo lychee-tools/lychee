@@ -8,8 +8,8 @@ export function dataBag(value: unknown): Record<string, unknown> {
   argument(keys.every((key): key is string => nonempty(key) && key.isWellFormed()));
   return properties(value, keys);
 }
-export function dataArray(value: unknown): unknown[] {
-  argument(Array.isArray(value) && !isProxy(value) && Object.getPrototypeOf(value) === Array.prototype);
+export function dataArray(value: unknown, maxLength = Infinity): unknown[] {
+  argument(Array.isArray(value) && !isProxy(value) && Object.getPrototypeOf(value) === Array.prototype && value.length <= maxLength);
   const fields = Object.getOwnPropertyDescriptors(value);
   argument(Reflect.ownKeys(fields).length === value.length + 1);
   return Array.from({ length: value.length }, (_, i) => {

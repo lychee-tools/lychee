@@ -48,9 +48,9 @@ The host calls `observation.abort()` to end observation and `conversation.stop()
 
 ### Conversation configuration and tool binding
 
-The host injects a separate `chatService` and auxiliary `services` through the [Runner registry](README.md#service-registration-and-audit-sources). The auxiliary registry determines `context.clients` and the auxiliary audit types in subscriptions. The host assembles execution credentials, resource paths, availability, and exposure order. The library holds business declarations in `Service.operations`. Omit registrations for unconfigured resources. Runner uses the [Chat protocol](../contract/README.md#chat-model-service) to construct Open Responses subset requests and replay input. Persisted records use [Runner's projection](RECORDS.md#conversation-runrecord); for example, wire `call_id` maps to record `callId`.
+The host injects a separate `chatService` and auxiliary `services` through the [Runner registry](README.md#service-registration-and-audit-sources). The auxiliary registry determines `context.clients` and the auxiliary audit types in subscriptions. The host assembles execution credentials, resource paths, and availability. The library holds business declarations in `Service.operations`. Omit registrations for unconfigured resources. Runner uses the [Chat protocol](../contract/README.md#chat-model-service) to construct Open Responses subset requests and replay input. Persisted records use [Runner's projection](RECORDS.md#conversation-runrecord); for example, wire `call_id` maps to record `callId`.
 
-`recordDirectory` is an absolute local directory, and `instructions` is nonblank, valid Unicode. The tools field is required and accepts an empty array or up to 64 tools. The parameter schema, result schema, and description (including the generated successful-result hint) each have an admission limit of 1,000,000 UTF-8 JSON bytes. Write Operations and host-native tools use a business parameter schema with `type: "object"`. Runner applies the [Chat parameter capture limits](../contract/README.md#chat-model-service) to each schema as an independent root and submits the original schema to ChatModel after compilation. Built-in query and discovery tools use fixed parameters. The full resultSchema is applied only to completed business results. The model receives the name, description, parameters, and successful-result type hint; the hint does not replace validation. Invalid declarations are rejected during construction with [`RunnerError.code: INVALID_ARGUMENT`](README.md#runnererror-and-diagnostics).
+`recordDirectory` is an absolute local directory, and `instructions` is nonblank, valid Unicode. The `tools` field is required and may be empty. The total number of host and derived tools is limited to 64. The parameter schema, result schema, and description (including the generated successful-result hint) each have an admission limit of 1,000,000 UTF-8 JSON bytes. Write Operations and host-native tools use a business parameter schema with `type: "object"`. Runner applies the [Chat parameter capture limits](../contract/README.md#chat-model-service) to each schema as an independent root and submits the original schema to ChatModel after compilation. Built-in query and discovery tools use fixed parameters. The full resultSchema is applied only to completed business results. The model receives the name, description, parameters, and successful-result type hint; the hint does not replace validation. Invalid declarations are rejected during construction with [`RunnerError.code: INVALID_ARGUMENT`](README.md#runnererror-and-diagnostics).
 
 | Tool context | Boundary |
 | --- | --- |
@@ -58,7 +58,7 @@ The host injects a separate `chatService` and auxiliary `services` through the [
 | `jobs` | [Query Job history](JOB.md#queries), read published `JobRunResult` or subscribe to `JobRecord`; release child subscriptions before the call ends. |
 | `clients` | Supplies asynchronous methods by configured auxiliary Service name. Tools use `await context.clients.<source>.<operation>({ ... })`. Nested method calls in the same outer tool call share one client scope. Each call checks execution ownership in the file queue, then rechecks that the current scope still admits new work. Runner holds managed write targets internally; client views for Services that declare operations expose only read operations. |
 
-`agent.expose` is an ordered array of registration names. A registration name becomes a CodeMode module name, and an operation key becomes a method name. The host configures `sources` (unavailability hints) or `sourceLimits` by registration name. At construction Runner captures declarations using property descriptors safely and compiles schemas. At runtime it takes only own data methods from the client it owns for this call. Programmatic-only Services not exposed to the model remain available to host-native tools. A managed write is bound to its captured registration source and original Operation object, actual receiver and function, currently approved call, and original arguments. It allows only one attempt. Model-visible names, aliases, and historical decisions grant no write authority.
+Runner derives Service tools from the operation declarations of every registered Service, in registry order. Registration names with operations must be non-reserved ASCII JavaScript identifiers; they become module names or write-tool prefixes. Read-operation names also follow the identifier rules. Any read operation enables [`run_code`](#javascript-json-query-tool) and [`load_api`](#read-only-api-discovery); only Services with read operations appear in the read catalog. Each write operation becomes a [native approval tool](#write-tools-and-user-approval). Services without operations derive no tools. Names are unique across host and derived tools, and `run_code` and `load_api` are reserved for Runner even when absent.
 
 ### Model call admission and history validation
 
@@ -70,7 +70,7 @@ Runner serializes an Error thrown during tool execution as `{ status: "failed", 
 
 ### Write tools and user approval
 
-`agent` derives read-only queries, `load_api`, and native `<source>_<operation>` write tools from the same `services` registry. Write-only sources are excluded from the read-only catalog. Duplicates and naming collisions are rejected, and `load_api` is reserved. ChatModel receives the business input schema for write operations, and the business method still enforces the full domain rules. A Service operation reports failure by throwing an Error, which Runner [serializes as a failed tool result](#tool-exception-serialization). The Error message can summarize partial or uncertain writes; structured evidence stays in the Service audit, where the Service's `callId` pairs its records. A failed tool result does not establish that no external side effects occurred.
+A write operation becomes a native `<service>_<operation>` tool. Runner captures and compiles operation declarations without invoking caller getters and binds only own data methods on the scoped client. A managed write is bound to its captured registration source and original Operation object, actual receiver and function, currently approved call, and original arguments. It allows only one attempt. Model-visible names, aliases, and historical decisions grant no write authority. ChatModel receives the business input schema for write operations, and the business method still enforces the full domain rules. A Service operation reports failure by throwing an Error, which Runner [serializes as a failed tool result](#tool-exception-serialization). The Error message can summarize partial or uncertain writes; structured evidence stays in the Service audit, where the Service's `callId` pairs its records. A failed tool result does not establish that no external side effects occurred.
 
 ### Read-only API discovery
 
@@ -96,7 +96,7 @@ The primary model audit type in subscription records is inferred from `chatServi
 
 ### JavaScript JSON query tool
 
-Runner connects the read operations selected by `agent.expose` to an isolated sandbox. Modules and methods use unique, non-reserved ASCII JavaScript identifiers. Each method takes one object (pass `{}` for no arguments) and validates input and return values against the declared schemas. Synchronous results are captured immediately at the actual invocation; Promise results are captured after completion. Validated JSON is passed across the execution queue. `load_api` and the sandbox share the same captured read-only declarations. The sandbox has no access to host files, credentials, network, or process APIs.
+Runner generates the `run_code` description with sandbox rules and the read-only module catalog. Put business guidance in `instructions` and module or method guidance in Service or operation descriptions. Each method takes one object (pass `{}` for no arguments) and validates input and return values against the declared schemas. Synchronous results are captured immediately at the actual invocation; Promise results are captured after completion. Validated JSON is passed across the execution queue. `load_api` and the sandbox share the same captured read-only declarations. The sandbox has no access to host files, credentials, network, or process APIs.
 
 The outer input is a closed `{ title: string, code: string }` object. Nonblank code is an async function body supporting top-level await and return. Nested methods all return Promises. The model writes `title` in the user's language to describe the intended action rather than claim completion. The target length is 10–20 visible characters, counted as characters rather than words. This is display text only: it carries no code, authority, or evidence of execution, and the target length is guidance.
 
@@ -119,9 +119,8 @@ const calculator = defineService({
   } },
 });
 createConversationRunner({
-  recordDirectory: "/private/synthetic-conversations", instructions: "Use the declared tools.", chatService,
+  recordDirectory: "/private/synthetic-conversations", instructions: "Use the calculator to add integers and return the result.", chatService,
   services: { calculator }, tools: [],
-  agent: { name: "run_code", description: "Call calculator to add integers and return a JSON result.", expose: ["calculator"] },
 });
 ```
 
@@ -135,9 +134,9 @@ Success is `{ status: "completed", result: { value, output } }`. Undefined becom
 
 | Boundary | Meaning for callers |
 | --- | --- |
-| `timeoutMs` | Defaults to 30,000ms. A positive safe integer, at most 2,147,483,647ms. Includes script execution and time waiting for nested services; code comments cannot override it. |
+| Wall clock | Runner fixes the deadline at 600,000 ms, including script execution and time waiting for nested Services. Script comments cannot override it. |
 | Sandbox and return value | The guest heap is limited to 64 MiB. The complete result JSON (including text output) is limited to 64 KiB. |
-| Service concurrency | The host uses `sourceLimits` to configure separate in-flight slots per Service source. Calls to the same source within a script share that limit, with no queue. Overflow means the call did not start; the caller can explicitly call again after work completes. |
+| Service concurrency | Calls to the same Service may run concurrently. A Service that needs an in-flight limit enforces it in its client. |
 
 Completion, timeout, or stop closes new admission. Already admitted work that cannot be cancelled, and its audit work, continue to drain and can finish after the wall-clock limit.
 
@@ -148,7 +147,7 @@ The table defines `result.code` for sandbox execution and output projection. Too
 | `result.code` | Meaning |
 | --- | --- |
 | `CODE_SCRIPT` | JavaScript parsing or execution failed, including an uncaught nested method exception |
-| `CODE_TIMEOUT` | The host wall-clock limit was exceeded, including time waiting for nested methods |
+| `CODE_TIMEOUT` | The script wall-clock limit was exceeded, including time waiting for nested methods |
 | `CODE_ABORTED` | Sandbox execution received a cancellation signal |
 | `CODE_SANDBOX` | The sandbox reported an infrastructure fault or a sandbox dependency threw |
 | `IMAGES_UNSUPPORTED` | The output contains images; return JSON values or text |

@@ -1,6 +1,5 @@
 import { captureOperationRegistry } from "../../conversation/operations.ts";
 import { renderCodeDeclarations } from "../../conversation/codemode/tool.ts";
-import { fixtureAgent } from "./operation-fixtures.ts";
 /** Broadened business-schema admission must validate captured JSON, not JS object protocols. */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -18,9 +17,9 @@ function registry(parameters: unknown, resultSchema: JsonSchema = {}) {
   } };
 }
 function capture(parameters: unknown, resultSchema: JsonSchema = {}) {
-  return captureOperationRegistry(registry(parameters, resultSchema), fixtureAgent(["ordinary"])).operationSources.ordinary.methods[0];
+  return captureOperationRegistry(registry(parameters, resultSchema)).operationSources.ordinary.methods[0];
 }
-const render = (parameters: unknown) => renderCodeDeclarations(captureOperationRegistry(registry(parameters), fixtureAgent(["ordinary"])).agent!);
+const render = (parameters: unknown) => renderCodeDeclarations(captureOperationRegistry(registry(parameters)).operationSources);
 
 const object = (field: unknown) => ({ type: "object", properties: { literal: field }, required: ["literal"], additionalProperties: false });
 const literal = JSON.parse('{"$ref":"https://example.invalid/literal","$async":true,"$id":"literal","patternProperties":"data","__proto__":{"safe":true},"constructor":"data","prototype":"data","toJSON":"data","valueOf":"data","toString":"data"}');

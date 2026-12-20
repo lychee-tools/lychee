@@ -9,9 +9,9 @@ import type { LogLevel, LogPayload } from "../../types.ts";
 import { argument } from "../../value.ts";
 import { conversationJson } from "../json.ts";
 import { guestFailureMessage } from "../failure.ts";
-import type { ConversationToolContext, SourceLimit } from "../types.ts";
+import type { ConversationToolContext } from "../types.ts";
 import type { CapturedOperation, CapturedOperationSource } from "../operations.ts";
-import { methodValue } from "../agent-binding.ts";
+import { methodValue } from "../write-binding.ts";
 import { invokeScopedClientMethod } from "../client-method.ts";
 
 export class CodeInvocation {
@@ -20,11 +20,9 @@ export class CodeInvocation {
   private accepting = true;
   private readonly pending = new Set<Promise<unknown>>();
   private recordingFailed = false;
-  private readonly active = new Map<string, number>();
   private readonly context: ConversationToolContext;
-  private readonly limits: Readonly<Record<string, SourceLimit>>;
-  constructor(context: ConversationToolContext, limits: Readonly<Record<string, SourceLimit>>) {
-    this.context = context; this.limits = limits;
+  constructor(context: ConversationToolContext) {
+    this.context = context;
     this.signal = AbortSignal.any([context.abortSignal, this.controller.signal]);
   }
   async log(level: LogLevel, message: string, data?: LogPayload): Promise<void> {
@@ -36,19 +34,6 @@ export class CodeInvocation {
   }
   private admit(signal: AbortSignal): void {
     if (!this.accepting || this.recordingFailed || signal.aborted) throw new Error("Code tool execution is closed or cancelled.");
-  }
-  private withSlot<T>(source: string, invoke: () => T): T {
-    const limit = Object.hasOwn(this.limits, source) ? this.limits[source] : undefined;
-    if (!limit) return invoke();
-    const used = this.active.get(source) ?? 0;
-    if (used >= limit.maxInFlight) throw new Error(limit.overflowMessage);
-    this.active.set(source, used + 1);
-    const release = () => this.active.set(source, this.active.get(source)! - 1);
-    try {
-      const result = invoke();
-      if (isPromise(result)) { void result.then(release, release); return result; }
-      release(); return result;
-    } catch (cause) { release(); throw cause; }
   }
   global(module: CapturedOperationSource, method: CapturedOperation): CodemodeTool {
     return { name: `${module.name}.${method.name}`, description: method.description, inputSchema: { ...method.parameters }, outputSchema: { ...method.resultSchema },
@@ -75,12 +60,11 @@ export class CodeInvocation {
       hostFailure = true;
       this.admit(signal);
       const client = this.context.clients[module.name];
-      if (!client && module.policy.unavailableMessage) throw new Error(module.policy.unavailableMessage);
       argument(client);
       const fn = methodValue(client, method.name);
       const guard = () => this.admit(signal);
       guard();
-      const returned = this.withSlot(module.name, () => invokeScopedClientMethod(fn, [args], guard, value => {
+      const returned = invokeScopedClientMethod(fn, [args], guard, value => {
         try {
           const captured = conversationJson(value, 100_000_000);
           argument(method.validateResult(captured));
@@ -90,7 +74,7 @@ export class CodeInvocation {
           message = `Code method ${name}: invalid result; returned value does not match the declared result schema or safe JSON contract.`;
           throw cause;
         }
-      }));
+      });
       result = isPromise(returned) ? await returned : returned;
     } catch (cause) {
       if (hostFailure) message = `Code method ${name}: ${guestFailureMessage(cause)}`;

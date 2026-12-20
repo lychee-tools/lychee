@@ -1,14 +1,13 @@
-/** Capture one ordered operation inventory from the execution registry and host policy. */
+/** Capture one ordered operation inventory from the execution registry. */
 import type { JSONSchema7 as JsonSchema } from "json-schema";
 import { chatParameterLimits } from "@lychee-tools/contract";
 const CHAT_SOURCE = "chat";
 import { argument, nonempty, object, properties } from "../value.ts";
 import { error } from "../errors.ts";
 import { captureService, type CapturedServices } from "../service-definitions.ts";
-import { dataBag, strings } from "./tool-audit.ts";
+import { dataBag } from "./tool-audit.ts";
 import { conversationJson, freezeJson } from "./json.ts";
 import { compileToolSchema } from "./tools.ts";
-import type { AgentSourcePolicy, SourceLimit } from "./types.ts";
 
 const reserved = new Set(("await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield eval arguments " +
   "__proto__ constructor prototype then toJSON managedWrites tools ALL_TOOLS console text image exit globalThis store load").split(" "));
@@ -36,12 +35,6 @@ export interface CapturedOperationSource {
   readonly name: string;
   readonly description: string;
   readonly methods: readonly CapturedOperation[];
-  readonly policy: Readonly<AgentSourcePolicy>;
-}
-function policy(value: unknown): Readonly<AgentSourcePolicy> {
-  const row = properties(value, ["unavailableMessage"]);
-  argument(!Object.hasOwn(row, "unavailableMessage") || nonempty(row.unavailableMessage));
-  return Object.freeze(row) as AgentSourcePolicy;
 }
 function operations(input: unknown, source: string) {
   return Object.freeze(Object.entries(dataBag(input)).map(([name, value]): CapturedOperation => {
@@ -59,55 +52,22 @@ function operations(input: unknown, source: string) {
     } catch (cause) { throw error("INVALID_ARGUMENT", `conversation.operation.${source}.${name}`, cause); }
   }));
 }
-export interface CapturedAgent {
-  readonly name: string;
-  readonly description: string;
-  readonly timeoutMs: number;
-  readonly sourceInstructions: readonly string[];
-  readonly sourceLimits: Readonly<Record<string, SourceLimit>>;
-  readonly exposed: readonly CapturedOperationSource[];
-}
-export function captureOperationRegistry(input: unknown, options?: unknown): {
-  services: CapturedServices; operationSources: Readonly<Record<string, CapturedOperationSource>>; agent?: CapturedAgent;
+export function captureOperationRegistry(input: unknown): {
+  services: CapturedServices; operationSources: Readonly<Record<string, CapturedOperationSource>>;
 } {
   const definitions = dataBag(input);
   argument(!Object.hasOwn(definitions, CHAT_SOURCE));
   const services: Record<string, CapturedServices[string]> = Object.create(null);
   const operationSources: Record<string, CapturedOperationSource> = Object.create(null);
-  const values = options === undefined ? undefined : properties(options, ["name", "description", "expose", "sources", "timeoutMs", "sourceLimits", "sourceInstructions"]);
-  const expose = values ? strings(values.expose) : [];
-  argument(new Set(expose).size === expose.length);
-  const exposed = new Set(expose);
-  for (const name of expose) { identifier(name, true); argument(Object.hasOwn(definitions, name)); }
-  const policies: Record<string, Readonly<AgentSourcePolicy>> = Object.create(null);
-  if (values && Object.hasOwn(values, "sources")) for (const [name, value] of Object.entries(dataBag(values.sources))) {
-    argument(exposed.has(name)); policies[name] = policy(value);
-  }
-  const limits: Record<string, SourceLimit> = Object.create(null);
-  if (values && Object.hasOwn(values, "sourceLimits")) for (const [name, value] of Object.entries(dataBag(values.sourceLimits))) {
-    const { maxInFlight, overflowMessage } = properties(value, ["maxInFlight", "overflowMessage"]);
-    argument(exposed.has(name) && typeof maxInFlight === "number" && Number.isSafeInteger(maxInFlight) && maxInFlight > 0 && nonempty(overflowMessage));
-    limits[name] = Object.freeze({ maxInFlight, overflowMessage });
-  }
-  const defaultPolicy: Readonly<AgentSourcePolicy> = Object.freeze({});
   for (const [name, value] of Object.entries(definitions)) {
     const service = captureService(value, true);
     services[name] = service;
     const field = Object.getOwnPropertyDescriptor(value, "operations");
-    if (!field && !exposed.has(name)) continue;
-    argument(!field || field.enumerable && "value" in field);
-    identifier(name, true);
-    const selected = policies[name] ?? defaultPolicy;
-    const methods = field ? operations(field.value, name) : Object.freeze([]);
-    operationSources[name] = Object.freeze({ name, description: service.description, methods, policy: selected });
+    if (!field) continue;
+    argument(field.enumerable && "value" in field);
+    const methods = operations(field.value, name);
+    if (methods.length) identifier(name, true);
+    operationSources[name] = Object.freeze({ name, description: service.description, methods });
   }
-  Object.freeze(services); Object.freeze(operationSources);
-  if (!values) return { services, operationSources };
-  const { name, description } = values;
-  argument(nonempty(name) && /^[a-zA-Z0-9_-]{1,64}(?![\s\S])/.test(name) && name !== "load_api" && nonempty(description));
-  const timeoutMs = Object.hasOwn(values, "timeoutMs") ? values.timeoutMs : 30_000;
-  argument(typeof timeoutMs === "number" && Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 2_147_483_647);
-  const sourceInstructions = Object.hasOwn(values, "sourceInstructions") ? strings(values.sourceInstructions) : Object.freeze([]);
-  return { services, operationSources, agent: Object.freeze({ name, description, timeoutMs, sourceInstructions,
-    sourceLimits: Object.freeze(limits), exposed: Object.freeze(expose.map(name => operationSources[name])) }) };
+  return { services: Object.freeze(services), operationSources: Object.freeze(operationSources) };
 }

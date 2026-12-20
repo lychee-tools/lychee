@@ -1,12 +1,12 @@
 {
-  "description": "Read tool round, then the final answer in a new chat request.",
+  "description": "A run_code round with scoped read logs, then the final answer in a new chat request.",
   "operation": {
     "name": "read-conversation-records",
     "conversationId": "r00000001"
   },
   "expect": {
     "outcome": "accept",
-    "records": 13,
+    "records": 14,
     "partialTail": false
   }
 }

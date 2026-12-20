@@ -18,10 +18,10 @@ import { code, configuration, prefixRecords } from "../fixtures.ts";
 import { answer, conversationFixture, conversationRows, modelFixture, noArguments, snapshot, until } from "./fixtures.ts";
 
 import { observeManaged } from "./storage-tools.ts";
-import { fixtureAgent, operation } from "./operation-fixtures.ts";
+import { operation } from "./operation-fixtures.ts";
 
 function writer(onCreate: () => void = () => {}) {
-  return { agent: fixtureAgent(["storage"]), configureServices: () => ({ storage: {
+  return { configureServices: () => ({ storage: {
     description: "Synthetic writer", operations: { applyChanges: operation("write", "Synthetic", noArguments, { type: "boolean" }) },
     async createClient() { onCreate(); return { applyChanges() { return false; }, async [Symbol.asyncDispose]() {} }; },
   } }) };

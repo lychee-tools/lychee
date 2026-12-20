@@ -6,16 +6,16 @@ import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { Type } from "typebox";
 import type { AuditCallback, Operation } from "@lychee-tools/contract";
 import { jsonObject } from "../record-view.ts";
-import { answer, conversationFixture, conversationRows, fixtureAgent, isToolResult, modelFixture, noArguments, send, snapshot, stop, until } from "./fixtures.ts";
+import { answer, conversationFixture, conversationRows, isToolResult, modelFixture, noArguments, send, snapshot, stop, until } from "./fixtures.ts";
 
 async function run(t: TestContext, lookup: (input: { n: number | string }) => unknown, js: string,
   inputSchema: object = noArguments, outputSchema: object = {}, another: Record<string, Operation> = {}) {
   const model = modelFixture(t);
   const data = { description: "Synthetic data", operations: { lookup: { description: "Read synthetic data", kind: "read" as const, inputSchema, outputSchema }, ...another },
     async createClient() { return { lookup, other: lookup, async [Symbol.asyncDispose]() {} }; } };
-  const f = await conversationFixture(t, { ledgerFile: undefined, agent: fixtureAgent(["data"]), configureServices: () => ({ data }) });
+  const f = await conversationFixture(t, { ledgerFile: undefined, configureServices: () => ({ data }) });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "query", data: {
-    name: "query", arguments: { title: "Synthetic read", code: js },
+    name: "run_code", arguments: { title: "Synthetic read", code: js },
   } }] } : answer();
   const { runId } = await send(f.runner, { text: "Run the synthetic read" });
   const view = await until(f.runner, runId, v => v.status === "idle");
@@ -131,9 +131,9 @@ for (const mode of ["stop", "early return"] as const) test(`Runner-owned CodeMod
       await release.promise; await audit({ event: "fixture.response", payload: { id: 1 } }); return 3;
     }, async ready() { await entered.promise; return 0; }, async [Symbol.asyncDispose]() {} };
   } };
-  const f = await conversationFixture(t, { ledgerFile: undefined, agent: fixtureAgent(["data"]), configureServices: () => ({ data }) });
+  const f = await conversationFixture(t, { ledgerFile: undefined, configureServices: () => ({ data }) });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "query", data: {
-    name: "query", arguments: { title: "Synthetic read", code: mode === "stop"
+    name: "run_code", arguments: { title: "Synthetic read", code: mode === "stop"
       ? "const pending = data.lookup({}); await data.ready({}); return await pending;"
       : "void data.lookup({}); await data.ready({}); return 7;" },
   } }] } : answer();

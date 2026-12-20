@@ -1,5 +1,5 @@
 import { parametersFixture } from "./operation-fixtures.ts";
-import { fixtureAgent, operation } from "./operation-fixtures.ts";
+import { operation } from "./operation-fixtures.ts";
 import { storageConversation } from "./storage-tools.ts";
 import { outcomeFields } from "./fixture-fields.ts";
 import { recordsJsonl } from "../record-view.ts";
@@ -48,7 +48,7 @@ test("different resources, parameters and result types share approval; failure s
     totalsAlias: { description: "Synthetic totals", operations: { fail: operation("write", "Fail", count, { type: "number" }), report: operation("write", "Report", count, { type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false }) },
       async createClient() { return { fail(input: {count: number}) { binds++; return totals.fail(input); }, report(input: {count: number}) { binds++; return totals.report(input); }, async [Symbol.asyncDispose]() {} }; } },
   };
-  const f = await conversationFixture(t, { ledgerFile: undefined, agent: fixtureAgent(["labelsAlias", "totalsAlias"]), configureServices: () => services,
+  const f = await conversationFixture(t, { ledgerFile: undefined, configureServices: () => services,
     tools: [{ name: "read", description: "Synthetic", parameters: noArguments,
     resultSchema: { type: "string" }, execute() { order.push("read"); return { status: "completed", result: labels.value }; } }] });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [

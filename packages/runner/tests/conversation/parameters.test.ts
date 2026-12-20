@@ -9,7 +9,6 @@ import Ajv from "ajv";
 import { Type } from "typebox";
 
 import { captureOperationRegistry } from "../../conversation/operations.ts";
-import { fixtureAgent } from "./operation-fixtures.ts";
 import { captureTools } from "../../conversation/tools.ts";
 import { code } from "../fixtures.ts";
 import type { JSONSchema7 } from "json-schema";
@@ -22,7 +21,7 @@ const tool = (parameters: unknown, resultSchema: ConversationTool["resultSchema"
 function operationCapture(parameters: unknown, resultSchema: unknown = {}, createClient = async () => { throw new Error("must not create a client during capture"); }) {
   return captureOperationRegistry({ source: { description: "Synthetic operation", operations: { read: {
     description: "Read", kind: "read", inputSchema: parameters, outputSchema: resultSchema,
-  } }, createClient } }, fixtureAgent(["source"])).operationSources.source.methods[0];
+  } }, createClient } }).operationSources.source.methods[0];
 }
 const root = (property: unknown) => ({ type: "object", properties: { value: property }, required: ["value"], additionalProperties: false });
 
@@ -172,7 +171,7 @@ test("live calls reuse registration validators once each, with zero historical c
 });
 
 test("every Code Tool requires title/code, while title length and emptiness remain generation guidance", () => {
-  const query = sandboxTool({}, { name: "queryCode" });
+  const query = sandboxTool();
   assert.equal(query.parameters.additionalProperties, false);
   const title = query.parameters.properties!.title as ParametersSchema;
   assert.deepEqual(structuredClone(query.parameters), {

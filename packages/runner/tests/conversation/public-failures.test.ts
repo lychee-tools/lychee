@@ -170,6 +170,6 @@ test("SDK script message capture uses no diagnostic redaction and occurs before 
   const sdkError = { kind: "script" as const, name: "TypeError", message, stack: "host-frame\n at generated (codemode.js:2:3)\n at other (/host/source.ts:3:4)" };
   t.mock.method(CodemodeSandbox.prototype, "execute", async () => ({ ok: false, error: sdkError, output: [], calls: [] }));
   const f = codeContext(); Object.assign(f.context, { logger: { info: async () => { sdkError.message = "mutated after capture"; }, warning: async () => {}, error: async () => {} } });
-  const result = await sandboxTool({}, { name: "query" }).execute({ title: "Check the public result of a script error", code: "throw new Error('synthetic');" }, f.context);
+  const result = await sandboxTool().execute({ title: "Check the public result of a script error", code: "throw new Error('synthetic');" }, f.context);
   assert.equal(result.status, "failed"); assert.deepEqual(structuredClone(result.result), { code: "CODE_SCRIPT", message, stack: " at generated (codemode.js:2:3)", output: [] });
 });

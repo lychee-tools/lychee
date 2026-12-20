@@ -4,7 +4,7 @@ import test from "node:test";
 import { Type } from "typebox";
 import type { AuditCallback } from "@lychee-tools/contract";
 import { ConversationExecution } from "../../conversation/execute.ts";
-import { conversationFixture, conversationRows, fixtureAgent, modelFixture, requestTool, send, stop, submitDecision, until } from "./fixtures.ts";
+import { conversationFixture, conversationRows, modelFixture, requestTool, send, stop, submitDecision, until } from "./fixtures.ts";
 
 test("stop after durable audit but before acknowledgement blocks the file side effect", async t => {
   const saved = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -21,7 +21,7 @@ test("stop after durable audit but before acknowledgement blocks the file side e
   } }, async createClient(append: AuditCallback) {
     return { async save() { await append({ event: "archive.request", payload: { callId: "fixture-write" } }); sideEffects++; return true; } };
   } };
-  const model = modelFixture(t), f = await conversationFixture(t, { agent: fixtureAgent(["archive"]), configureServices: () => ({ archive }),
+  const model = modelFixture(t), f = await conversationFixture(t, { configureServices: () => ({ archive }),
     toolAudit: { recheckAfterAck: { archive: ["archive.request"] } },
   });
   model.reply = () => requestTool("write", "archive_save");

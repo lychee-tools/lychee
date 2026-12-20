@@ -1,4 +1,4 @@
-import { operation, fixtureAgent, sandboxTool } from "./operation-fixtures.ts";
+import { operation, sandboxTool } from "./operation-fixtures.ts";
 import { renderCodeDeclarations } from "../../conversation/codemode/tool.ts";
 import { captureOperationRegistry } from "../../conversation/operations.ts";
 import { chatToolsSha256 } from "../fixtures/chat.ts";
@@ -219,8 +219,8 @@ test("SDK tag omission does not discard the result structure or weaken execution
     async createClient() { return { lookup() { return { value: "real result" }; }, async [Symbol.asyncDispose]() {} }; },
   } };
 
-  const model = modelFixture(t), f = await conversationFixture(t, { agent: fixtureAgent(["data"]), configureServices: () => services });
-  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "sdk-hint", data: { name: "query", arguments: { title: "Read data and check result structure", code: "return await data.lookup({});" } } }] } : answer();
+  const model = modelFixture(t), f = await conversationFixture(t, { configureServices: () => services });
+  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "sdk-hint", data: { name: "run_code", arguments: { title: "Read data and check result structure", code: "return await data.lookup({});" } } }] } : answer();
   const { runId } = await send(f.runner, { text: "Synthetic SDK declaration" });
   const view = await until(f.runner, runId, v => v.status === "idle");
   const result = view.messages.find(isToolResult);
@@ -329,9 +329,8 @@ test("CodeTool nested raw-return declarations and outer completed payload hints 
   const services = { data: { description: "Read a synthetic business object without an execution envelope.", operations: {
     lookup: operation("read", "Return a raw business object", noArguments, { type: "object", properties: { status: { const: "raw" }, count: { type: "integer" } }, required: ["status", "count"], additionalProperties: false }),
   }, async createClient() { binds++; return { lookup() { executions++; return { status: "raw", count: 7 }; }, async [Symbol.asyncDispose]() {} }; } } };
-  const agent = fixtureAgent(["data"], { description: "Authored JSON query" });
-  const query = sandboxTool(services, agent);
-  const rendered = renderCodeDeclarations(captureOperationRegistry(services, agent).agent!);
+  const query = sandboxTool(services);
+  const rendered = renderCodeDeclarations(captureOperationRegistry(services).operationSources);
   assert.equal(binds, 0); assert.equal(executions, 0);
   assert.ok(!query.description.includes(heading), "internal capture must not enrich returned execution tool");
   assert.ok(rendered.includes('lookup(args: {}): Promise<{\n  // @integer\n  count: number;\n  status: "raw";\n}>;'));
@@ -340,12 +339,12 @@ test("CodeTool nested raw-return declarations and outer completed payload hints 
   assert.equal(first.declarations[0].description.split(heading).length - 1, 1);
   assert.equal(hintOf(first.declarations[0].description), "{ output: Array<string>; value: unknown; }");
   assert.equal(captureTools([publicTool(first.tools[0])]).declarations[0].description, first.declarations[0].description);
-  const model = modelFixture(t), f = await conversationFixture(t, { agent, configureServices: () => services });
-  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "query-one", data: { name: "query", arguments: { title: "Read data and check result hint", code: "return await data.lookup({});" } } }] } : answer();
+  const model = modelFixture(t), f = await conversationFixture(t, { configureServices: () => services });
+  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "query-one", data: { name: "run_code", arguments: { title: "Read data and check result hint", code: "return await data.lookup({});" } } }] } : answer();
   const { runId } = await send(f.runner, { text: "A" });
   const view = await until(f.runner, runId, v => v.status === "idle" && v.messages.at(-1)?.type === "turn.assistant");
   assert.equal(binds, 1); assert.equal(executions, 1);
-  for (const call of model.calls) assert.deepEqual(call.native.tools.filter(tool => tool.name === "query"), structuredClone(first.declarations));
+  for (const call of model.calls) assert.deepEqual(call.native.tools.filter(tool => tool.name === "run_code"), structuredClone(first.declarations));
   const result = view.messages.find(isToolResult);
   assert.equal(result?.type, "tool.response");
   if (result?.type === "tool.response") assert.deepEqual({status:result.status,result:result.result}, { status: "completed", result: { value: { status: "raw", count: 7 }, output: [] } });

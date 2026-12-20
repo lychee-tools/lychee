@@ -9,7 +9,7 @@ import ts from "typescript";
 test("conversation APIs and tool bindings have one explicit public contract", () => {
   const file = resolve(import.meta.dirname, "../../__conversation_contract.ts");
   const source = `
-import {createConversationReader, createConversationRunner, type ToolDecision, type ConversationTool, type AgentOptions, type ConversationRunner, type Conversation, type ConversationSummary, type ConversationToolContext, type ConversationRecord as RunRecord, type ConversationToolResult} from './index.ts';
+import {createConversationReader, createConversationRunner, type ToolDecision, type ConversationTool, type ConversationRunner, type Conversation, type ConversationSummary, type ConversationToolContext, type ConversationRecord as RunRecord, type ConversationToolResult} from './index.ts';
 // @ts-expect-error native declarations belong to the Service contract, not Runner
 import type {ChatFunctionTool as RunnerDeclaration} from './index.ts';
 // @ts-expect-error decisions have one public type
@@ -21,8 +21,6 @@ import type {ChatAuditEntry, ChatModel} from '@lychee-tools/contract';
 // @ts-expect-error ChatModel is owned by the Service contract, not re-exported by Runner
 import type {ChatModel as RunnerChatModel} from './index.ts';
 import {defineService,type JsonValue,type Service} from '@lychee-tools/contract';
-// @ts-expect-error host binding belongs only to Runner
-import type {AgentOptions as ContractRegistration} from '@lychee-tools/contract';
 // @ts-expect-error execution context belongs only to Runner
 import type {ConversationToolContext as ContractContext} from '@lychee-tools/contract';
 // @ts-expect-error conversation execution has no budget configuration type
@@ -98,10 +96,9 @@ const inventory = defineService({ description: 'Synthetic', async createClient()
   save:{description:'Write',kind:'write',inputSchema:Type.Object({}, {additionalProperties:false}),outputSchema:Type.Integer()},
 } });
 const registry={data:inventory};
-const agent:AgentOptions<typeof registry>={name:'query',description:'Synthetic',expose:['data']};
-createConversationRunner({...options,services:registry,agent});
-// @ts-expect-error expose references the registry
-createConversationRunner({...options,services:registry,agent:{...agent,expose:['absent']}});
+createConversationRunner({...options,services:registry});
+// @ts-expect-error auxiliary tool exposure is configured solely by the registry
+createConversationRunner({...options,services:registry,agent:{expose:['data']}});
 declare const scoped: ConversationToolContext<typeof registry>;
 scoped.clients.data.lookup({}) satisfies Promise<number>;
 // @ts-expect-error write operations are not part of the read view

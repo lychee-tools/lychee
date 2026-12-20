@@ -64,7 +64,6 @@ export interface ConversationRunnerOptions<S extends ServiceDefinitions = Servic
   chatService: Service<ChatModel, E>;
   services: S & { readonly chat?: never };
   tools: readonly ConversationTool<NoInfer<S>>[];
-  agent?: AgentOptions<NoInfer<S>>;
   toolAudit?: ToolAuditPolicy;
 }
 export interface ToolAuditPolicy {
@@ -87,23 +86,6 @@ export interface ConversationToolContext<S extends ServiceDefinitions = ServiceD
   readonly jobs: Pick<JobRunner, "listJobs" | "listRunResults" | "getRunResult" | "subscribeRecords">;
 }
 export type ToolArguments = { [key: string]: JsonValue };
-export interface AgentSourcePolicy {
-  readonly unavailableMessage?: string;
-}
-export interface SourceLimit {
-  readonly maxInFlight: number;
-  readonly overflowMessage: string;
-}
-export interface AgentOptions<S extends ServiceDefinitions = ServiceDefinitions> {
-  name: string;
-  description: string;
-  expose: readonly Extract<keyof S, string>[];
-  sources?: Partial<Record<Extract<keyof S, string>, AgentSourcePolicy>>;
-  /** Fixed host wall-clock budget, including nested waits. Default 30,000 ms. */
-  timeoutMs?: number;
-  sourceLimits?: Partial<Record<Extract<keyof S, string>, SourceLimit>>;
-  sourceInstructions?: readonly string[];
-}
 export interface ConversationTool<S extends ServiceDefinitions = ServiceDefinitions> {
   name: string;
   description: string;

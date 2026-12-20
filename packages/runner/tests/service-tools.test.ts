@@ -4,9 +4,11 @@ import test from "node:test";
 import { Type } from "typebox";
 import { defineService } from "@lychee-tools/contract";
 import { captureOperationRegistry } from "../conversation/operations.ts";
-import { agentBindingFor, AgentInvocation } from "../conversation/agent-binding.ts";
-import type { ConversationToolContext } from "../index.ts";
-import { capturedFixtureTools, fixtureAgent } from "./conversation/fixtures.ts";
+import { writeBindingFor, WriteInvocation } from "../conversation/write-binding.ts";
+import { captureConversationConfig } from "../conversation/config.ts";
+import { createConversationRunner, type ConversationTool, type ConversationToolContext } from "../index.ts";
+import { capturedFixtureTools } from "./conversation/operation-fixtures.ts";
+import { createChatService } from "./fixtures/chat.ts";
 import { code } from "./fixtures.ts";
 
 const empty = Type.Object({}, { additionalProperties: false });
@@ -16,15 +18,48 @@ const definition = { description: " Synthetic description — keep whitespace. "
   assert.fail("This factory must not run during capture");
 } };
 
+const options = { recordDirectory: "/private/synthetic", instructions: "Synthetic", chatService: createChatService(), tools: [] };
+
 test("ordered read/write inventory derives names only from the registered keys", async () => {
-  const { tools, declarations } = capturedFixtureTools({ archive: definition });
-  assert.deepEqual(tools.map(t => [t.name, t.kind]), [["query", "read"], ["archive_save", "write"], ["load_api", "read"]]);
-  assert.ok(declarations[0].description.includes(JSON.stringify(definition.description)));
-  assert.doesNotMatch(declarations[0].description, /"name":"save"/);
-  const result = await tools[2].execute({ module: "archive", methods: ["read"] }, {} as ConversationToolContext);
-  assert.deepEqual(JSON.parse(JSON.stringify(result)), { status: "completed", result: { module: "archive", type: "declarations", methods: [
+  const services = {
+    zebra: definition,
+    writer: { ...definition, operations: { save: write } },
+    alpha: { ...definition, description: "Another read module", operations: { read } },
+  };
+  const { tools, declarations } = captureConversationConfig({ ...options, services });
+  assert.deepEqual(tools.map(t => [t.name, t.kind]), [["run_code", "read"], ["zebra_save", "write"], ["writer_save", "write"], ["load_api", "read"]]);
+  const description = declarations[0].description;
+  assert.ok(description.includes(JSON.stringify([
+    { name: "zebra", description: definition.description }, { name: "alpha", description: services.alpha.description },
+  ])));
+  assert.doesNotMatch(description, /"name":"(?:save|writer)"/);
+  const result = await tools[3].execute({ module: "alpha", methods: ["read"] }, {} as ConversationToolContext);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), { status: "completed", result: { module: "alpha", type: "declarations", methods: [
     { name: "read", description: read.description, kind: "read", parameters: read.inputSchema, resultSchema: read.outputSchema },
   ] } });
+});
+
+test("programmatic Services and empty operation maps derive no tools", () => {
+  const { description, createClient } = definition;
+  const services = { "manual-service": { description, createClient }, "empty-service": { description, createClient, operations: {} } };
+  const { declarations } = captureConversationConfig({ ...options, services });
+  assert.deepEqual(declarations, []);
+  assert.throws(() => createConversationRunner({ ...options, services: { "invalid-prefix": { ...definition, operations: { save: write } } } }), code("INVALID_ARGUMENT"));
+});
+
+test("construction rejects the removed option, reserved host names and derived write collisions", () => {
+  const services = { archive: { ...definition, operations: { save: write } } };
+  const config = { ...options, services };
+  assert.throws(() => createConversationRunner({ ...config, ...{ agent: undefined } }), code("INVALID_ARGUMENT"));
+  for (const name of ["run_code", "load_api", "archive_save"]) {
+    const tool: ConversationTool = { name, description: "Host tool", parameters: empty, resultSchema: {}, execute: () => assert.fail("Not executed") };
+    assert.throws(() => createConversationRunner({ ...config, tools: [tool] }), code("INVALID_ARGUMENT"), name);
+  }
+  assert.doesNotThrow(() => createConversationRunner(config));
+  const writer = (method: string) => ({ ...definition, operations: { [method]: write } });
+  for (const [service, method] of [["run", "code"], ["load", "api"]]) {
+    assert.throws(() => createConversationRunner({ ...options, services: { [service]: writer(method) } }), code("INVALID_ARGUMENT"));
+  }
 });
 
 test("Service and operation descriptions require nonblank well-formed Unicode and never invoke caller traps", () => {
@@ -39,7 +74,7 @@ test("Service and operation descriptions require nonblank well-formed Unicode an
     { ...definition, operations: hostile(definition.operations) },
     { ...definition, operations: Object.defineProperty({}, "read", { enumerable: true, get: trap }) },
     { ...definition, operations: { read: Object.defineProperty({ ...read }, "description", { enumerable: true, get: trap }) } }]) {
-    assert.throws(() => captureOperationRegistry({ source: bad }, fixtureAgent(["source"])), code("INVALID_ARGUMENT"));
+    assert.throws(() => captureOperationRegistry({ source: bad }), code("INVALID_ARGUMENT"));
   }
   assert.equal(traps, 0);
 });
@@ -50,12 +85,12 @@ test("write receiver and immutable operation schema survive mutation; one exact 
   let calls = 0;
   const receiver = { save(args: object) { assert.equal(this, receiver); assert.ok(Object.isFrozen(args)); return ++calls; }, async [Symbol.asyncDispose]() {} };
   const service = defineService({ description: "Synthetic writer", operations: { save: operation }, async createClient() { return receiver; } });
-  const [tool] = capturedFixtureTools({ counter: service }).tools, binding = agentBindingFor(tool)!;
+  const [tool] = capturedFixtureTools({ counter: service }).tools, binding = writeBindingFor(tool)!;
   assert.equal(binding.method.authority, operation);
   Reflect.set(schema, "additionalProperties", true); operation.description = "Late change";
   const context = {} as ConversationToolContext;
   await assert.rejects(async () => tool.execute({}, context), code("INVALID_ARGUMENT"));
-  const scope = new AgentInvocation(binding, {}, () => {}, async () => {}, async () => {});
+  const scope = new WriteInvocation(binding, {}, () => {}, async () => {}, async () => {});
   scope.attach(context);
   scope.addTargets("counter", new Map([["save", { owner: binding.owner, authority: operation, receiver, method: receiver.save as (...args: unknown[]) => unknown }]]));
   assert.equal((await tool.execute({}, context)).result, 1);
@@ -68,14 +103,11 @@ test("construction rejects malformed operations and tool name collisions but adm
   for (const operations of [{ [Symbol.asyncDispose]: write }, { save: { ...write, inputSchema: Type.String() } }, { save: { ...write, outputSchema: null } },
     { save: { ...write, inputSchema: Type.Unsafe({ type: "object", properties: { field: { type: "invalid" } } }) } }, { save: { ...write, execute: () => {} } },
     { [Symbol("save")]: write }, { "save\n": write }]) {
-    assert.throws(() => captureOperationRegistry({ archive: { ...definition, operations } }, fixtureAgent(["archive"])), code("INVALID_ARGUMENT"));
+    assert.throws(() => captureOperationRegistry({ archive: { ...definition, operations } }), code("INVALID_ARGUMENT"));
   }
   const inputSchema = Type.Record(Type.String(), Type.String());
   const { declarations: [dictionary] } = capturedFixtureTools({ archive: { ...definition, operations: { save: { ...write, inputSchema } } } });
   assert.deepEqual(structuredClone(dictionary.parameters), structuredClone(inputSchema));
   assert.equal(dictionary.strict, undefined);
-  for (const options of [fixtureAgent(["wrong"]), fixtureAgent(["archive", "archive"]), fixtureAgent(["archive"], { name: "archive_save" }), fixtureAgent(["archive"], { name: "load_api" })]) {
-    assert.throws(() => capturedFixtureTools({ archive: definition }, options), code("INVALID_ARGUMENT"));
-  }
   assert.throws(() => capturedFixtureTools({ foo_bar: { ...definition, operations: { save: write } }, foo: { ...definition, operations: { bar_save: write } } }), code("INVALID_ARGUMENT"));
 });

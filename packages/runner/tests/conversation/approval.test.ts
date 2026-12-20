@@ -246,7 +246,7 @@ for (const boundary of ["parked", "approval", "committed"] as const) test(`resta
   const prefix = rows.slice(0, index + 1);
   await conversationTesting.releaseOwner(await realpath(f.recordDirectory));
   await writeFile(path, recordsJsonl(prefix) + '{"partial":', { mode: 0o600 });
-  const runner = createConversationRunner({ ...f.options, agent: undefined, tools: [] }), before = await readFile(path), ledgerBefore = await readFile(f.ledgerFile);
+  const runner = createConversationRunner({ ...f.options, tools: [] }), before = await readFile(path), ledgerBefore = await readFile(f.ledgerFile);
   await runner.rebuildConversationResults();
   const readonly = await snapshot(runner, runId); assert.equal(readonly.status, "running"); assert.equal(readonly.pendingApprovals, undefined);
   assert.deepEqual(await readFile(path), before); const calls = model.calls.length;

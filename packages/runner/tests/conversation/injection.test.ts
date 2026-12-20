@@ -35,7 +35,7 @@ test("Conversation captures independent definitions; client receiver, disposal a
   const services = { first, "counter \u{1F9EE}": { description: "Synthetic scoped test service.",
     async createClient() { observed.push("second"); return sharedClient; }, ...reduce,
   }, number: { description: "Synthetic scoped test service.", async createClient() { return sharedClient; }, async summarizeAudit() { return 7; } } } satisfies ServiceDefinitions;
-  const runner = createConversationRunner({ ...injectedOptions(f.options), agent: undefined, services, tools: [{
+  const runner = createConversationRunner({ ...injectedOptions(f.options), services, tools: [{
     name: "lookup", description: "Synthetic injected read", parameters: noArguments, resultSchema: { type: "number" },
     async execute(_args, { clients }) {
       assert.deepEqual(Object.keys(clients.first), ["inspect"]);
@@ -83,7 +83,7 @@ test("Conversation tool scopes skip missing disposal and accept a non-enumerable
   const nonenumerable = Object.defineProperty({}, Symbol.asyncDispose, { value: async function(this: object) {
     assert.equal(this, nonenumerable); disposed++;
   } });
-  const runner = createConversationRunner({ ...injectedOptions(f.options), agent: undefined, services: {
+  const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
     missing: { description: "Resource-free.", async createClient() { return { read() { return 1; } }; } },
     nonenumerable: { description: "Non-enumerable disposer.", async createClient() { return nonenumerable; } },
   }, tools: [{ name: "probe", description: "Read scope", parameters: noArguments, resultSchema: { type: "number" },
@@ -103,7 +103,7 @@ for (const target of ["conversation file", "writer lock"] as const)
     const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>(), done = Promise.withResolvers<void>();
     let starts = 0;
     t.after(() => resume.resolve());
-    const runner = createConversationRunner({ ...injectedOptions(f.options), agent: undefined, services: {
+    const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
       synthetic: { description: "Synthetic scoped test service.", async createClient() { return { async query() { starts++; return true; }, async [Symbol.asyncDispose]() {} }; } },
     }, tools: [{ name: "lookup", description: "Read synthetic data", parameters: noArguments, resultSchema: { type: "boolean" },
       async execute(_args, { clients }) {
@@ -140,8 +140,7 @@ test("a QuickJS deadline closes a nested client read still waiting for the real 
   const services = { bridge: { description: "Synthetic Service", operations: { query: operation("read", "Read", noArguments, { type: "boolean" }) }, async createClient() {
     return { async query() { starts++; return true; }, async [Symbol.asyncDispose]() {} };
   } } };
-  const runner = createConversationRunner({ ...injectedOptions(f.options), services, tools: [],
-    agent: { name: "run_code", description: "Synthetic ownership wait", expose: ["bridge"], timeoutMs: 2000 } });
+  const runner = createConversationRunner({ ...injectedOptions(f.options), services, tools: [] });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "deadline", data: {
     name: "run_code", arguments: { title: "Synthetic deadline", code: "return await bridge.query({});" },
   } }] } : answer();
@@ -156,7 +155,7 @@ test("a QuickJS deadline closes a nested client read still waiting for the real 
     assert.ok(queued, "The turn ended before the nested ownership check reached the file queue");
     assert.equal(starts, 0, "the queued ownership check has not started the dependency");
     // Fire the SDK timer while the ownership check is still queued, then allow it to recheck.
-    t.mock.timers.tick(2000);
+    t.mock.timers.tick(600_000);
     release.resolve();
     await ended;
   } finally {
@@ -174,7 +173,7 @@ test("stop during an admitted factory disposes the obtained client and never ope
   const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   let disposed = 0;
   t.after(() => finish.resolve());
-  const runner = createConversationRunner({ ...injectedOptions(f.options), agent: undefined, services: {
+  const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
     first: { description: "Synthetic scoped test service.", async createClient() { entered.resolve(); await finish.promise; return { async [Symbol.asyncDispose]() { disposed++; } }; } },
     second: { description: "Synthetic scoped test service.", async createClient() { return assert.fail("later factory opened after stop"); } },
   }, tools: [{ name: "lookup", description: "Synthetic", parameters: noArguments, resultSchema: {},
