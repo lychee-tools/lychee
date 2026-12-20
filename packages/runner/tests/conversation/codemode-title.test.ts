@@ -1,4 +1,4 @@
-import { sandboxTool } from "./operation-fixtures.ts";
+import { capturedFixtureTools, operation } from "./operation-fixtures.ts";
 import { jsonObject } from "../record-view.ts";
 /** Title is same-call model intent text, never executable guest input or a length-based query gate. */
 import assert from "node:assert/strict";
@@ -11,8 +11,11 @@ import type { JsonValue } from "@lychee-tools/contract";
 import { type ConversationToolContext, answer, conversationFixture, conversationRows, createConversationRunner, isToolResult, modelFixture, send, snapshot, until } from "./fixtures.ts";
 
 test("title/code admission, unchanged model-call count and code-only SDK execution retain original titles everywhere", async t => {
-  const model = modelFixture(t), tool = sandboxTool({}, { name: "query" });
-  const f = await conversationFixture(t, { tools: [tool] });
+  const model = modelFixture(t);
+  const data = { description: "Synthetic read Service", operations: { read: operation("read", "Read", { type: "object" }, {}) },
+    async createClient() { return { read: () => null }; } };
+  const { tools: [tool] } = capturedFixtureTools({ data });
+  const f = await conversationFixture(t, { configureServices: () => ({ data }) });
   const titles = ["", " \n ", "R", "R".repeat(100), "Review todo items", "  Review\nraw records 😀e\u0301𠮷  ", "throw new Error('TITLE_MUST_NOT_EXECUTE');"];
   const code = "return typeof title;", valid = titles.map(title => ({ title, code }));
   const invalid: Record<string, JsonValue>[] = [{ code }, { title: null, code }, { title: 1, code }, { title: "Inspect", code, extra: false }];
@@ -21,7 +24,7 @@ test("title/code admission, unchanged model-call count and code-only SDK executi
     executed.push(args[0]); return Reflect.apply(execute, this, args);
   });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: args.map((arguments_, index) => ({
-    type: "tool.request", callId: `code_${index}`, data: { name: "query", arguments: arguments_ },
+    type: "tool.request", callId: `code_${index}`, data: { name: "run_code", arguments: arguments_ },
   })) } : answer();
   const { runId } = await send(f.runner, { text: "Synthetic title admission" });
   const view = await until(f.runner, runId, value => value.status === "idle"), results = view.messages.filter(isToolResult);

@@ -8,7 +8,7 @@ import { renderCodeDeclarations } from "../../conversation/codemode/tool.ts";
 import { compileToolSchema } from "../../conversation/tools.ts";
 import { conversationTesting } from "../../conversation/runner.ts";
 import { documentation } from "../fixtures/operation-docs.ts";
-import { capturedFixtureTools, fixtureAgent, operation } from "./operation-fixtures.ts";
+import { capturedFixtureTools, operation } from "./operation-fixtures.ts";
 import { answer, conversationFixture, createConversationRunner, modelFixture, noArguments, send, until, type ConversationToolContext } from "./fixtures.ts";
 
 const context = {} as ConversationToolContext;
@@ -27,7 +27,7 @@ function service() {
   }, async createClient() { assert.fail("Documentation must never open the Service"); } };
 }
 function assemble(recordsAlias = service()) {
-  const { tools, declarations } = capturedFixtureTools({ recordsAlias }, fixtureAgent(["recordsAlias"], { name: "run_code" }));
+  const { tools, declarations } = capturedFixtureTools({ recordsAlias });
   return { tools, declarations, loader: tools.find(t => t.name === "load_api")!, code: tools[0] };
 }
 
@@ -90,8 +90,8 @@ test("documentation batches have an explicit independent byte budget and never t
 });
 
 test("eager SDK renderer keeps standalone read declarations", () => {
-  const { agent } = captureOperationRegistry({ recordsAlias: service() }, fixtureAgent(["recordsAlias"]));
-  const rendered = renderCodeDeclarations(agent!);
+  const { operationSources } = captureOperationRegistry({ recordsAlias: service() });
+  const rendered = renderCodeDeclarations(operationSources);
   assert.match(rendered, /declare const recordsAlias/);
   assert.match(rendered, /ready\(args: \{\}\): Promise<number>/);
   assert.doesNotMatch(rendered, /save\(args:/);
@@ -103,7 +103,7 @@ test("execution before load and restart use the fixed inventory; documentation i
   const ready = service().operations.ready;
   const recordsAlias = { description: "Synthetic records", operations: { ready },
     async createClient() { creates++; return { ready() { executions++; return 7; }, async [Symbol.asyncDispose]() {} }; } };
-  const f = await conversationFixture(t, { agent: fixtureAgent(["recordsAlias"], { name: "run_code" }), configureServices: () => ({ recordsAlias }) });
+  const f = await conversationFixture(t, { configureServices: () => ({ recordsAlias }) });
   model.reply = () => {
     const turn = model.calls.length;
     if (turn === 1) return { status: "completed", output: [{ type: "tool.request", callId: "before-load", data: { name: "run_code", arguments: { title: "Synthetic read", code: "return await recordsAlias.ready({});" } } }] };

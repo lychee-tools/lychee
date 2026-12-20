@@ -10,16 +10,16 @@ import type { ConversationToolResult } from "./contracts.ts";
 import type { CapturedOperation, CapturedOperationSource } from "./operations.ts";
 import type { ServiceDefinitions } from "../types.ts";
 
-export type AgentBinding = Readonly<{ name: string; owner: CapturedOperationSource; method: CapturedOperation }>;
+export type WriteBinding = Readonly<{ name: string; owner: CapturedOperationSource; method: CapturedOperation }>;
 export type WriteTarget = Readonly<{ owner: CapturedOperationSource; receiver: object; method: (...args: unknown[]) => unknown; authority: object }>;
 const sameJson = (a: unknown, b: unknown) => fingerprint(a as JsonValue) === fingerprint(b as JsonValue);
-const bindings = new WeakMap<ConversationTool["execute"], AgentBinding>();
-const invocations = new WeakMap<object, AgentInvocation>();
+const bindings = new WeakMap<ConversationTool["execute"], WriteBinding>();
+const invocations = new WeakMap<object, WriteInvocation>();
 
-export function registerAgentBinding(execute: ConversationTool["execute"], binding: AgentBinding): void {
+export function registerWriteBinding(execute: ConversationTool["execute"], binding: WriteBinding): void {
   argument(!bindings.has(execute)); bindings.set(execute, Object.freeze(binding));
 }
-export function agentBindingFor<S extends ServiceDefinitions>(tool: ConversationTool<S>): AgentBinding | undefined {
+export function writeBindingFor<S extends ServiceDefinitions>(tool: ConversationTool<S>): WriteBinding | undefined {
   const binding = bindings.get(tool.execute as ConversationTool["execute"]);
   if (!binding) return undefined;
   argument(tool.name === binding.name && tool.kind === "write"
@@ -38,17 +38,17 @@ export function methodValue(receiver: object, name: string): (...args: unknown[]
   return descriptor.value;
 }
 /** One current call, one resolved receiver/function, one exact argument fingerprint and one attempt. */
-export class AgentInvocation {
+export class WriteInvocation {
   private accepting = true;
   private context?: ConversationToolContext;
   private attempted = false;
-  private readonly binding: AgentBinding | undefined;
+  private readonly binding: WriteBinding | undefined;
   private readonly original: ToolArguments;
   private readonly admit: () => void;
   private readonly checkOwner: () => Promise<void>;
   private readonly targets = new Map<string, ReadonlyMap<string, WriteTarget>>();
   private readonly report: (cause: unknown) => Promise<void>;
-  constructor(binding: AgentBinding | undefined, original: ToolArguments, admit: () => void,
+  constructor(binding: WriteBinding | undefined, original: ToolArguments, admit: () => void,
     checkOwner: () => Promise<void>, report: (cause: unknown) => Promise<void>) {
     this.binding = binding; this.original = original; this.admit = admit; this.checkOwner = checkOwner; this.report = report;
   }
@@ -58,10 +58,10 @@ export class AgentInvocation {
   addTargets(source: string, targets: ReadonlyMap<string, WriteTarget>): void { this.targets.set(source, targets); }
   close(): void { this.accepting = false; }
   private check(): void {
-    if (!this.accepting) throw new RunnerError("CONTEXT_CLOSED", "conversation.agent_method");
+    if (!this.accepting) throw new RunnerError("CONTEXT_CLOSED", "conversation.write_method");
     this.admit();
   }
-  async invoke(binding: AgentBinding, context: ConversationToolContext, value: unknown, validate: (value: unknown) => boolean,
+  async invoke(binding: WriteBinding, context: ConversationToolContext, value: unknown, validate: (value: unknown) => boolean,
     capture: (value: unknown) => ConversationToolResult): Promise<ConversationToolResult> {
     this.check();
     argument(!this.attempted); this.attempted = true;
@@ -84,7 +84,7 @@ export class AgentInvocation {
     return capture(resolved);
   }
 }
-export async function invokeAgentBinding(binding: AgentBinding, context: ConversationToolContext, value: unknown,
+export async function invokeWriteBinding(binding: WriteBinding, context: ConversationToolContext, value: unknown,
   validate: (value: unknown) => boolean, capture: (value: unknown) => ConversationToolResult): Promise<ConversationToolResult> {
   const invocation = invocations.get(context);
   argument(invocation);

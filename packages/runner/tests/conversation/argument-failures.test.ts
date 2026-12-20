@@ -1,5 +1,5 @@
 import { parametersFixture } from "./operation-fixtures.ts";
-import { fixtureAgent, operation } from "./operation-fixtures.ts";
+import { operation } from "./operation-fixtures.ts";
 /** Runtime argument capture, exact invalid-argument evidence and continued admission. */
 import assert from "node:assert/strict";
 import { readFile,realpath } from "node:fs/promises";
@@ -65,11 +65,11 @@ test("invalid native write and CodeMode script do not bind services or gain a pr
   const model=modelFixture(t);let auxiliaryFactories=0,bindings=0;const actual=llmClient.create;
   const replace=t.mock.method(llmClient,"create",(...args:Parameters<typeof actual>)=>{auxiliaryFactories++;return Reflect.apply(actual,undefined,args);});
   const seen:unknown[]=[];
-  const f=await conversationFixture(t,{ agent: fixtureAgent(["probe"]), configureServices: services => ({ ...services, probe: {
+  const f=await conversationFixture(t,{ configureServices: services => ({ ...services, probe: {
     description: "Synthetic probe", operations: { read: operation("read", "Read", noArguments, {type:"boolean"}) },
     async createClient() { return { read() { bindings++; return true; }, async [Symbol.asyncDispose]() {} }; },
   } }), tools:[tool("write",input=>{seen.push(input);return {status:"completed",result:true};})]});
-  model.reply=()=>model.calls.length===1?{status:"completed",output:[call("invalid-write"),call("invalid-code",{code:1},"query")]}
+  model.reply=()=>model.calls.length===1?{status:"completed",output:[call("invalid-write"),call("invalid-code",{code:1},"run_code")]}
     :model.calls.length===2?{status:"completed",output:[call("corrected",good)]}:answer();
   const {runId}=await send(f.runner,{text:"Synthetic"});
   const parked=await until(f.runner,runId,v=>v.pendingApprovals?.includes("corrected")===true);

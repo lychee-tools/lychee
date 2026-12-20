@@ -12,7 +12,7 @@ import type { ConversationConfig } from "./config.ts";
 import { conversationJson } from "./json.ts";
 import { ConversationFile } from "./files.ts";
 import { conversationFailureMessages as notices, sameConversationJson, type ConversationPayload } from "./state.ts";
-import { methodValue } from "./agent-binding.ts";
+import { methodValue } from "./write-binding.ts";
 import { bindConversationServices } from "./services.ts";
 import { sameCallIds } from "./decision.ts";
 import { diagnostic } from "../diagnostic.ts";

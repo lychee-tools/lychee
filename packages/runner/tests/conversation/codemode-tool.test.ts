@@ -1,6 +1,6 @@
 import { captureOperationRegistry } from "../../conversation/operations.ts";
 import { renderCodeDeclarations } from "../../conversation/codemode/tool.ts";
-import { fixtureAgent, sandboxTool } from "./operation-fixtures.ts";
+import { sandboxTool } from "./operation-fixtures.ts";
 import { documentation } from "../fixtures/operation-docs.ts";
 /** CodeMode capture for real host declarations, without binding or executing a client. */
 import assert from "node:assert/strict";
@@ -11,17 +11,17 @@ import { captureTools } from "../../conversation/tools.ts";
 import { projectChatOutput } from "../../conversation/chat-projection.ts";
 
 const storage = fixtureStorage("/private/synthetic.yaml"), ledger = createLedgerService();
-const services = { storage, ledger }, settings = fixtureAgent(["storage", "ledger"], { name: "run_code" });
+const services = { storage, ledger };
 const storageDocs = { description: storage.description, methods: documentation(storage.operations) };
-test("eager SDK renderer lists only selected read declarations", () => {
-  const rendered = renderCodeDeclarations(captureOperationRegistry(services, settings).agent!);
+test("eager SDK renderer lists only registered read declarations", () => {
+  const rendered = renderCodeDeclarations(captureOperationRegistry(services).operationSources);
   assert.match(rendered, /declare const storage/);
   assert.match(rendered, /declare const ledger/);
   assert.doesNotMatch(rendered, /applyChanges/);
 });
 
 test("native function call preserves Unicode title and code; a titleless proposal is recorded but not admitted", () => {
-  const declaration = sandboxTool({}, { name: "run_code" });
+  const declaration = sandboxTool();
   const { tools } = captureTools([declaration]);
   const args = { title: "  Review\nraw records 😀e\u0301  ", code: "const text = `<script>literal</script>`;\nreturn text;" };
   const batch = projectChatOutput([

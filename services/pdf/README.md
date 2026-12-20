@@ -6,7 +6,7 @@ Validate and derive PDFs under a host-selected directory on **macOS and Linux, u
 import { createPdfService } from "@lychee-tools/service-pdf";
 
 const pdf = createPdfService("/home/operator/documents");
-// In Runner: services: { pdf }, agent: { ..., expose: ["pdf"] }
+// In Runner: services: { pdf }
 ```
 
 The factory resolves the absolute POSIX root once and pins its resolved directory path and identity, including when the configured root is reached through a symlink. Afterwards, file paths are relative to that directory. Each segment is well-formed Unicode, nonempty, no more than 255 UTF-8 bytes, and excludes `.`, `..`, control and format characters. Paths use `/` and may include existing subdirectories. Sources are regular files; the service checks path components with `lstat` and rejects symlink traversal on a best-effort basis. Use file names and directories controlled by trusted writers: the path checks do not make the service a sandbox against concurrent replacements.

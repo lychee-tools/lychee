@@ -109,13 +109,12 @@ function fixtureServices(ledgerFile?: string, gmailAccount?: string) {
   };
 }
 export type FixtureServices = ReturnType<typeof fixtureServices>;
-export type ConversationRunnerOptions = Omit<RunnerOptions<FixtureServices>, "chatService" | "services" | "agent"> & {
+export type ConversationRunnerOptions = Omit<RunnerOptions<FixtureServices>, "chatService" | "services"> & {
   ledgerFile?: string; gmailAccount?: string;
-  agent?: import("../../index.ts").AgentOptions;
   configureServices?: (services: FixtureServices) => ServiceDefinitions;
 };
 export function injectedOptions(options: ConversationRunnerOptions): RunnerOptions<FixtureServices, FixtureChatAuditEntry> {
-  const { ledgerFile, gmailAccount, configureServices, agent, ...rest } = options;
+  const { ledgerFile, gmailAccount, configureServices, ...rest } = options;
   const defaults = fixtureServices(ledgerFile, gmailAccount);
   // Tool-level fixtures expose only read methods outside the registered synthetic write.
   function programmatic(): ServiceDefinitions {
@@ -137,17 +136,15 @@ export function injectedOptions(options: ConversationRunnerOptions): RunnerOptio
       } } }),
     };
   }
-  const services = configureServices ? configureServices(defaults) : agent ? defaults : programmatic();
-  return { ...rest, services: services as FixtureServices, chatService: createChatService(),
-    ...(agent ? { agent: agent as RunnerOptions<FixtureServices>["agent"] } : {}) };
+  const services = configureServices ? configureServices(defaults) : programmatic();
+  return { ...rest, services: services as FixtureServices, chatService: createChatService() };
 }
 export const stage2Services = {
   chat: { summarizeAudit: summarizeChatAudit }, llm: { summarizeAudit: summarizeLlmAudit }, storage: { summarizeAudit: summarizeStorageAudit },
 };
 export type ConversationTool = import("../../index.ts").ConversationTool<FixtureServices>;
 export type ConversationToolContext = import("../../index.ts").ConversationToolContext<FixtureServices>;
-export type AgentOptions = import("../../index.ts").AgentOptions;
-export { capturedFixtureTools, fixtureAgent } from "./operation-fixtures.ts";
+export { capturedFixtureTools } from "./operation-fixtures.ts";
 export async function conversationFixture(t: TestContext, options: Partial<ConversationRunnerOptions> = {}) {
   const parent = await realpath(await mkdtemp(join(tmpdir(), "runner-conversations-"))), recordDirectory = join(parent, "history"), ledgerFile = join(parent, "ledger.yaml");
   await writeFile(ledgerFile, JSON.stringify({ procurements: [], transactions: [], fulfillments: [] }), { mode: 0o600 });

@@ -80,7 +80,7 @@ test("RECORDS.md states contracts, not system-call level implementation details"
 test("Runner TypeScript examples use the Runner entry and Service contract", () => {
   const jobTypes = ["JobRunSummary", "ServiceDefinitions", "ClientsOf", "SummaryOf", "Job", "JobClients", "Logger", "JobRunner", "JobRecord", "RunResultFields", "JobRunResult", "JobSummary", "RunFailure", "ListJobsOptions", "ListRunResultsOptions", "RebuildJobResultsOptions"];
   const serviceTypes = ["SummarizeAudit", "Service", "AuditCallback", "JsonValue"];
-  const conversationTypes = ["ConversationRunner", "ConversationRunnerOptions", "Conversation", "ConversationTool", "ConversationToolContext", "ConversationToolResult", "AgentOptions", "ToolDecision", "ConversationRecord", "ConversationRunResult", "ConversationErrorCode", "ConversationSummary"];
+  const conversationTypes = ["ConversationRunner", "ConversationRunnerOptions", "Conversation", "ConversationTool", "ConversationToolContext", "ConversationToolResult", "ToolDecision", "ConversationRecord", "ConversationRunResult", "ConversationErrorCode", "ConversationSummary"];
   const files = new Map<string, string>(), examples = blocks.filter(block => block.language === "ts");
   for (const { name, index, code } of examples) {
     const source = ts.createSourceFile("example.ts", code, ts.ScriptTarget.Latest, true), declared = new Set<string>();

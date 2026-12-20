@@ -1,9 +1,9 @@
 import { parametersFixture } from "./operation-fixtures.ts";
 import type { JSONSchema7 as ParametersSchema } from "json-schema";
-import { capturedFixtureTools, operation, fixtureAgent } from "./operation-fixtures.ts";
+import { capturedFixtureTools, operation } from "./operation-fixtures.ts";
 import { captureOperationRegistry } from "../../conversation/operations.ts";
-import { assembleAgentTools } from "../../conversation/agent-tools.ts";
-import { AgentInvocation, agentBindingFor, methodValue } from "../../conversation/agent-binding.ts";
+import { assembleServiceTools } from "../../conversation/service-tools.ts";
+import { WriteInvocation, writeBindingFor, methodValue } from "../../conversation/write-binding.ts";
 import { decisionFields, outcomeFields } from "./fixture-fields.ts";
 import type { ConversationRecordOf as RecordOf } from "../record-view.ts";
 import { send, submitDecision, isToolResult } from "./fixtures.ts";
@@ -25,7 +25,7 @@ function sample(kind: "read" | "write", parameters: ParametersSchema = params) {
 }
 
 test("composition retains strict TypeBox parameters and one native result hint across repeated capture", () => {
-  const tools = assembleAgentTools(captureOperationRegistry({ sample: sample("read"), writer: sample("write") }, fixtureAgent(["sample", "writer"])).agent!);
+  const tools = assembleServiceTools(captureOperationRegistry({ sample: sample("read"), writer: sample("write") }).operationSources);
   assert.equal(tools.length, 3);
   assert.equal(tools[2].name, "load_api");
   for (const tool of tools) assert.ok(!tool.description.includes(heading));
@@ -64,10 +64,10 @@ test("generated write adapter validates raw results against full business constr
   const writer = { description: "Synthetic writer", operations: { save: operation("write", "Save", noArguments,
     { type: "object", properties: { code: { type: "string", pattern: "^[A-Z]+$" } }, required: ["code"], additionalProperties: false }) },
     async createClient() { return receiver; } };
-  const [tool] = capturedFixtureTools({ writer }).tools, binding = agentBindingFor(tool)!;
+  const [tool] = capturedFixtureTools({ writer }).tools, binding = writeBindingFor(tool)!;
   const invoke = async () => {
     const context = {} as import("../../index.ts").ConversationToolContext;
-    const scope = new AgentInvocation(binding, {}, () => {}, async () => {}, async () => {});
+    const scope = new WriteInvocation(binding, {}, () => {}, async () => {}, async () => {});
     scope.attach(context);
     scope.addTargets("writer", new Map([["save", { owner: binding.owner, authority: binding.method.authority, receiver, method: methodValue(receiver, "save") }]]));
     try { return await tool.execute({}, context); } finally { scope.close(); }
@@ -81,7 +81,7 @@ test("generated write adapter validates raw results against full business constr
 });
 
 test("full native call ID including opaque suffix is the approval key and empty reasons stay in the decision and review, not the business result", async t => {
-  const model = modelFixture(t), f = await conversationFixture(t, { agent: fixtureAgent(["sample"]), configureServices: () => ({ sample: sample("write", noArguments) }) });
+  const model = modelFixture(t), f = await conversationFixture(t, { configureServices: () => ({ sample: sample("write", noArguments) }) });
   const callId = "native-id-opaque-suffix";
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId, data: { name: "sample_inspect", arguments: {} } }] } : answer();
   const { runId } = await send(f.runner, { text: "A" });

@@ -12,7 +12,7 @@ import { ConversationFile } from "../../conversation/files.ts";
 import type { ConversationToolContext } from "../../index.ts";
 import { code } from "../fixtures.ts";
 import { answer, conversationFixture, conversationRows, modelFixture, noArguments, send, until } from "./fixtures.ts";
-import { capturedFixtureTools, fixtureAgent, operation, sandboxTool, scopedFixtureClients } from "./operation-fixtures.ts";
+import { capturedFixtureTools, operation, sandboxTool, scopedFixtureClients } from "./operation-fixtures.ts";
 
 function context(clients: Record<string, object> = {}) {
   const controller = new AbortController(), logs: { message: string; data?: JsonValue }[] = [];
@@ -26,10 +26,10 @@ function service(lookup: (input: never) => unknown, input: JSONSchema7 = noArgum
   return { description: "Synthetic data query", operations: { lookup: operation("read", "Read synthetic data", input, output) },
     async createClient() { return { lookup, async [Symbol.asyncDispose]() {} }; } };
 }
-function setup(lookup: (input: never) => unknown, input?: JSONSchema7, output?: JSONSchema7, timeoutMs?: number) {
+function setup(lookup: (input: never) => unknown, input?: JSONSchema7, output?: JSONSchema7) {
   const f = context({ data: { lookup } });
   const services = { data: service(lookup, input, output) };
-  const tool = sandboxTool(services, timeoutMs === undefined ? {} : { timeoutMs });
+  const tool = sandboxTool(services);
   const run = async (js: string) => structuredClone(await tool.execute({ title: "Synthetic query", code: js }, f.scope));
   return { ...f, services, tool, run };
 }
@@ -44,9 +44,8 @@ test("metadata is captured without factories, schema snapshots are immutable and
   const f = setup(({ n }: { n: number }) => { calls++; return n; }, input, output);
   const data = f.services.data, original = data.createClient;
   data.createClient = async () => { creates++; return original(); };
-  const options = fixtureAgent(["data"]);
-  const { agent, operationSources } = captureOperationRegistry(f.services, options);
-  assert.match(renderCodeDeclarations(agent!), /lookup\(args: \{[\s\S]*n: number;[\s\S]*\}\): Promise<number>/);
+  const { operationSources } = captureOperationRegistry(f.services);
+  assert.match(renderCodeDeclarations(operationSources), /lookup\(args: \{[\s\S]*n: number;[\s\S]*\}\): Promise<number>/);
   const snapshot = operationSources.data.methods[0];
   assert.ok(Object.isFrozen(snapshot.parameters.properties!.n));
   Reflect.set(data.operations.lookup.inputSchema, "required", []);
@@ -57,15 +56,14 @@ test("metadata is captured without factories, schema snapshots are immutable and
   assert.equal(valueOf(await f.run("return await data.lookup({n:2});")), 2);
 });
 
-test("registration rejects duplicate, reserved and nonidentifier namespaces or methods with no descriptor traps", async () => {
+test("registration rejects reserved and nonidentifier namespaces or methods with no descriptor traps", async () => {
   let traps = 0;
   const trap = () => { traps++; throw new Error("must not run"); }, data = service(() => 1);
   const globals = valueOf(await program("return Object.getOwnPropertyNames(globalThis);"));
   assert(Array.isArray(globals));
   for (const name of [...globals.filter(n => typeof n === "string"), "not-valid", "data\n", "data\r", "data\r\n"] as string[]) {
-    assert.throws(() => captureOperationRegistry({ [name]: data }, fixtureAgent([name])), code("INVALID_ARGUMENT"), name);
+    assert.throws(() => captureOperationRegistry({ [name]: data }), code("INVALID_ARGUMENT"), name);
   }
-  assert.throws(() => captureOperationRegistry({ data }, fixtureAgent(["data", "data"])), code("INVALID_ARGUMENT"));
   for (const name of ["then", "prototype", "not-valid", "lookup\n", "lookup\r", "lookup\r\n"]) {
     assert.throws(() => captureOperationRegistry({ data: { ...data, operations: { [name]: data.operations.lookup } } }), code("INVALID_ARGUMENT"));
   }
@@ -79,7 +77,7 @@ test("registration rejects duplicate, reserved and nonidentifier namespaces or m
 test("a write is a separate native approval tool, never a sandbox method", async () => {
   const data = service(() => 1), write = { ...data.operations.lookup, kind: "write" as const };
   const services = { data: { ...data, operations: { ...data.operations, save: write } } };
-  assert.deepEqual(capturedFixtureTools(services).tools.map(t => [t.name, t.kind]), [["query","read"],["data_save","write"],["load_api","read"]]);
+  assert.deepEqual(capturedFixtureTools(services).tools.map(t => [t.name, t.kind]), [["run_code","read"],["data_save","write"],["load_api","read"]]);
   const tool = sandboxTool(services), f = context({ data: { lookup: () => 1, save: () => assert.fail("Sandbox write") } });
   const result = await tool.execute({ title: "Check read namespace", code: "try { await data.save({}); } catch (e) {return e.message;}" }, f.scope);
   assert.match(String(valueOf(result)), /data.save does not exist/);
@@ -133,7 +131,7 @@ for (const [label, returned] of [
 test("host inputs reject objects with executable descriptors and SDK exposes no private args in logs", async () => {
   let calls = 0, traps = 0;
   const f = setup(() => { calls++; return 1; });
-  const entry = captureOperationRegistry(f.services).operationSources.data, invocation = new CodeInvocation(f.scope, {});
+  const entry = captureOperationRegistry(f.services).operationSources.data, invocation = new CodeInvocation(f.scope);
   const tool = invocation.global(entry, entry.methods[0]);
   const trap = () => { traps++; throw new Error("trap"); };
   const cycle: { self?: object } = {};
@@ -156,30 +154,47 @@ test("guest output limit counts UTF-8 bytes and JSON escaping; heap limit stays 
   assert.equal(allocated.status, "failed"); assert.match(JSON.stringify(allocated), /out of memory/i);
 });
 
-for (const stop of [false, true]) test(`${stop ? "abort" : "timeout"} closes admission but drains the already admitted host callback`, async () => {
-  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
-  let calls = 0, settled = false;
-  const f = setup(async () => { calls++; entered.resolve(); await finish.promise; return 3; }, noArguments, { type: "number" }, stop ? 30_000 : 1000);
-  const pending = f.run("return await data.lookup({});").finally(() => { settled = true; });
-  await entered.promise;
-  if (stop) f.controller.abort(new Error("PRIVATE_ABORT_REASON"));
-  await new Promise(resolve => setTimeout(resolve, stop ? 50 : 1100));
-  assert.equal(settled, false); finish.resolve();
+for (const stop of [false, true]) test(`${stop ? "abort" : "600,000 ms timeout"} closes admission but drains the admitted callback`, { timeout: 30_000 }, async t => {
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>(), sandboxFailed = Promise.withResolvers<void>();
+  t.after(() => finish.resolve());
+  let calls = 0, settled = false, exceeded = false;
+  const f = setup(async () => { calls++; entered.resolve(); await finish.promise; return 3; }, noArguments, { type: "number" });
+  t.mock.method(f.scope.logger, "error", async () => { exceeded = true; sandboxFailed.resolve(); });
+  assert.match(f.tool.description, /600000 ms wall-clock/);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = f.run('// @options: {"timeout_ms":2000000}\nawait data.lookup({}); return await data.lookup({});')
+    .finally(() => { settled = true; });
+  try {
+    await Promise.race([entered.promise, pending.then(result => assert.fail(`Script settled before the host call: ${JSON.stringify(result)}`))]);
+    if (stop) f.controller.abort(new Error("PRIVATE_ABORT_REASON"));
+    else {
+      t.mock.timers.tick(599_999);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(exceeded, false);
+      t.mock.timers.tick(1);
+    }
+    await sandboxFailed.promise;
+    assert.equal(settled, false);
+  } finally { finish.resolve(); }
   const result = await pending;
-  assert.equal(result.status, "failed"); assert.equal(resultObject(result.result).code, stop ? "CODE_ABORTED" : "CODE_TIMEOUT");
-  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_ABORT_REASON/); assert.equal(calls, 1);
+  assert.equal(result.status, "failed");
+  const payload = resultObject(result.result);
+  assert.equal(payload.code, stop ? "CODE_ABORTED" : "CODE_TIMEOUT");
+  if (!stop) assert.match(String(payload.message), /600000 ms, including nested waits/);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_ABORT_REASON/);
+  assert.equal(calls, 1);
 });
 
 for (const stage of ["started", "finished"] as const) test(`method ${stage} logging fault is RECORDING_FAILED and halts the main model`, async t => {
   const model = modelFixture(t), append = ConversationFile.prototype.append;
   let injected = false, calls = 0;
   const data = service(() => ++calls);
-  const f = await conversationFixture(t, { agent: fixtureAgent(["data"]), configureServices: () => ({ data }) });
+  const f = await conversationFixture(t, { configureServices: () => ({ data }) });
   t.mock.method(ConversationFile.prototype, "append", async function (this: ConversationFile, ...args: Parameters<typeof append>) {
     if (!injected && JSON.stringify(args[0]).includes(`Code nested call ${stage}.`)) { injected = true; throw new Error("Synthetic log fault"); }
     return Reflect.apply(append, this, args);
   });
-  model.reply = () => ({ status: "completed", output: [{ type: "tool.request", callId: "query", data: { name: "query", arguments: {
+  model.reply = () => ({ status: "completed", output: [{ type: "tool.request", callId: "query", data: { name: "run_code", arguments: {
     title: "Check log failure", code: "try { await data.lookup({}); } catch {} try { await data.lookup({}); } catch {} return 1;",
   } } }] });
   const { runId } = await send(f.runner, { text: "Run query" });
@@ -191,8 +206,8 @@ for (const stage of ["started", "finished"] as const) test(`method ${stage} logg
 
 test("Runner persists nested facts without exposing full intermediate values to the model", async t => {
   const model = modelFixture(t), data = service(() => [{ id: 1, privateText: "PRIVATE_INTERMEDIATE" }]);
-  const f = await conversationFixture(t, { agent: fixtureAgent(["data"]), configureServices: () => ({ data }) });
-  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "query", data: { name: "query", arguments: {
+  const f = await conversationFixture(t, { configureServices: () => ({ data }) });
+  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "query", data: { name: "run_code", arguments: {
     title: "Read selected ids", code: "return (await data.lookup({})).map(row=>row.id);",
   } } }] } : answer();
   const { runId } = await send(f.runner, { text: "Run query" });

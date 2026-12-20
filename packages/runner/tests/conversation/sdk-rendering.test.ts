@@ -39,7 +39,7 @@ test("public factories pass full schemas and descriptions to SDK rendering and r
     }});
     const root=${JSON.stringify(runner)};
     const {captureOperationRegistry}=await import(root+'operations.ts');
-    const {assembleAgentTools}=await import(root+'agent-tools.ts');
+    const {assembleServiceTools}=await import(root+'service-tools.ts');
     const {renderCodeDeclarations}=await import(root+'codemode/tool.ts');
     const {captureTools}=await import(root+'tools.ts');
     const input={type:'object',description:'Input root purpose',properties:{
@@ -52,13 +52,12 @@ test("public factories pass full schemas and descriptions to SDK rendering and r
     const before=JSON.stringify({input,output});
     const inspect={description:'Whole method purpose',kind:'read',inputSchema:input,outputSchema:output};
     const write={description:'Synthetic write',kind:'write',inputSchema:{type:'object',properties:{},additionalProperties:false},outputSchema:output};
-    const options={name:'query',description:'Synthetic',expose:['ordinary']};
-    const {agent}=captureOperationRegistry({ordinary:{description:'Inspect or write synthetic objects.',operations:{inspect,write},async createClient(){binds++;assert.fail('No service factory');}}},options);
-    const tools=assembleAgentTools(agent); captureTools(tools);
+    const {operationSources}=captureOperationRegistry({ordinary:{description:'Inspect or write synthetic objects.',operations:{inspect,write},async createClient(){binds++;assert.fail('No service factory');}}});
+    const tools=assembleServiceTools(operationSources); captureTools(tools);
     assert.ok(!tools[0].description.includes('Field purpose'));
     const docs=tools.find(t=>t.name==='load_api').execute({module:'ordinary',methods:['inspect']},{});
     assert.deepEqual(JSON.parse(JSON.stringify(docs)).result.methods[0],{name:'inspect',description:inspect.description,kind:'read',parameters:input,resultSchema:output});
-    const standalone=renderCodeDeclarations(agent);
+    const standalone=renderCodeDeclarations(operationSources);
     const observed=globalThis.sdkObserved.find(x=>x.kind==='declarations').globals.find(x=>x.name==='ordinary.inspect');
     assert.deepEqual(JSON.parse(JSON.stringify(observed)),{name:'ordinary.inspect',description:'Whole method purpose',inputSchema:input,outputSchema:output});
     assert.ok(globalThis.sdkObserved.some(x=>x.kind==='type'&&JSON.stringify(x.schema)===JSON.stringify(output)));
@@ -68,7 +67,7 @@ test("public factories pass full schemas and descriptions to SDK rendering and r
     assert.ok(!standalone.includes('Input root purpose'),'SDK does not display root descriptions');
     assert.ok(!standalone.includes('Branch purpose'),'SDK does not display branch descriptions');
     globalThis.sdkFailure='declarations';
-    assert.throws(()=>renderCodeDeclarations(agent),/synthetic SDK declaration failure/);
+    assert.throws(()=>renderCodeDeclarations(operationSources),/synthetic SDK declaration failure/);
     globalThis.sdkFailure='type';
     assert.throws(()=>captureTools(tools),/synthetic SDK type failure/);
     assert.equal(binds,0); console.log('SDK boundary checked');`;

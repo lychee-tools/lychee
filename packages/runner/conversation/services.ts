@@ -6,7 +6,7 @@ import { childRecordScope } from "./child-records.ts";
 import { RunnerError } from "../errors.ts";
 import type { ConversationToolContext } from "./types.ts";
 import type { LogPayload } from "../types.ts";
-import { AgentInvocation, agentBindingFor, methodValue, type WriteTarget } from "./agent-binding.ts";
+import { WriteInvocation, writeBindingFor, methodValue, type WriteTarget } from "./write-binding.ts";
 import { captureAsyncDisposable, clientMethods, disposeServices } from "../services.ts";
 import type { AuditCallback } from "@lychee-tools/contract";
 import type { ConversationExecution, ToolExecutionScope } from "./execute.ts";
@@ -21,7 +21,7 @@ function plain(value: unknown): asserts value is object {
 export async function bindConversationServices(execution: ConversationExecution, scope: ToolExecutionScope) {
   let accepting = true, auditing = true, factoryFailed = false;
   const owned = new Map<object, AsyncDisposable>();
-  const invocation = new AgentInvocation(agentBindingFor(scope.tool), scope.arguments,
+  const invocation = new WriteInvocation(writeBindingFor(scope.tool), scope.arguments,
     () => execution.admitCall(scope), () => execution.checkOwnership(), cause => execution.serviceFailure(cause));
   const pending = new Set<Promise<unknown>>();
   function track<T>(operation: Promise<T>): Promise<T> {

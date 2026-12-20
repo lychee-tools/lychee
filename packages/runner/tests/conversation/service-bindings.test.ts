@@ -4,9 +4,9 @@ import test from "node:test";
 import { Type } from "typebox";
 import { defineService, type JsonValue } from "@lychee-tools/contract";
 import type { ConversationToolContext, ConversationTool } from "../../index.ts";
-import { AgentInvocation, agentBindingFor, methodValue } from "../../conversation/agent-binding.ts";
+import { WriteInvocation, writeBindingFor, methodValue } from "../../conversation/write-binding.ts";
 import { code } from "../fixtures.ts";
-import { answer, capturedFixtureTools, conversationFixture, fixtureAgent, isToolResult, modelFixture, noArguments, send, stop, submitDecision, until } from "./fixtures.ts";
+import { answer, capturedFixtureTools, conversationFixture, isToolResult, modelFixture, noArguments, send, stop, submitDecision, until } from "./fixtures.ts";
 
 const empty = Type.Object({}, { additionalProperties: false });
 const paletteInput = Type.Object({ label: Type.String(), values: Type.Array(Type.Integer()) }, { additionalProperties: false });
@@ -33,7 +33,7 @@ for (const decision of ["approve", "reject", "stop"] as const) test(`generic ext
     };
     return receiver;
   } });
-  const f = await conversationFixture(t, { ledgerFile: undefined, agent: fixtureAgent(["archive"]), configureServices: () => ({ archive: definition }) });
+  const f = await conversationFixture(t, { ledgerFile: undefined, configureServices: () => ({ archive: definition }) });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("palette", "archive_appendSwatches", args)] } : answer();
   const { runId } = await send(f.runner, { text: "Append palette" });
   await until(f.runner, runId, view => view.pendingApprovals?.includes("palette") === true);
@@ -53,8 +53,8 @@ for (const order of ["writer-first", "reader-first"] as const) test(`raw write/r
   const writer = defineService({ description: "Writer", operations: { save: { ...read, kind: "write" as const } }, createClient: make });
   const reader = defineService({ description: "Reader", operations: { read }, createClient: make });
   const services = order === "writer-first" ? { writer, reader } : { reader, writer };
-  const f = await conversationFixture(t, { agent: fixtureAgent(["reader"]), configureServices: () => services });
-  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("read", "query", { title: "Synthetic read", code: "return await reader.read({});" })] } : answer();
+  const f = await conversationFixture(t, { configureServices: () => services });
+  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("read", "run_code", { title: "Synthetic read", code: "return await reader.read({});" })] } : answer();
   const { runId } = await send(f.runner, { text: "Try alias" });
   const view = await until(f.runner, runId, v => v.status === "idle");
   assert.equal(entered, 0);
@@ -77,8 +77,8 @@ test("host read view and CodeMode cannot borrow a write adapter or access undecl
       await assert.rejects(async () => borrowed.execute(args, ctx), code("INVALID_ARGUMENT"));
       return { status: "completed", result: true };
     } };
-  const f = await conversationFixture(t, { agent: fixtureAgent(["palette"]), configureServices: () => ({ palette: definition }), tools: [probe] });
-  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("probe", "probe", {}), toolCall("query", "query", {
+  const f = await conversationFixture(t, { configureServices: () => ({ palette: definition }), tools: [probe] });
+  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("probe", "probe", {}), toolCall("query", "run_code", {
     title: "Probe read scope", code: "const blocked = []; for (const key of ['save','spare']) { try { await palette[key]({}); } catch (e) { blocked.push(e.message.includes('does not exist')); } } return [...blocked, await palette.inspect({})];",
   })] } : answer();
   const { runId } = await send(f.runner, { text: "Inspect" });
@@ -94,10 +94,10 @@ for (const attack of ["no-approval", "wrong-operation", "wrong-owner", "wrong-ad
     const definition = defineService({ description: "Writer", operations: { save }, async createClient() { return receiver; } });
     const native = () => capturedFixtureTools({ palette: definition }).tools[0];
     const tool = native(), otherTool = native();
-    const binding = agentBindingFor(tool)!, other = agentBindingFor(otherTool)!;
+    const binding = writeBindingFor(tool)!, other = writeBindingFor(otherTool)!;
     assert.equal(binding.name, other.name); assert.notEqual(binding.owner, other.owner);
     const method = methodValue(receiver, "save"), ctx = {} as ConversationToolContext;
-    const scope = new AgentInvocation(attack === "no-approval" ? undefined : binding, args, () => {}, async () => {
+    const scope = new WriteInvocation(attack === "no-approval" ? undefined : binding, args, () => {}, async () => {
       if (attack === "replace-during-owner-check") receiver.save = () => { executions++; return { caption: "replacement", count: 1 }; };
     }, async () => {});
     scope.attach(ctx);
@@ -121,7 +121,7 @@ for (const form of ["missing", "inherited", "getter", "proxy"] as const) test(`r
     if (form === "inherited") Object.setPrototypeOf(client, { save: trap });
     return client;
   };
-  const f = await conversationFixture(t, { agent: fixtureAgent(["palette"]), configureServices: () => ({ palette: { description: "Malformed synthetic client", createClient: factory, operations: { save } } }) });
+  const f = await conversationFixture(t, { configureServices: () => ({ palette: { description: "Malformed synthetic client", createClient: factory, operations: { save } } }) });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("native", "palette_save", args)] } : answer();
   const { runId } = await send(f.runner, { text: "Try malformed client" });
   await until(f.runner, runId, v => !!v.pendingApprovals?.length);

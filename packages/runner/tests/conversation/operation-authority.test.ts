@@ -9,9 +9,9 @@ import type { ConversationPayload } from "../../conversation/state.ts";
 import { ConversationExecution } from "../../conversation/execute.ts";
 import { ConversationFile } from "../../conversation/files.ts";
 import { bindConversationServices } from "../../conversation/services.ts";
-import { agentBindingFor, AgentInvocation, methodValue } from "../../conversation/agent-binding.ts";
+import { writeBindingFor, WriteInvocation, methodValue } from "../../conversation/write-binding.ts";
 import { code } from "../fixtures.ts";
-import { capturedFixtureTools, conversationFixture, fixtureAgent, injectedOptions, modelFixture, stage2Services } from "./fixtures.ts";
+import { capturedFixtureTools, conversationFixture, injectedOptions, modelFixture, stage2Services } from "./fixtures.ts";
 
 const args = { values: [1, 2] };
 const write = { description: "Write synthetic values", kind: "write", inputSchema: Type.Object({ values: Type.Array(Type.Integer()) }, { additionalProperties: false }), outputSchema: Type.Boolean() } as const;
@@ -25,7 +25,7 @@ for (const mismatch of ["none", "callId", "turnSequence", "method", "parameters"
       return client;
     } });
     const f = await conversationFixture(t, { ledgerFile: undefined });
-    const config = captureConversationConfig({ ...injectedOptions(f.options), services: { palette: definition }, tools: [], agent: fixtureAgent(["palette"]) });
+    const config = captureConversationConfig({ ...injectedOptions(f.options), services: { palette: definition }, tools: [] });
     const [tool] = config.tools; assert.equal(tool.name, "palette_save");
     await mkdir(f.recordDirectory, { mode: 0o700 });
     const callId = "scope-full", conversationId = "synthetic-scope";
@@ -73,8 +73,8 @@ for (const which of ["wrong-binding", "wrong-fingerprint", "invalid-input", "met
     const client = { save(input: typeof args) { void input; effects++; throw new Error("Synthetic write failure"); }, async [Symbol.asyncDispose]() {} };
     const definition = defineService({ description: "Synthetic writer", operations: { save: write }, async createClient() { return client; } });
     const native = () => capturedFixtureTools({ palette: definition }).tools[0];
-    const tool = native(), other = native(), binding = agentBindingFor(tool)!;
-    const scope = new AgentInvocation(binding, args, () => {}, async () => {}, async () => {}), context = {} as ConversationToolContext;
+    const tool = native(), other = native(), binding = writeBindingFor(tool)!;
+    const scope = new WriteInvocation(binding, args, () => {}, async () => {}, async () => {}), context = {} as ConversationToolContext;
     scope.attach(context);
     scope.addTargets("palette", new Map([["save", { owner: binding.owner, authority: binding.method.authority, method: methodValue(client, "save"), receiver: client }]]));
     await assert.rejects(async () => (which === "wrong-binding" ? other : tool).execute(
