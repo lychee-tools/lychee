@@ -13,7 +13,8 @@ An open-source toolkit for running LLM jobs and conversations with persistent hi
 | [`packages/runner`](packages/runner/README.md) | `@lychee-tools/runner` | Available | Runs jobs and keeps durable conversations. |
 | [`services/file-system`](services/file-system/README.md) | `@lychee-tools/service-file-system` | Available | Lists metadata, creates directories, moves items, and sends items to the user Trash on macOS and Linux. |
 | [`services/pdf`](services/pdf/README.md) | `@lychee-tools/service-pdf` | Available | Counts pages, reads, splits, extracts, and merges PDFs on macOS and Linux. |
-| `services/<name>` | `@lychee-tools/service-<name>` | Planned | Services such as Gmail or LLM, injected into jobs and conversations. |
+| [`services/llm`](services/llm/README.md) | `@lychee-tools/service-llm` | In development | Generates structured output, searches the public web, and executes tool-enabled chat requests. |
+| `services/<name>` | `@lychee-tools/service-<name>` | Planned | Services such as Gmail, injected into jobs and conversations. |
 
 ## Contributing
 
