@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { PDFDocument } from "pdf-lib";
-import { createPdfService, capturePdfWriteFailure, type PdfAuditEntry, type PdfPath } from "@lychee-tools/service-pdf";
+import { createPdfService, capturePdfWriteFailure, PdfError, type PdfAuditEntry, type PdfPath } from "@lychee-tools/service-pdf";
 import { publishIo } from "../dist/publish.js";
 import { fileIo } from "../dist/files.js";
 
@@ -118,7 +118,9 @@ test("stable read ctime is required, size budget and preflight fail before any p
   const stale = await ref("source");
   await setTimeout(10);
   await chmod(join(root, "source"), 0o400);
-  await assert.rejects(client.extract({ source: stale, destination: "result", pages: "1" }), { code: "REVALIDATE", message: /re-read and retry/i });
+  await assert.rejects(client.extract({ source: stale, destination: "result", pages: "1" }), {
+    code: "REVALIDATE", message: new PdfError("REVALIDATE").message,
+  });
   const source = await ref("source");
   await assert.rejects(client.split({ source, parts: [{ destination: "result", pages: "1" }, { destination: "source", pages: "2-4" }] }), { code: "ALREADY_EXISTS" });
   await assert.rejects(client.extract({ source, destination: "missing/out", pages: "1" }), { code: "NOT_FOUND" });
@@ -177,17 +179,31 @@ for (const fault of ["collision", "unknown", "source"] as const) test(`split rep
     if (calls === 2 && fault === "collision") await writeFile(to, "existing", { flag: "wx" });
     await native(from, to);
     if (calls === 1 && fault === "source") await chmod(join(root, "source"), 0o400);
-    if (calls === 2 && fault === "unknown") throw Error("private failure");
+    if (calls === 2 && fault === "unknown") throw Error(`Private failure: ${to}`);
   });
   const source = await ref("source");
-  await assert.rejects(client.split({ source, parts: [{ destination: "one", pages: "1" }, { destination: "two", pages: "2-4" }] }), error => {
+  const parts = [{ destination: "one", pages: "1" }, { destination: "two", pages: "2" }, { destination: "three", pages: "3-4" }];
+  await assert.rejects(client.split({ source, parts }), error => {
+    assert.ok(error instanceof PdfError);
+    assert.match(error.message, /Published: 1 \("one"\)/u);
+    if (fault === "unknown") {
+      assert.match(error.message, /Uncertain: 1 \("two"\)/u);
+      assert.match(error.message, /Not published by this call: 1 \("three"\)/u);
+      assert.match(error.message, /Check uncertain outputs before retrying\./u);
+    } else {
+      assert.doesNotMatch(error.message, /Uncertain:/u);
+      assert.match(error.message, /Not published by this call: 2 \("two", "three"\)/u);
+    }
+    assert.ok(!error.message.includes(root));
+    assert.doesNotMatch(error.message, /Private failure/u);
     const failure = capturePdfWriteFailure(error);
     assert.ok(failure?.retainIfRecordingFailed);
     assert.equal(failure.result.code, fault === "collision" ? "ALREADY_EXISTS" : fault === "source" ? "REVALIDATE" : "IO_FAILED");
     const outcome = failure.result.writeOutcome;
     assert.deepEqual(outcome.published.map(item => item.path), ["one"]);
     assert.deepEqual(outcome.uncertain, fault === "unknown" ? ["two"] : []);
-    assert.deepEqual(outcome.notPublished, fault === "unknown" ? [] : ["two"]);
+    assert.deepEqual(outcome.notPublished, fault === "unknown" ? ["three"] : ["two", "three"]);
+    assert.equal(failure.result.message, new PdfError(error.code).message);
     assert.ok(!JSON.stringify(failure).includes(root));
     return true;
   });
@@ -197,17 +213,58 @@ for (const fault of ["collision", "unknown", "source"] as const) test(`split rep
   assert.ok(!(await readdir(root)).some(name => name.startsWith(".")));
 });
 
+test("split keeps large outcome messages within the Runner limit", async t => {
+  const { client, root, ref } = await fixture(t);
+  const parts = Array.from({ length: 4 }, (_, i) => ({
+    destination: `part-${i}-"${"a".repeat(237)}🙂.pdf`, pages: String(i + 1),
+  }));
+  const native = publishIo.link;
+  t.mock.method(publishIo, "link", async (from: string, to: string) => {
+    await native(from, to);
+    if (basename(to) === parts[1].destination) throw Error(`Private failure: ${to}`);
+  });
+  await assert.rejects(client.split({ source: await ref("source"), parts }), error => {
+    assert.ok(error instanceof PdfError);
+    assert.equal(error.code, "IO_FAILED");
+    assert.ok(error.message.length <= 1024);
+    assert.ok(error.message.isWellFormed());
+    assert.ok(error.message.includes(`Published: 1 (${JSON.stringify(parts[0].destination)})`));
+    assert.ok(error.message.includes(`Uncertain: 1 (${JSON.stringify(parts[1].destination)})`));
+    assert.ok(error.message.includes(`Not published by this call: 2 (${JSON.stringify(parts[2].destination)} and 1 more)`));
+    assert.match(error.message, /Check uncertain outputs before retrying\.$/u);
+    assert.ok(!error.message.includes(root));
+    return true;
+  });
+});
+
+test("a failed staging write reports outputs not published by the call", async t => {
+  const { client, root, ref } = await fixture(t);
+  t.mock.method(publishIo, "open", async (path: string) => { throw Error(`Private staging path: ${path}`); });
+  await assert.rejects(client.extract({ source: await ref("source"), destination: "out", pages: "1" }), error => {
+    assert.ok(error instanceof PdfError);
+    assert.equal(error.code, "IO_FAILED");
+    assert.match(error.message, /Not published by this call: 1 \("out"\)/u);
+    assert.ok(!error.message.includes(root));
+    assert.doesNotMatch(error.message, /Private staging path/u);
+    return true;
+  });
+});
+
 test("audit acknowledgement gates writes and preserves trusted write evidence on failure", async t => {
   const { service, root, ref } = await fixture(t);
   const source = await ref("source");
   const operation = { source, destination: "out", pages: "1" };
   const first = await service.createClient(async () => { throw Error("unavailable"); });
-  await assert.rejects(first.extract(operation), { code: "AUDIT_REQUEST_FAILED" });
+  await assert.rejects(first.extract(operation), {
+    code: "AUDIT_REQUEST_FAILED", message: new PdfError("AUDIT_REQUEST_FAILED").message,
+  });
   assert.deepEqual(await readdir(root), ["source"]);
   const second = await service.createClient(async record => {
     if (record.event === "pdf.response") throw Error("unavailable");
   });
   await assert.rejects(second.extract(operation), error => {
+    assert.ok(error instanceof PdfError);
+    assert.match(error.message, /Published: 1 \("out"\)/u);
     const captured = capturePdfWriteFailure(error);
     assert.equal(captured?.result.code, "AUDIT_RESPONSE_FAILED");
     assert.ok(captured.retainIfRecordingFailed);

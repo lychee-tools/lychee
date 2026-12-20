@@ -23,8 +23,40 @@ export type FileSystemAuditEntry =
 
 const failures = new WeakMap<object, { name: string; message: string; code: FileSystemErrorCode; writeOutcome: CreateDirectoryOutcome }>();
 function withOutcome(error: FileSystemError, writeOutcome: CreateDirectoryOutcome | undefined) {
-  if (writeOutcome) failures.set(error, { name: error.name, message: error.message, code: error.code, writeOutcome: structuredClone(writeOutcome) });
+  if (writeOutcome) {
+    // Keep the programmatic snapshot separate from the human-readable summary.
+    failures.set(error, { name: error.name, message: error.message, code: error.code, writeOutcome: structuredClone(writeOutcome) });
+    error.message = summarizeWriteOutcome(error.message, writeOutcome);
+  }
   return error;
+}
+
+function summarizeWriteOutcome(message: string, outcome: CreateDirectoryOutcome): string {
+  const groups: [string, string[]][] = [
+    ["Created", outcome.created], ["Uncertain", outcome.uncertain],
+  ];
+  const counts = groups.filter(([, paths]) => paths.length > 0).map(([label, paths]) => ({
+    count: `${label}: ${paths.length}`, paths,
+  }));
+  if (!counts.length) return message;
+  const hint = outcome.uncertain.length ? " Check uncertain paths before retrying." : "";
+  // Reserve the counts, punctuation and retry hint before adding names within Runner's UTF-16 limit.
+  const budget = Math.floor((1024 - message.length - hint.length -
+    counts.reduce((size, { count }) => size + count.length + 2, 0)) / counts.length);
+  for (const { count, paths } of counts) {
+    let names = "", preview = "";
+    for (const [index, path] of paths.entries()) {
+      if (path.length > budget) break;
+      const next = names ? `${names}, ${JSON.stringify(path)}` : JSON.stringify(path);
+      const more = paths.length - index - 1;
+      const detail = ` (${next}${more ? ` and ${more} more` : ""})`;
+      if (detail.length > budget) break;
+      names = next;
+      preview = detail;
+    }
+    message += ` ${count}${preview}.`;
+  }
+  return message + hint;
 }
 
 /** Inspect write evidence associated with a directory creation error from a programmatic client. */

@@ -6,6 +6,7 @@ import { metadata, osCode, sameIdentity, sameMaterial, sameSnapshot, type FileAc
 import { formatTime, PdfError, type PdfPath } from "./protocol.js";
 
 export type PdfWriteOutcome = { published: PdfPath[]; uncertain: string[]; notPublished: string[] };
+export type PdfPublication = { outcome: PdfWriteOutcome; stagingAttempted: boolean };
 type Target = { path: string; parent: BigIntStats };
 type Stage = { path: string; identity: BigIntStats };
 // Internal seams for deterministic tests of partial publication.
@@ -25,7 +26,8 @@ export async function preflight(files: FileAccess, paths: string[]): Promise<Tar
   return targets;
 }
 
-export async function publish(files: FileAccess, targets: Target[], contents: Buffer[], sources: Material[], outcome: PdfWriteOutcome): Promise<PdfPath[]> {
+export async function publish(files: FileAccess, targets: Target[], contents: Buffer[], sources: Material[], publication: PdfPublication): Promise<PdfPath[]> {
+  const { outcome } = publication;
   const staged = new Map<Target, Stage>();
   async function checkParent(target: Target) {
     if (!sameIdentity(target.parent, await files.parent(target.path))) throw new PdfError("REVALIDATE");
@@ -50,6 +52,7 @@ export async function publish(files: FileAccess, targets: Target[], contents: Bu
     for (const [index, target] of targets.entries()) {
       await checkParent(target);
       const path = posix.join(posix.dirname(target.path), `.lychee-pdf-${randomUUID()}.tmp`);
+      publication.stagingAttempted = true;
       const handle = await publishIo.open(files.absolute(path), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
       try {
         const stage = { path, identity: await handle.stat({ bigint: true }) };

@@ -55,6 +55,8 @@ Each validated request emits `file-system.request` before operation I/O. After I
 
 In directory creation audit, `writeOutcome.created` lists confirmed creations, outermost first; `uncertain` lists an attempted path that could not be confirmed or ruled out. Already existing directories are not attributed to the call. Programmatic clients can inspect evidence associated with a directory creation Error using `captureFileSystemWriteFailure`. Absence of evidence alone does not prove no effects.
 
+When a directory creation Error has nonempty write evidence, its human-readable message summarizes the nonempty evidence categories with counts and, where space permits, the first relative paths in evidence order. It directs callers to check uncertain paths before retrying. The summary follows the audit privacy rules above and fits [Runner's tool exception message limit](../../packages/runner/CONVERSATION.md#tool-exception-serialization). With empty evidence, the Error uses the usual message. Branch on the error code rather than the message text.
+
 ## Boundaries
 
 - Listing is not a snapshot. Node's path-based calls cannot pin path components: a concurrent writer can replace an ancestor with a symlink or substitute an entry between validation and use. Use a tree and Trash controlled by trusted writers; this is not a security sandbox.
