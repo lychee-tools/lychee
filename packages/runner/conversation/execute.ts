@@ -84,7 +84,7 @@ export class ConversationExecution {
     });
     return await checked.result;
   }
-  async audit(service: string, entry: AuditEntry): Promise<string> {
+  async audit(service: string, entry: AuditEntry): Promise<void> {
     try {
       if (this.ended) throw error("CONTEXT_CLOSED", "conversation.audit");
       argument(arguments.length === 2);
@@ -95,7 +95,6 @@ export class ConversationExecution {
         if (this.ended || admit && this.reason?.kind === "failed" && this.reason.code === "RECORDING_FAILED") throw error("CONTEXT_CLOSED", "conversation.audit");
         await this.file.append([{ type: "service.audit", service, ...captured }]);
       });
-      return captured.event;
     } catch (cause) { this.fail("RECORDING_FAILED"); throw this.contextual(cause); }
   }
   /** Tool facts share the durable file queue and retain the exact executing call identity. */

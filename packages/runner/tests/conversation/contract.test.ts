@@ -93,7 +93,7 @@ runner.watch({runId:'r00000001',signal:new AbortController().signal});
 // @ts-expect-error subscription cancellation is mandatory
 (await runner.createConversation()).subscribeRecords({});
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
-const optionKeys:Equal<keyof ConversationRunnerOptions,'recordDirectory'|'instructions'|'clock'|'chatService'|'services'|'toolAudit'>=true;
+const optionKeys:Equal<keyof ConversationRunnerOptions,'recordDirectory'|'instructions'|'clock'|'chatService'|'services'>=true;
 void optionKeys;
 import {Type} from 'typebox';
 const inventory = defineService({ description: 'Synthetic', async createClient() { return {

@@ -5,9 +5,15 @@ const CHAT_SOURCE = "chat";
 import { argument, nonempty, object, properties } from "../value.ts";
 import { error } from "../errors.ts";
 import { captureService, type CapturedServices } from "../service-definitions.ts";
-import { dataBag } from "./tool-audit.ts";
 import { conversationJson, freezeJson } from "./json.ts";
 import { compileToolSchema } from "./tools.ts";
+
+function dataBag(value: unknown): Record<string, unknown> {
+  argument(object(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value)));
+  const keys = Reflect.ownKeys(value);
+  argument(keys.every((key): key is string => nonempty(key) && key.isWellFormed()));
+  return properties(value, keys);
+}
 
 const reserved = new Set(("await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield eval arguments " +
   "__proto__ constructor prototype then toJSON managedWrites tools ALL_TOOLS console text image exit globalThis store load").split(" "));

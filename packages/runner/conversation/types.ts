@@ -60,8 +60,4 @@ export interface ConversationRunnerOptions<S extends ServiceDefinitions = Servic
   clock?: ConversationClock;
   chatService: Service<ChatModel, E>;
   services: S & { readonly chat?: never };
-  toolAudit?: ToolAuditPolicy;
-}
-export interface ToolAuditPolicy {
-  readonly recheckAfterAck?: Readonly<Record<string, readonly string[]>>;
 }

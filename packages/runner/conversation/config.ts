@@ -7,7 +7,6 @@ const CHAT_SOURCE = "chat";
 import { captureService, type CapturedAuditServices, type CapturedServices } from "../service-definitions.ts";
 import { captureOperationRegistry, type CapturedOperationSource } from "./operations.ts";
 import { assembleServiceTools } from "./service-tools.ts";
-import { captureToolAudit } from "./tool-audit.ts";
 import type { ConversationRunnerOptions } from "./types.ts";
 import { argument, directoryArgument, nonempty, properties } from "../value.ts";
 
@@ -17,11 +16,10 @@ export type ConversationConfig = Pick<ConversationRunnerOptions, "recordDirector
   services: CapturedServices;
   auditServices: CapturedAuditServices;
   operationSources: Readonly<Record<string, CapturedOperationSource>>;
-  recheckAfterAck: Readonly<Record<string, readonly string[]>>;
 };
 export function captureConversationConfig(input: unknown): ConversationConfig {
   argument(!isProxy(input));
-  const values = properties(input, ["recordDirectory", "instructions", "clock", "chatService", "services", "toolAudit"]);
+  const values = properties(input, ["recordDirectory", "instructions", "clock", "chatService", "services"]);
   directoryArgument(values.recordDirectory); argument(nonempty(values.instructions));
   conversationJson(values.instructions, 1_000_000);
   const { services, operationSources } = captureOperationRegistry(values.services);
@@ -29,7 +27,6 @@ export function captureConversationConfig(input: unknown): ConversationConfig {
   // Capture erases registry types; execution checks the returned client's model method.
   const chatService = chat as unknown as ConversationConfig["chatService"];
   const auditServices = Object.freeze({ [CHAT_SOURCE]: chat, ...services });
-  const recheckAfterAck = captureToolAudit(values.toolAudit);
   let clock: ConversationRunnerOptions["clock"];
   if (Object.hasOwn(values, "clock")) {
     const fields = properties(values.clock, ["capture"]);
@@ -38,5 +35,5 @@ export function captureConversationConfig(input: unknown): ConversationConfig {
   }
   const { tools, declarations } = captureTools(assembleServiceTools(operationSources));
   return Object.freeze({ recordDirectory: values.recordDirectory, instructions: values.instructions, tools, declarations,
-    chatService, services, operationSources, auditServices, recheckAfterAck, ...(clock === undefined ? {} : { clock }) });
+    chatService, services, operationSources, auditServices, ...(clock === undefined ? {} : { clock }) });
 }
