@@ -258,8 +258,8 @@ test("read-only Conversation handle replays only records, waits at EOF, and neve
   const rows = [{ ...base, sequence: 1, type: "conversation.info" },
     { ...base, sequence: 2, type: "turn.user", message: "Synthetic pending input" }];
   await writeFile(path, jsonl(...rows), { mode: 0o600 });
-  const runner = createConversationRunner({ recordDirectory: f.directory, instructions: "Synthetic", services: {},
-    chatService: { description: "Unavailable in a read-only test", async createClient() { return assert.fail("Unexpected Chat construction"); } },
+  const runner = createConversationRunner({ recordDirectory: f.directory, instructions: "Synthetic",
+    services: { chat: { description: "Unavailable in a read-only test", async createClient() { return assert.fail("Unexpected Chat construction"); } } },
   });
   const handle = await runner.getConversation({ conversationId }); assert(handle);
   const reader = handle.subscribeRecords({ signal: new AbortController().signal })[Symbol.asyncIterator]();

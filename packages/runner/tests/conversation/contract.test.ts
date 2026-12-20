@@ -9,7 +9,7 @@ import ts from "typescript";
 test("conversation APIs and tool bindings have one explicit public contract", () => {
   const file = resolve(import.meta.dirname, "../../__conversation_contract.ts");
   const source = `
-import {createConversationReader, createConversationRunner, type ToolDecision, type ConversationRunner, type ConversationRunnerOptions, type Conversation, type ConversationSummary, type ConversationRecord as RunRecord, type ConversationToolResult} from './index.ts';
+import {createConversationReader, createConversationRunner, createJobRunner, type ToolDecision, type ConversationRunner, type ConversationRunnerOptions, type Conversation, type ConversationSummary, type ConversationRecord as RunRecord, type ConversationToolResult} from './index.ts';
 // @ts-expect-error native declarations belong to the Service contract, not Runner
 import type {ChatFunctionTool as RunnerDeclaration} from './index.ts';
 // @ts-expect-error decisions have one public type
@@ -30,14 +30,26 @@ import type {ConversationToolClients} from './index.ts';
 import type {ToolArguments} from './index.ts';
 // @ts-expect-error conversation execution has no budget configuration type
 import type {ConversationBudgets} from './index.ts';
-declare const chatService: Service<ChatModel, ChatAuditEntry>;
-const options={recordDirectory:'/private/fixture',instructions:'Synthetic',chatService,services:{}};
+declare const chat: Service<ChatModel, ChatAuditEntry>;
+const options={recordDirectory:'/private/fixture',instructions:'Synthetic',services:{chat}};
 const runner:ConversationRunner=createConversationRunner(options);
 type NativeAudit = {event:'chat.request';payload:{callId:string;tag:string}}
   | {event:'chat.response';payload:Extract<ChatAuditEntry,{event:'chat.response'}>['payload'] & {duration:number}};
-declare const nativeChat: Service<ChatModel, NativeAudit>;
+declare const nativeChat: Service<ChatModel, NativeAudit> & {
+  summarizeAudit(entries: AsyncIterable<NativeAudit>): Promise<{ requests: number }>;
+};
 declare const auxSource: Service<{read():Promise<void>}, {event:'aux.read';payload:{count:number}}>;
-const typed = createConversationRunner({...options,chatService:nativeChat,services:{aux:auxSource}});
+const shared = {chat:nativeChat,aux:auxSource};
+const typedOptions: ConversationRunnerOptions<typeof shared> = {...options, services:shared};
+const typed = createConversationRunner({...options,services:shared});
+typed satisfies ConversationRunner<typeof shared>;
+createConversationRunner(typedOptions);
+const jobs = createJobRunner({recordDirectory:options.recordDirectory,services:shared});
+jobs.run({jobId:'same-registry',async execute(clients) { clients.chat satisfies ChatModel; }});
+const nativeHandle = await typed.createConversation();
+(await nativeHandle.getSummary()).latestResult?.summary.chat.requests satisfies number | undefined;
+(await nativeHandle.listRunResults())[0].summary.chat.requests satisfies number;
+(await typed.listConversations())[0].results[0].summary.chat.requests satisfies number;
 type Rows<T> = T extends AsyncIterable<infer R> ? R : never;
 declare const typedRow: Rows<ReturnType<Awaited<ReturnType<typeof typed.createConversation>>['subscribeRecords']>>;
 if (typedRow.type === 'service.audit') {
@@ -46,26 +58,22 @@ if (typedRow.type === 'service.audit') {
     else typedRow.payload.duration satisfies number;
   } else typedRow.payload.count satisfies number;
 }
-const empty = createConversationRunner({...options,chatService:nativeChat});
-const existing = (await empty.getConversation({conversationId:'fixture'}))!;
-type EmptyRecords = Rows<ReturnType<typeof existing.subscribeRecords>>;
-declare const nativeRequest: Extract<EmptyRecords,{type:'service.audit';service:'chat';event:'chat.request'}>;
+const chatOnly = createConversationRunner({...options,services:{chat:nativeChat}});
+const existing = (await chatOnly.getConversation({conversationId:'fixture'}))!;
+type ChatOnlyRecords = Rows<ReturnType<typeof existing.subscribeRecords>>;
+declare const nativeRequest: Extract<ChatOnlyRecords,{type:'service.audit';service:'chat';event:'chat.request'}>;
 nativeRequest.payload.tag satisfies string;
+(await existing.listRunResults())[0].summary.chat.requests satisfies number;
 const reader = createConversationReader({recordDirectory:options.recordDirectory});
 type ReadRecords = Rows<ReturnType<NonNullable<Awaited<ReturnType<typeof reader.getConversation>>>['subscribeRecords']>>;
 declare const requestOnly: Extract<ReadRecords,{type:'service.audit';service:'chat';event:'chat.request'}>;
 // @ts-expect-error a standalone reader proves only the minimum protocol
 requestOnly.payload.tag;
 // @ts-expect-error an auxiliary Service cannot substitute for a ChatModel
-createConversationRunner({...options,chatService:auxSource});
-// @ts-expect-error a chat service is required independently of auxiliary services
-createConversationRunner({recordDirectory:'/private/fixture',instructions:'Synthetic',services:{}});
-// @ts-expect-error reserved auxiliary name
-createConversationRunner({...options,services:{chat:chatService}});
-const namedServices = { chat: chatService, other: chatService };
-// @ts-expect-error a predeclared registry cannot include the reserved key either
-createConversationRunner({...options,services:namedServices});
-createConversationRunner({...options,services:{'not-chat🧮':chatService}});
+createConversationRunner({...options,services:{chat:auxSource}});
+// @ts-expect-error the primary model is a required entry of the registry
+createConversationRunner({...options,services:{aux:auxSource}});
+createConversationRunner({...options,services:{chat,'not-chat🧮':chat}});
 // @ts-expect-error the Runner itself does not bind a site ledger
 createConversationRunner({...options,ledgerFile:'/private/fixture.yaml'});
 // @ts-expect-error a removed option is rejected, not silently defaulted
@@ -93,7 +101,7 @@ runner.watch({runId:'r00000001',signal:new AbortController().signal});
 // @ts-expect-error subscription cancellation is mandatory
 (await runner.createConversation()).subscribeRecords({});
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
-const optionKeys:Equal<keyof ConversationRunnerOptions,'recordDirectory'|'instructions'|'clock'|'chatService'|'services'>=true;
+const optionKeys:Equal<keyof ConversationRunnerOptions,'recordDirectory'|'instructions'|'clock'|'services'>=true;
 void optionKeys;
 import {Type} from 'typebox';
 const inventory = defineService({ description: 'Synthetic', async createClient() { return {
@@ -102,7 +110,7 @@ const inventory = defineService({ description: 'Synthetic', async createClient()
   lookup:{description:'Inspect',kind:'read',inputSchema:Type.Object({}, {additionalProperties:false}),outputSchema:Type.Integer()},
   save:{description:'Write',kind:'write',inputSchema:Type.Object({}, {additionalProperties:false}),outputSchema:Type.Integer()},
 } });
-const registry={data:inventory};
+const registry={chat,data:inventory};
 createConversationRunner({...options,services:registry});
 // @ts-expect-error auxiliary tool exposure is configured solely by the registry
 createConversationRunner({...options,services:registry,agent:{expose:['data']}});

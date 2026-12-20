@@ -26,7 +26,8 @@ for (const mismatch of ["none", "callId", "turnSequence", "method", "parameters"
       return client;
     } });
     const f = await conversationFixture(t, { ledgerFile: undefined });
-    const config = captureConversationConfig({ ...injectedOptions(f.options), services: { palette: definition } });
+    const options = injectedOptions(f.options);
+    const config = captureConversationConfig({ ...options, services: { chat: options.services.chat, palette: definition } });
     const [tool] = config.tools; assert.equal(tool.name, "palette_save");
     await mkdir(f.recordDirectory, { mode: 0o700 });
     const callId = "scope-full", conversationId = "synthetic-scope";

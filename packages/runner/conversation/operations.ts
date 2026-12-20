@@ -1,7 +1,6 @@
 /** Capture one ordered operation inventory from the execution registry. */
 import type { JSONSchema7 as JsonSchema } from "json-schema";
 import { chatParameterLimits } from "@lychee-tools/contract";
-const CHAT_SOURCE = "chat";
 import { argument, nonempty, object, properties } from "../value.ts";
 import { error } from "../errors.ts";
 import { captureService, type CapturedServices } from "../service-definitions.ts";
@@ -59,21 +58,27 @@ function operations(input: unknown, source: string) {
   }));
 }
 export function captureOperationRegistry(input: unknown): {
-  services: CapturedServices; operationSources: Readonly<Record<string, CapturedOperationSource>>;
+  chat: CapturedServices[string] | undefined;
+  auxiliaryServices: CapturedServices; operationSources: Readonly<Record<string, CapturedOperationSource>>;
 } {
   const definitions = dataBag(input);
-  argument(!Object.hasOwn(definitions, CHAT_SOURCE));
-  const services: Record<string, CapturedServices[string]> = Object.create(null);
+  let chat: CapturedServices[string] | undefined;
+  const auxiliaryServices: Record<string, CapturedServices[string]> = Object.create(null);
   const operationSources: Record<string, CapturedOperationSource> = Object.create(null);
   for (const [name, value] of Object.entries(definitions)) {
     const service = captureService(value, true);
-    services[name] = service;
     const field = Object.getOwnPropertyDescriptor(value, "operations");
+    if (name === "chat") {
+      argument(field === undefined);
+      chat = service;
+      continue;
+    }
+    auxiliaryServices[name] = service;
     if (!field) continue;
     argument(field.enumerable && "value" in field);
     const methods = operations(field.value, name);
     if (methods.length) identifier(name, true);
     operationSources[name] = Object.freeze({ name, description: service.description, methods });
   }
-  return { services: Object.freeze(services), operationSources: Object.freeze(operationSources) };
+  return { chat, auxiliaryServices: Object.freeze(auxiliaryServices), operationSources: Object.freeze(operationSources) };
 }

@@ -11,12 +11,13 @@ import type { FixtureRecord as RunRecord } from "../record-check.ts";
 import { code } from "../fixtures.ts";
 import { injectedOptions, answer, conversationFixture, conversationRows, modelFixture, noArguments, requestCode, submitDecision, snapshot, until } from "./fixtures.ts";
 
-for (const name of ["removed-tools", "removed-tool-audit", "missing-chat", "reserved-chat", "unknown-key", "removed-budget"] as const) test(`conversation configuration rejects ${name} synchronously`, () => {
+for (const name of ["removed-tools", "removed-tool-audit", "removed-chat-service", "missing-chat", "invalid-chat", "unknown-key", "removed-budget"] as const) test(`conversation configuration rejects ${name} synchronously`, () => {
   const base = injectedOptions({ recordDirectory: "/private/fixture", instructions: "Synthetic" });
   const value = name === "removed-tools" ? { ...base, tools: [] }
     : name === "removed-tool-audit" ? { ...base, ["tool" + "Audit"]: {} }
-    : name === "missing-chat" ? { ...base, chatService: undefined }
-    : name === "reserved-chat" ? { ...base, services: { ...base.services, chat: base.chatService } }
+    : name === "removed-chat-service" ? { ...base, ["chat" + "Service"]: base.services.chat }
+    : name === "missing-chat" ? { ...base, services: { llm: base.services.llm } }
+    : name === "invalid-chat" ? { ...base, services: { ...base.services, chat: { description: "Missing factory" } } }
     : name === "unknown-key" ? { ...base, llm: {} } : { ...base, budgets: { maxModelCalls: 8 } };
   assert.throws(() => createConversationRunner(value as never), code("INVALID_ARGUMENT"));
 });

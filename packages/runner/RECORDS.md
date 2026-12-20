@@ -256,7 +256,7 @@ A call's identity is `payload.callId` (a string in the top-level `payload` objec
 
 ### Conversation Service audit
 
-Conversation reserves `service` equal to `chat` for the primary model. Other sources must use a different name (a name with the same prefix, such as `chatty`, is valid).
+Entries whose `service` is the [primary model's registration key](README.md#service-registration-and-audit-sources) follow this protocol. Other sources (including names with the same prefix, such as `chatty`) follow the ordinary audit rules.
 
 | event | `payload` |
 | --- | --- |
@@ -313,7 +313,7 @@ The file must begin with an info line, followed by one `run.result` per subseque
 
 ### Contents of summary
 
-The keys of `summary` must be the source names registered with a pure summary function (`summarizeAudit`). The primary Conversation model's source is always `chat`. Each such source must have a key even when its input stream is empty. Its value is the safe JSON returned by that function. The [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#pure-summaries) and each Service define the business meaning of the keys and values. The entire mapping shares one budget.
+The keys of `summary` must be the source names registered with a pure summary function (`summarizeAudit`). Each such source must have a key even when its input stream is empty. Its value is the safe JSON returned by that function. The [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#pure-summaries) and each Service define the business meaning of the keys and values. The entire mapping shares one budget.
 
 ## runId format and allocation
 
@@ -380,7 +380,7 @@ New files (Job raw files, Conversation raw files, and result files) must be publ
 
 Rebuilding must derive and publish results anew based only on complete, valid raw terminal states. It must not execute Jobs or tools or modify raw files; partial tails remain.
 
-- **Common**: Process only one relevant result set at a time. Rebuilding multiple objects publishes each file separately, not as a global transaction. On failure, already published files must remain unchanged. The rebuild registry must cover every `service` that appeared in the raw records, including retired sources. The primary Conversation model must be registered as `chat`. An unregistered source causes the rebuild to fail. If the root does not exist, rebuilding the entire set returns immediately. A rebuild for a specified Job reports `NOT_FOUND` as described below.
+- **Common**: Process only one relevant result set at a time. Rebuilding multiple objects publishes each file separately, not as a global transaction. On failure, already published files must remain unchanged. The rebuild registry must cover every `service` that appeared in the raw records, including retired sources. An unregistered source causes the rebuild to fail. If the root does not exist, rebuilding the entire set returns immediately. A rebuild for a specified Job reports `NOT_FOUND` as described below.
 - **Job rebuild** (holding `jobs.lock`): For the specified jobId, or all [known Jobs](#names-and-enumeration) when none is specified (the union of filenames in `results/jobs/` and directory names in `jobs/`, including Jobs with only an empty directory and no result file), validate every raw file for that Job. Each file with `job.end` produces one result, including `logCounts` derived anew from `job.log`. Skip unfinalized files. Sort results in ascending `(startedAt, runId)` order and atomically replace the Job's result file. The old result file's contents do not affect rebuilding, so orphaned results are removed. Even one corrupt raw file leaves that Job's old result set unchanged. The specified jobId must be a known Job; otherwise report `NOT_FOUND` and publish no files. If `jobs/<jobId>/` is empty or only orphaned results remain, publish an empty set.
 - **Conversation rebuild** (holding `conversations.lock`): Scan each raw file completely, collect results derived from every `turn.end`, and atomically replace the corresponding result file with those results and the info line. An invalid file causes the rebuild to fail. After a successful rebuild, delete result files whose corresponding raw file no longer exists and flush the directory.
 - Derivation and summary errors must not change raw files. After a result append fault, the published result prefix remains and raw recording and execution continue. Rebuild explicitly after execution ownership is released.

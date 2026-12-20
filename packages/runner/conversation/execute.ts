@@ -233,7 +233,7 @@ export class ConversationExecution {
     let chatClient: ChatModel | undefined, dispose: (() => unknown) | undefined, chat: ChatModel["chat"] | undefined;
     let auditing = true;
     const chatAudits = new Set<Promise<void>>();
-    const auditChat = (...args: Parameters<Parameters<ConversationConfig["chatService"]["createClient"]>[0]>) => {
+    const auditChat = (...args: Parameters<Parameters<ConversationConfig["chat"]["createClient"]>[0]>) => {
       const operation = (async () => {
         if (!auditing) throw error("CONTEXT_CLOSED", "conversation.chat");
         await this.audit(CHAT_SOURCE, ...args);
@@ -268,7 +268,7 @@ export class ConversationExecution {
         }
         this.admit();
         if (!chatClient) {
-          const created = Reflect.apply(this.config.chatService.createClient, undefined, [auditChat]);
+          const created = Reflect.apply(this.config.chat.createClient, undefined, [auditChat]);
           argument(isPromise(created)); chatClient = await created;
           const disposable = captureAsyncDisposable(chatClient);
           dispose = disposable ? () => disposable[Symbol.asyncDispose]() : undefined;

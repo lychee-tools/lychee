@@ -53,28 +53,31 @@ export function modelFixture(t: TestContext) {
     return Reflect.apply(audit, this, args);
   });
   t.after(() => { for (const path of observed) liveExecutions.delete(path); });
-  const state: { calls: ScenarioRequest[]; records: (LlmRequestRecord | LlmResponseRecord)[]; chatRecords: FixtureChatAuditEntry[]; auxiliary: number; disposals: number;
+  const state: { calls: ScenarioRequest[]; records: (LlmRequestRecord | LlmResponseRecord)[]; chatRecords: FixtureChatAuditEntry[]; chatClients: number; auxiliary: number; disposals: number;
     beforeChat?: () => Promise<void>; auxiliaryStarted?: () => void; auxiliaryGate?: Promise<void>; disposalGate?: Promise<void>; reply(request: ScenarioRequest): Promise<ScenarioReply> | ScenarioReply } =
-    { calls: [], records: [], chatRecords: [], auxiliary: 0, disposals: 0, reply: () => answer() };
+    { calls: [], records: [], chatRecords: [], chatClients: 0, auxiliary: 0, disposals: 0, reply: () => answer() };
   const metadata = { elapsedMs: 1, tokenUsage: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 } };
-  t.mock.method(chatTesting, "create", async (audit: Parameters<typeof chatTesting.create>[0]) => ({
-    async chat(request: ChatRequest) {
-      const callId = randomUUID(), captured = transcript({ ...structuredClone({ instructions: request.instructions, input: request.input, tools: request.tools }), signal: request.signal });
-      state.calls.push(captured);
-      const admitted = !request.signal?.aborted;
-      await state.beforeChat?.();
-      async function save(entry: FixtureChatAuditEntry) { state.chatRecords.push(structuredClone(entry)); await audit(entry); }
-      if (admitted) await save({ event: "chat.request", payload: { callId, provider: "synthetic", model: "fixture", timeoutMs: 300_000,
-        instructionsSha256: createHash("sha256").update(request.instructions).digest("hex"), toolsSha256: chatToolsSha256(request.tools) } });
-      const reply = request.signal?.aborted ? { status: "cancelled" as const } : await state.reply(captured);
-      await save({ event: "chat.response", payload: "error" in reply
-        ? { callId, ...metadata, status: reply.status, error: reply.error }
-        : { callId, ...metadata, status: reply.status } });
-      if (reply.status === "cancelled") return { status: "failed", error: { code: "TRANSPORT", message: "Synthetic cancellation." } };
-      return reply.status === "completed" ? { status: "completed", output: fixtureOutput(reply.output) } : structuredClone(reply);
-    },
-    async [Symbol.asyncDispose]() { state.disposals++; await state.disposalGate; },
-  }));
+  t.mock.method(chatTesting, "create", async (audit: Parameters<typeof chatTesting.create>[0]) => {
+    state.chatClients++;
+    return {
+      async chat(request: ChatRequest) {
+        const callId = randomUUID(), captured = transcript({ ...structuredClone({ instructions: request.instructions, input: request.input, tools: request.tools }), signal: request.signal });
+        state.calls.push(captured);
+        const admitted = !request.signal?.aborted;
+        await state.beforeChat?.();
+        async function save(entry: FixtureChatAuditEntry) { state.chatRecords.push(structuredClone(entry)); await audit(entry); }
+        if (admitted) await save({ event: "chat.request", payload: { callId, provider: "synthetic", model: "fixture", timeoutMs: 300_000,
+          instructionsSha256: createHash("sha256").update(request.instructions).digest("hex"), toolsSha256: chatToolsSha256(request.tools) } });
+        const reply = request.signal?.aborted ? { status: "cancelled" as const } : await state.reply(captured);
+        await save({ event: "chat.response", payload: "error" in reply
+          ? { callId, ...metadata, status: reply.status, error: reply.error }
+          : { callId, ...metadata, status: reply.status } });
+        if (reply.status === "cancelled") return { status: "failed", error: { code: "TRANSPORT", message: "Synthetic cancellation." } };
+        return reply.status === "completed" ? { status: "completed", output: fixtureOutput(reply.output) } : structuredClone(reply);
+      },
+      async [Symbol.asyncDispose]() { state.disposals++; await state.disposalGate; },
+    };
+  });
   t.mock.method(llmClient, "create", (options: LlmClientOptions = {}): LlmClient => {
     const before = async (record: LlmRequestRecord) => { state.records.push(structuredClone(record)); try { await options.audit?.({ event: "llm.request", payload: record }); } catch (cause) { throw new LlmAuditError("beforeRequest", cause, record); } };
     const after = async (record: LlmResponseRecord) => { state.records.push(structuredClone(record)); try { await options.audit?.({ event: "llm.response", payload: record }); } catch (cause) { throw new LlmAuditError("afterResponse", cause, record); } };
@@ -131,12 +134,12 @@ export function fixtureService(operations: readonly FixtureOperation[]) {
     async createClient() { return Object.fromEntries(operations.map(op => [op.name, op.invoke])); },
   };
 }
-export type ConversationRunnerOptions = Omit<RunnerOptions<FixtureServices>, "chatService" | "services"> & {
+export type ConversationRunnerOptions = Omit<RunnerOptions, "services"> & {
   ledgerFile?: string; gmailAccount?: string;
   fixtureOperations?: readonly FixtureOperation[];
   configureServices?: (services: FixtureServices) => ServiceDefinitions;
 };
-export function injectedOptions(options: ConversationRunnerOptions): RunnerOptions<FixtureServices, FixtureChatAuditEntry> {
+export function injectedOptions(options: ConversationRunnerOptions): RunnerOptions<ServiceDefinitions & { chat: ReturnType<typeof createChatService> }> {
   const { ledgerFile, gmailAccount, configureServices, fixtureOperations, ...rest } = options;
   const defaults = fixtureServices(ledgerFile, gmailAccount);
   // Keep the default audit sources without adding operations to the model's catalog.
@@ -161,7 +164,7 @@ export function injectedOptions(options: ConversationRunnerOptions): RunnerOptio
   }
   const services = { ...(configureServices ? configureServices(defaults) : programmatic()),
     ...(fixtureOperations?.length ? { fixture: fixtureService(fixtureOperations) } : {}) };
-  return { ...rest, services: services as FixtureServices, chatService: createChatService() };
+  return { ...rest, services: { ...services, chat: createChatService() } };
 }
 export const stage2Services = {
   chat: { summarizeAudit: summarizeChatAudit }, llm: { summarizeAudit: summarizeLlmAudit }, storage: { summarizeAudit: summarizeStorageAudit },

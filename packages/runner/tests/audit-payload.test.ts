@@ -38,8 +38,8 @@ for (const [name, payload] of Object.entries(nonObjects)) {
     assert(!jobRows.some(row => row.type === "service.audit"));
     assert(!jobRows.some(row => row.type === "job.log"));
 
-    const conversations = createConversationRunner({ recordDirectory: f.recordDirectory, instructions: "Synthetic test", chatService: createChatService(),
-      services: { sink },
+    const conversations = createConversationRunner({ recordDirectory: f.recordDirectory, instructions: "Synthetic test",
+      services: { chat: createChatService(), sink },
     });
     const handle = await conversations.createConversation();
     await handle.sendMessage({ text: "Invoke the synthetic tool" });
@@ -159,7 +159,7 @@ test("audit and Job log share the same deep safe-object capture boundary", async
   const jobs = createJobRunner({ recordDirectory: f.recordDirectory, services: { sink } });
   const job = await jobs.run({ jobId: "deep-shared", async execute({ sink }, logger) { await sink.deep(); await logger.info("deep Job log", payload); } });
   assert.equal(job.status, "completed");
-  const conversations = createConversationRunner({ recordDirectory: f.recordDirectory, instructions: "Synthetic test", chatService: createChatService(), services: { sink } });
+  const conversations = createConversationRunner({ recordDirectory: f.recordDirectory, instructions: "Synthetic test", services: { chat: createChatService(), sink } });
   const handle = await conversations.createConversation(); await handle.sendMessage({ text: "deep" });
   await observeThroughTurnEnd(handle);
   await conversationTesting.flush(f.recordDirectory, handle.conversationId);

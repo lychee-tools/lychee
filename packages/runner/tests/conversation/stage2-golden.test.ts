@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { hangGuardMs } from "../hang-guard.ts";
-import { createJobRunner, createConversationReader, rebuildConversationResults, type ConversationRecord } from "../../index.ts";
+import { createJobRunner, createConversationReader, rebuildConversationResults, type Conversation, type ConversationRecord } from "../../index.ts";
 import { stringifyJson } from "../../json.ts";
 import { conversationTesting } from "../../conversation/runner.ts";
 import { stage2Services, answer, conversationFixture, modelFixture, until } from "./fixtures.ts";
@@ -28,7 +28,7 @@ async function mixedRoot(t: TestContext, source = "conversation.raw", published 
   const handle = await f.runner.getConversation({ conversationId: conversationId }); assert(handle);
   return { ...f, raw, result, job, jobResult, handle };
 }
-async function replay(handle: Awaited<ReturnType<typeof mixedRoot>>["handle"], count: number) {
+async function replay(handle: Pick<Conversation, "subscribeRecords">, count: number) {
   const records = [];
   for await (const row of handle.subscribeRecords({ signal: AbortSignal.timeout(hangGuardMs) })) {
     records.push(row); if (records.length === count) break;
@@ -40,12 +40,16 @@ async function replay(handle: Awaited<ReturnType<typeof mixedRoot>>["handle"], c
 test("stage 2 mixed history replays exactly and independently rebuilds identical published bytes", async t => {
   const f = await mixedRoot(t), raw = await bytes("conversation.raw"), expected = rows(raw);
   assert.deepEqual(await replay(f.handle, expected.length), expected);
+  const readOnly = await createConversationReader({ recordDirectory: f.recordDirectory }).getConversation({ conversationId });
+  assert(readOnly);
+  assert.deepEqual(await replay(readOnly, expected.length), expected);
   const published = await f.handle.getSummary();
   assert.equal(published.runCount, 1);
   assert.equal(published.latestResult && fixtureMetrics(published.latestResult.summary).chat.tokenUsage.incompleteRequests, 2);
   assert.equal(published.latestResult && fixtureMetrics(published.latestResult.summary).storage.writeStats.commits, 1);
   assert.equal((await createJobRunner({ recordDirectory: f.recordDirectory, services: {} }).getRunResult(runId))?.status, "completed");
-  await rebuildConversationResults({ recordDirectory: f.recordDirectory, services: stage2Services });
+  await f.runner.rebuildConversationResults();
+  assert.deepEqual(await readOnly.getSummary(), published);
   assert.deepEqual(await readFile(f.raw), raw);
   assert.deepEqual(await readFile(f.result), await bytes("conversation.published"));
   assert.deepEqual(await readFile(f.job), await bytes("job.raw"));

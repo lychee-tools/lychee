@@ -25,7 +25,7 @@ Each Service captures its model and deadline by value. Create a separate instanc
 | Service | Purpose | Runner integration | Audit |
 | --- | --- | --- | --- |
 | [LLM Service](LLM-SERVICE.md) | Make structured judgments about text or PDFs, or search public information. | Register in `services` under a host-chosen name for use in jobs and as a conversation tool. | `llm.*`; the source name is the registered name, such as `llm`. |
-| [Chat Service](CHAT-SERVICE.md) | Execute a model request with tool declarations. | Pass as the ConversationRunner's `chatService`. | `chat.*`; the source name is `chat`. |
+| [Chat Service](CHAT-SERVICE.md) | Execute a model request with tool declarations. | Use as the [primary Conversation model](../../packages/runner/README.md#service-registration-and-audit-sources). | `chat.*`. |
 
 For direct use, get a new client with `await service.createClient(audit)`. The host supplies the [audit callback](#audit) and disposes of the client. When integrated with [Runner](../../packages/runner/README.md#service-registration-and-audit-sources), Runner creates and disposes of clients and receives their audit records.
 
