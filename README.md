@@ -15,7 +15,7 @@ An open-source toolkit for running LLM jobs and conversations with persistent hi
 | [`services/pdf`](services/pdf/README.md) | `@lychee-tools/service-pdf` | Available | Counts pages, reads, splits, extracts, and merges PDFs on macOS and Linux. |
 | [`services/llm`](services/llm/README.md) | `@lychee-tools/service-llm` | Available | Generates structured output, searches the public web, and executes tool-enabled chat requests. |
 | [`services/clock`](services/clock/README.md) | `@lychee-tools/service-clock` | Available | Reads current time and local calendar fields for a host-configured time zone. |
-| `services/<name>` | `@lychee-tools/service-<name>` | Planned | Services such as Gmail, injected into jobs and conversations. |
+| [`services/gmail`](services/gmail/README.md) | `@lychee-tools/service-gmail` | First publish pending | Searches a host-bound Gmail mailbox and reads complete inline message text. |
 
 ## Contributing
 
