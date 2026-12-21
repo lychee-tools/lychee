@@ -16,6 +16,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "check:legal": "node scripts/legal-files.mjs check",
     "check:peers": "node scripts/check-peers.mjs",
+    "check:release": "node --test scripts/release-ranges.test.mjs",
     "version": "changeset version && npm install --package-lock-only",
     "lint": "eslint ."
   },
