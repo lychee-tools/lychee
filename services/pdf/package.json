@@ -1,6 +1,6 @@
 {
   "name": "@lychee-tools/service-pdf",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Count pages, read, split, extract, and merge PDFs under a host-selected directory.",
   "keywords": ["lychee", "service", "pdf"],
   "license": "Apache-2.0",
@@ -34,11 +34,11 @@
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
   },
   "peerDependencies": {
-    "@lychee-tools/contract": "^0.2.1",
+    "@lychee-tools/contract": "^0.2.2",
     "typebox": "^1.4.9"
   },
   "devDependencies": {
-    "@lychee-tools/contract": "^0.2.1",
+    "@lychee-tools/contract": "^0.2.2",
     "typebox": "1.4.9"
   },
   "dependencies": {
