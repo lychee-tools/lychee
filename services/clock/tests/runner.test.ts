@@ -65,7 +65,7 @@ test("ConversationRunner calls the registered Clock Service through run_code", a
 
   const runner = createConversationRunner({
     recordDirectory: await records(t), instructions: "Use the clock to check the reference time.",
-    chatService, services: { clock: createClock() },
+    services: { chat: chatService, clock: createClock() },
   });
   const conversation = await runner.createConversation();
   await conversation.sendMessage({ text: "What is the reference time?" });
