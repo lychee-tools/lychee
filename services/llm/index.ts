@@ -5,8 +5,7 @@ export type {
   LlmAuditEntry, LlmRequestRecord, LlmResponseRecord, LlmMetadata, LlmTokenUsage, LlmWebSearchUsage,
   LlmGenerateRequestRecord, LlmGenerateResponseRecord, LlmSearchRequestRecord, LlmSearchResponseRecord,
 } from "./types.ts";
-export type { CredentialStore } from "./pi/credentials.ts";
-export type { LlmModelConfig, LlmServiceOptions } from "./pi/settings.ts";
+export type { CredentialStore, LlmModelConfig, LlmServiceOptions } from "./service-options.ts";
 export { summarizeChatAudit, summarizeLlmAudit } from "./summarize-audit.ts";
 export { createLlmService, type LlmService } from "./service.ts";
 export { createChatService, ChatAuditError } from "./chat/service.ts";

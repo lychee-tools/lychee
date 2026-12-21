@@ -1,7 +1,8 @@
 /** Structured Service with host-selected model and a fresh lazy client for each use. */
 import { summarizeLlmAudit } from "./summarize-audit.ts";
 import { createLlmClient } from "./client.ts";
-import { captureServiceOptions, type LlmServiceOptions } from "./pi/settings.ts";
+import { captureServiceOptions } from "./pi/settings.ts";
+import type { LlmServiceOptions } from "./service-options.ts";
 import type { LlmAuditEntry, LlmClient } from "./types.ts";
 import { defineService, type AuditCallback } from "@lychee-tools/contract";
 import { generateRequestSchema, generateResponseSchema, searchRequestSchema, searchResponseSchema } from "./contracts.ts";

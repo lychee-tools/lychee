@@ -1,8 +1,7 @@
 /** CredentialStore is supplied by the host; each client owns the lifetime of its SDK storage calls. */
 import { isProxy } from "node:util/types";
-import type { CredentialStore } from "@earendil-works/pi-ai";
 import { LlmCallError, publicError } from "../errors.ts";
-export type { CredentialStore } from "@earendil-works/pi-ai";
+import type { CredentialStore } from "../service-options.ts";
 
 export function captureCredentials(store: unknown): CredentialStore {
   const invalid = () => new TypeError("Service credentials must be a CredentialStore.");

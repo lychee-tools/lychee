@@ -4,10 +4,8 @@ import { getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-w
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { LlmCallError } from "../errors.ts";
 import { maxTimeoutMs } from "../limits.ts";
-import { captureCredentials, type CredentialStore } from "./credentials.ts";
+import { captureCredentials } from "./credentials.ts";
 
-export type LlmModelConfig = Readonly<{ id: string; thinking: ModelThinkingLevel }>;
-export type LlmServiceOptions = Readonly<{ credentials: CredentialStore; model: LlmModelConfig; timeoutMs: number }>;
 export type ModelSettings = Readonly<{ provider: "openai-codex"; model: string; thinking: ModelThinkingLevel; reasoning: string }>;
 
 export function codexModel(provider: ReturnType<typeof openaiCodexProvider>, id: unknown) {
