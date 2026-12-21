@@ -3,9 +3,8 @@ import { constants, type BigIntStats } from "node:fs";
 import { link, open, unlink } from "node:fs/promises";
 import { posix } from "node:path";
 import { metadata, osCode, sameIdentity, sameMaterial, sameSnapshot, type FileAccess, type Material } from "./files.js";
-import { formatTime, PdfError, type PdfPath } from "./protocol.js";
+import { formatTime, PdfError, type PdfEffects, type PdfPath } from "./protocol.js";
 
-export type PdfEffects = { created: PdfPath[]; uncertain: string[] };
 type Target = { path: string; parent: BigIntStats };
 type Stage = { path: string; identity: BigIntStats };
 // Internal seams for deterministic tests of partial publication.

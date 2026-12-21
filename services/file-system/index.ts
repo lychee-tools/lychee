@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { readdir, rename } from "node:fs/promises";
 import { posix } from "node:path";
-import { defineService, type AuditCallback, type JsonValue } from "@lychee-tools/contract";
+import { defineService, type AuditCallback } from "@lychee-tools/contract";
 import { createDirectory } from "./create-directory.js";
 import { directory, fileSystemError, metadata, resolveDirectory, sameIdentity } from "./files.js";
 import { trashItem } from "./trash.js";
@@ -23,11 +23,12 @@ export type FileSystemAuditEntry =
     { status: "completed"; entryCount?: number; ctime?: string } | { status: "failed"; code: FileSystemErrorCode }
   ) };
 
-const failures = new WeakMap<object, { name: string; message: string; code: FileSystemErrorCode; effects: FileSystemEffects }>();
 function withEffects(error: FileSystemError, effects: FileSystemEffects | undefined) {
   if (effects) {
-    // Keep the programmatic snapshot separate from the human-readable summary.
-    failures.set(error, { name: error.name, message: error.message, code: error.code, effects: structuredClone(effects) });
+    const snapshot = structuredClone(effects);
+    Object.freeze(snapshot.created);
+    Object.freeze(snapshot.uncertain);
+    Object.defineProperty(error, "effects", { value: Object.freeze(snapshot) });
     error.message = describeEffects(error.message, effects);
   }
   return error;
@@ -59,15 +60,6 @@ function describeEffects(message: string, effects: FileSystemEffects): string {
     message += ` ${count}${preview}.`;
   }
   return message + hint;
-}
-
-/** Inspect write evidence associated with a directory creation error from a programmatic client. */
-export function captureFileSystemWriteFailure(cause: unknown) {
-  if (cause === null || typeof cause !== "object") return undefined;
-  const evidence = failures.get(cause);
-  if (!evidence) return undefined;
-  const result = structuredClone(evidence) satisfies Record<string, JsonValue>;
-  return { result, retainIfRecordingFailed: Boolean(result.effects.created.length || result.effects.uncertain.length) };
 }
 
 function entryType(stat: BigIntStats): FileSystemEntry["type"] {

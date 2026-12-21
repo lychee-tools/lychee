@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { PDFDocument } from "pdf-lib";
-import { createPdfService, capturePdfWriteFailure, PdfError, type PdfAuditEntry, type PdfPath } from "@lychee-tools/service-pdf";
+import { createPdfService, PdfError, type PdfAuditEntry, type PdfPath } from "@lychee-tools/service-pdf";
 import { publishIo } from "../dist/publish.js";
 import { fileIo } from "../dist/files.js";
 
@@ -106,7 +106,13 @@ test("path validation, symlinks, root pinning and distinct underlying sources", 
     await assert.rejects(client.countPages({ path }), { code: "INVALID_REQUEST" });
   }
   await assert.rejects(client.countPages({ get path(): string { throw Error("getter"); } }), { code: "INVALID_REQUEST" });
-  await assert.rejects(client.countPages({ path: "missing" }), { code: "NOT_FOUND" });
+  await assert.rejects(client.countPages({ path: "missing" }), error => {
+    assert.ok(error instanceof PdfError);
+    assert.equal(error.code, "NOT_FOUND");
+    assert.equal(error.effects, undefined);
+    assert.ok(!("effects" in error));
+    return true;
+  });
   await link(join(root, "source"), join(root, "hardlink"));
   const source = await ref("source");
   await assert.rejects(client.merge({ sources: [source, await ref("hardlink")], destination: "out" }), { code: "INVALID_REQUEST" });
@@ -195,15 +201,18 @@ for (const fault of ["collision", "unknown", "source"] as const) test(`split rep
     assert.ok(!error.message.includes("three"));
     assert.ok(!error.message.includes(root));
     assert.doesNotMatch(error.message, /Private failure/u);
-    const failure = capturePdfWriteFailure(error);
-    assert.ok(failure?.retainIfRecordingFailed);
-    assert.equal(failure.result.code, fault === "collision" ? "ALREADY_EXISTS" : fault === "source" ? "REVALIDATE" : "IO_FAILED");
-    const { effects } = failure.result;
+    assert.equal(error.code, fault === "collision" ? "ALREADY_EXISTS" : fault === "source" ? "REVALIDATE" : "IO_FAILED");
+    const { effects } = error;
+    assert.ok(effects);
     assert.deepEqual(Object.keys(effects).sort(), ["created", "uncertain"]);
     assert.deepEqual(effects.created.map(item => item.path), ["one"]);
     assert.deepEqual(effects.uncertain, fault === "unknown" ? ["two"] : []);
-    assert.equal(failure.result.message, new PdfError(error.code).message);
-    assert.ok(!JSON.stringify(failure).includes(root));
+    assert.ok(!JSON.stringify(effects).includes(root));
+    assert.ok(Object.isFrozen(effects));
+    assert.ok(Object.isFrozen(effects.created));
+    assert.ok(Object.isFrozen(effects.created[0]));
+    assert.ok(Object.isFrozen(effects.uncertain));
+    assert.equal(Reflect.set(error, "effects", undefined), false);
     return true;
   });
   assert.equal(calls, fault === "source" ? 1 : 2);
@@ -243,7 +252,7 @@ test("a failed staging write reports empty effects and uses the usual error mess
     assert.ok(error instanceof PdfError);
     assert.equal(error.code, "IO_FAILED");
     assert.equal(error.message, new PdfError("IO_FAILED").message);
-    assert.deepEqual(capturePdfWriteFailure(error)?.result.effects, { created: [], uncertain: [] });
+    assert.deepEqual(error.effects, { created: [], uncertain: [] });
     assert.ok(!error.message.includes(root));
     assert.doesNotMatch(error.message, /Private staging path/u);
     return true;
@@ -260,18 +269,19 @@ test("audit acknowledgement gates writes and preserves trusted write evidence on
   });
   assert.deepEqual(await readdir(root), ["source"]);
   const second = await service.createClient(async record => {
-    if (record.event === "pdf.response") throw Error("unavailable");
+    if (record.event === "pdf.response" && record.payload.effects) {
+      record.payload.effects.created[0].path = "not-ours";
+      record.payload.effects.uncertain.push("not-ours");
+      throw Error("unavailable");
+    }
   });
   await assert.rejects(second.extract(operation), error => {
     assert.ok(error instanceof PdfError);
     assert.match(error.message, /Created: 1 \("out"\)/u);
-    const captured = capturePdfWriteFailure(error);
-    assert.equal(captured?.result.code, "AUDIT_RESPONSE_FAILED");
-    assert.ok(captured.retainIfRecordingFailed);
-    assert.equal(captured.result.effects.created[0].path, "out");
-    assert.equal(capturePdfWriteFailure({ ...captured.result }), undefined);
-    captured.result.effects.created.length = 0;
-    assert.equal(capturePdfWriteFailure(error)?.result.effects.created.length, 1);
+    assert.equal(error.code, "AUDIT_RESPONSE_FAILED");
+    assert.ok(error.effects);
+    assert.deepEqual(error.effects.created.map(item => item.path), ["out"]);
+    assert.deepEqual(error.effects.uncertain, []);
     return true;
   });
   assert.deepEqual(await widths(await readFile(join(root, "out"))), [201]);
