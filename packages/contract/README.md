@@ -1,3 +1,7 @@
+<img src="https://lychee.tools/brand/primary-icon.svg" alt="Lychee" width="56">
+
+Build AI apps fast from plug-and-play services.
+
 # Service contract (`@lychee-tools/contract`)
 
 A **Service** is an execution capability supplied to an executor. It defines a scoped client, audit evidence, and an optional pure summary; the executor owns when that capability is created and disposed. Service authors should use this document for the shape and behavioral obligations of a Service, and the [Open Responses subset](OPEN-RESPONSES.md) and [chat audit](#chat-audit) conventions for a conversation model.

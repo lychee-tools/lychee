@@ -1,3 +1,7 @@
+<img src="https://lychee.tools/brand/primary-icon.svg" alt="Lychee" width="56">
+
+Build AI apps fast from plug-and-play services.
+
 # PDF Service (`@lychee-tools/service-pdf`)
 
 Validate and derive PDFs under a host-selected directory on **macOS and Linux, using Node.js 24 or later**. Register the Service under a name of your choice:

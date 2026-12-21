@@ -1,3 +1,7 @@
+<img src="https://lychee.tools/brand/primary-icon.svg" alt="Lychee" width="56">
+
+Build AI apps fast from plug-and-play services.
+
 # Clock Service (`@lychee-tools/service-clock`)
 
 Read current UTC time and calendar fields in an IANA time zone using Node.js 24 or later. Import the factory and the `ClockServiceOptions`, `ClockClient`, and `ClockSnapshot` types from the package's public entry.

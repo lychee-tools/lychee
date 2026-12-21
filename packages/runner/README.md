@@ -1,3 +1,7 @@
+<img src="https://lychee.tools/brand/primary-icon.svg" alt="Lychee" width="56">
+
+Build AI apps fast from plug-and-play services.
+
 # Runner
 
 Runner is a server-side Node.js library for execution and recording. Use **JobRunner** to run a defined task and **ConversationRunner** to host multi-turn model and tool interactions while preserving conversation context. The server manages execution configuration, credentials, and complete records. Records are stored in the record directory specified by `recordDirectory`.
