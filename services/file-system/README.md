@@ -1,4 +1,7 @@
-<img src="https://lychee.tools/brand/primary-icon.svg" alt="Lychee" width="56">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://lychee.tools/brand/wordmark-dark.svg">
+  <img src="https://lychee.tools/brand/wordmark-banner.svg" alt="Lychee" width="360">
+</picture>
 
 Build AI apps fast from plug-and-play services.
 

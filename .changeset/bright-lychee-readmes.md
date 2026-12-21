@@ -8,4 +8,4 @@
 "@lychee-tools/service-pdf": patch
 ---
 
-Add the Lychee icon and slogan to the package README.
+Add the Lychee wordmark and slogan to the package README.
