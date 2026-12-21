@@ -4,7 +4,7 @@ These examples show how to use Lychee packages from a consumer project. The pack
 
 - [Counter](basic/run.ts): define a Job that reads from one Service and publishes an audit summary.
 - [Stock sync](realistic/run.ts): combine read and write Services, log across severity levels, and query both completed and failed runs.
-- [PDF inbox](file-system-pdf/run.ts): use File System and PDF Services to split local PDFs, use the Clock Service to date the archive, and inspect raw write evidence for a successful run and an occupied destination.
+- [PDF inbox](file-system-pdf/run.ts): use File System and PDF Services to split local PDFs, use the Clock Service to date the archive, and inspect write summaries and raw audit evidence for a successful run and an occupied destination.
 
 ## Run the examples
 

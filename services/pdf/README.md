@@ -57,6 +57,15 @@ Each validated request emits `pdf.request` before I/O and `pdf.response` afterwa
 
 When effects are nonempty, the write Error's message includes a count for each nonempty category and, where space permits, the first relative output paths in evidence order. When outputs are uncertain, it directs callers to check them before retrying. The summary follows the audit privacy rules above and fits [Runner's tool exception message limit](../../packages/runner/CONVERSATION.md#tool-exception-serialization). With empty effects, the Error uses the usual message. Branch on the error code rather than the message text.
 
+### Summary
+
+Runner reports `{ created, uncertain }` under the Service's registration name. The package also exports `summarizePdfAudit` and its result type, `PdfAuditSummary`. Both counts are nonnegative safe integers; an empty audit stream yields two zeros. The summary contains only counts.
+
+- `created` counts confirmed PDFs in `effects.created` on both successful and failed write responses.
+- `uncertain` counts paths in write response `effects.uncertain` plus all requested destinations for write requests without a response for their `callId`.
+
+A write response counts even if its request is missing. `countPages` and `read` contribute nothing.
+
 ## Verify
 
 Follow the [repository checks](../../CONTRIBUTING.md#verify) and run `npm test --workspace @lychee-tools/service-pdf` after building. The suite uses synthetic PDFs and temporary directories.

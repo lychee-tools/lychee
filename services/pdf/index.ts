@@ -7,8 +7,10 @@ import { processPdf } from "./pdf.js";
 import { preflight, publish, type PdfEffects } from "./publish.js";
 import { checkPath, checkSource, formatTime, operations, PdfError, request, selectPages,
   type Operation, type PdfClient, type PdfErrorCode, type PdfPath, type PdfRequest, type WriteOperation } from "./protocol.js";
+import { summarizePdfAudit } from "./summarize-audit.js";
 
 export { PdfError } from "./protocol.js";
+export { summarizePdfAudit, type PdfAuditSummary } from "./summarize-audit.js";
 export type { PdfClient, PdfErrorCode, PdfPath, PdfRequest } from "./protocol.js";
 export type { PdfEffects } from "./publish.js";
 
@@ -75,6 +77,7 @@ export function createPdfService(root: string) {
   return defineService({
     description: "Validate PDFs, read their bytes, or create new PDFs from their pages under a host-selected directory.",
     operations,
+    summarizeAudit: summarizePdfAudit,
     async createClient(audit: AuditCallback<PdfAuditEntry>): Promise<PdfClient> {
       async function run<T>(operation: Operation, input: Request, work: () => Promise<T>,
         effects?: PdfEffects, project?: (value: T) => { ctime: string; totalPages?: number }): Promise<T> {

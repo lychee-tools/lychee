@@ -24,7 +24,10 @@ async function runDemo(dataDirectory: string, recordDirectory: string, occupiedD
     },
   });
   const result = await runner.run(tidyInbox);
-  assert.deepEqual(Object.keys(result.summary), [], "No registered Service defines a summary reducer");
+  assert.deepEqual(result.summary, {
+    files: { created: occupiedDestination ? 2 : 4, moved: occupiedDestination ? 0 : 2, trashed: 0, uncertain: 0 },
+    pdf: { created: occupiedDestination ? 0 : 2, uncertain: 0 },
+  });
 
   const created: string[] = [];
   const published: string[] = [];

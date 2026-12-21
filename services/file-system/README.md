@@ -64,6 +64,16 @@ In directory creation audit, `effects.created` lists confirmed creations, outerm
 
 When a directory creation Error has nonempty write evidence, its human-readable message summarizes the nonempty evidence categories with counts and, where space permits, the first relative paths in evidence order. It directs callers to check uncertain paths before retrying. The summary follows the audit privacy rules above and fits [Runner's tool exception message limit](../../packages/runner/CONVERSATION.md#tool-exception-serialization). With empty evidence, the Error uses the usual message. Branch on the error code rather than the message text.
 
+### Summary
+
+Runner reports `{ created, moved, trashed, uncertain }` under the Service's registration name. The package also exports `summarizeFileSystemAudit` and its result type, `FileSystemAuditSummary`. Every count is a nonnegative safe integer; an empty audit stream yields four zeros. The summary contains only counts.
+
+- `created` counts confirmed directory creations in `effects.created` on both successful and failed `createDirectory` responses.
+- `moved` and `trashed` count completed `move` and `delete` responses, respectively.
+- `uncertain` counts paths in `createDirectory` response `effects.uncertain`, failed `move` and `delete` responses with `IO_FAILED`, and one for each write request without a response for its `callId`.
+
+A response counts even if its request is missing. `list` contributes nothing.
+
 ## Boundaries
 
 - Listing is not a snapshot. Node's path-based calls cannot pin path components: a concurrent writer can replace an ancestor with a symlink or substitute an entry between validation and use. Use a tree and Trash controlled by trusted writers; this is not a security sandbox.

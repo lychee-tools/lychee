@@ -13,6 +13,9 @@ const messages = {
 } as const;
 
 export type FileSystemErrorCode = keyof typeof messages;
+export function isFileSystemErrorCode(value: unknown): value is FileSystemErrorCode {
+  return typeof value === "string" && Object.hasOwn(messages, value);
+}
 export class FileSystemError extends Error {
   readonly code: FileSystemErrorCode;
   constructor(code: FileSystemErrorCode) {

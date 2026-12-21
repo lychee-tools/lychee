@@ -8,8 +8,10 @@ import { directory, fileSystemError, metadata, resolveDirectory, sameIdentity } 
 import { trashItem } from "./trash.js";
 import { captureRequest, FileSystemError, formatTime, operations, validSegment } from "./protocol.js";
 import type { DeleteRequest, FileSystemClient, FileSystemEffects, FileSystemEntry, FileSystemErrorCode, MoveRequest, OperationName } from "./protocol.js";
+import { summarizeFileSystemAudit } from "./summarize-audit.js";
 
 export { FileSystemError } from "./protocol.js";
+export { summarizeFileSystemAudit, type FileSystemAuditSummary } from "./summarize-audit.js";
 export type { CreateDirectoryRequest, CreateDirectoryResult, DeleteRequest, DeleteResult,
   FileSystemClient, FileSystemEffects, FileSystemEntry, FileSystemErrorCode, ListRequest, MoveRequest } from "./protocol.js";
 
@@ -138,6 +140,7 @@ export function createFileSystemService(rootPath: string) {
   return defineService({
     description: "List file metadata, create directories, move items, and send items to the user Trash under a host-selected directory.",
     operations,
+    summarizeAudit: summarizeFileSystemAudit,
     async createClient(audit: AuditCallback<FileSystemAuditEntry>): Promise<FileSystemClient> {
       async function run<T>(operation: OperationName, request: AuditRequest, work: () => Promise<T>,
         project: (result: T) => { entryCount?: number; ctime?: string } = () => ({}), effects?: FileSystemEffects): Promise<T> {
