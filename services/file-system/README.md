@@ -1,3 +1,10 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://lychee.tools/brand/wordmark-dark.svg">
+  <img src="https://lychee.tools/brand/wordmark-banner.svg" alt="Lychee" width="360">
+</picture>
+
+Build AI apps fast from plug-and-play services.
+
 # File System Service (`@lychee-tools/service-file-system`)
 
 Give a Lychee job or conversation access to one local directory on **macOS and Linux, using Node.js 24 or later**. The [Service contract](../../packages/contract/README.md) governs client scope and audit acknowledgements. Runner exposes `list` to read-only CodeMode; model calls to `createDirectory`, `delete`, and `move` require [approval](../../packages/runner/CONVERSATION.md#write-tools-and-user-approval). Programmatic clients are trusted callers.

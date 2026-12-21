@@ -1,3 +1,10 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://lychee.tools/brand/wordmark-dark.svg">
+  <img src="https://lychee.tools/brand/wordmark-banner.svg" alt="Lychee" width="360">
+</picture>
+
+Build AI apps fast from plug-and-play services.
+
 # LLM and Chat Services (`@lychee-tools/service-llm`)
 
 Server-side model clients for making structured judgments about supplied material, searching public information, or making a single chat request with tool declarations. The library handles authentication, transport, and result validation. Callers choose what to send and verify the results against their business requirements.
