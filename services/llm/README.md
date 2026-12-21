@@ -15,7 +15,13 @@ The library supports **OpenAI Codex** using OAuth credentials from a ChatGPT sub
 
 ## Installation and runtime
 
-Use Node.js 24 or later. The runtime depends on `@earendil-works/pi-ai@1.10.0` and implements the [Service contract](../../packages/contract/README.md).
+Use Node.js 24 or later. Install the package and its only peer, `@lychee-tools/contract`:
+
+```sh
+npm install @lychee-tools/service-llm "@lychee-tools/contract@^0.3.0"
+```
+
+The library implements the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md). npm installs implementation dependencies, including `@earendil-works/pi-ai@1.10.0` and TypeBox, automatically.
 
 ## Service configuration
 
@@ -32,9 +38,9 @@ Each Service captures its model and deadline by value. Create a separate instanc
 | Service | Purpose | Runner integration | Audit |
 | --- | --- | --- | --- |
 | [LLM Service](LLM-SERVICE.md) | Make structured judgments about text or PDFs, or search public information. | Register in `services` under a host-chosen name for use in jobs and as a conversation tool. | `llm.*`; the source name is the registered name, such as `llm`. |
-| [Chat Service](CHAT-SERVICE.md) | Execute a model request with tool declarations. | Use as the [primary Conversation model](../../packages/runner/README.md#service-registration-and-audit-sources). | `chat.*`. |
+| [Chat Service](CHAT-SERVICE.md) | Execute a model request with tool declarations. | Use as the [primary Conversation model](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources). | `chat.*`. |
 
-For direct use, get a new client with `await service.createClient(audit)`. The host supplies the [audit callback](#audit) and disposes of the client. When integrated with [Runner](../../packages/runner/README.md#service-registration-and-audit-sources), Runner creates and disposes of clients and receives their audit records.
+For direct use, get a new client with `await service.createClient(audit)`. The host supplies the [audit callback](#audit) and disposes of the client. When integrated with [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources), Runner creates and disposes of clients and receives their audit records.
 
 ## Client lifecycle
 
@@ -44,9 +50,9 @@ Both clients use the same disposal contract. `[Symbol.asyncDispose]()` rejects n
 
 `createClient(audit)` takes an awaitable `audit({ event, payload })` callback that receives independent snapshots. After admission, the client records the intended request and waits for acknowledgement before resolving credentials or starting transport. Each call emits at most one response record and waits for acknowledgement before delivering the result. A request record and its acknowledgement establish what was prepared and stored, not whether it was sent, processed, or billed.
 
-Under the [Service contract's acknowledgement requirements](../../packages/contract/README.md#service-and-operation), the receiver durably saves the record before acknowledging it. A direct caller that explicitly does not retain records may supply a no-op callback. If the request acknowledgement fails, model work does not start. If the response acknowledgement fails, the call rejects with an audit error. Check its evidence and any saved records before retrying to avoid resending a request that may already have been processed.
+Under the [Service contract's acknowledgement requirements](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-and-operation), the receiver durably saves the record before acknowledging it. A direct caller that explicitly does not retain records may supply a no-op callback. If the request acknowledgement fails, model work does not start. If the response acknowledgement fails, the call rejects with an audit error. Check its evidence and any saved records before retrying to avoid resending a request that may already have been processed.
 
-Records omit credential fields and authentication headers. Hosts restrict access and store records as private data. Record size and structure are governed by the receiver, including [Runner's record rules](../../packages/runner/RECORDS.md#general-jsonl-rules) when using Runner.
+Records omit credential fields and authentication headers. Hosts restrict access and store records as private data. Record size and structure are governed by the receiver, including [Runner's record rules](https://github.com/lychee-tools/lychee/blob/main/packages/runner/RECORDS.md#general-jsonl-rules) when using Runner.
 
 ## Usage summaries
 
@@ -54,4 +60,4 @@ The public entry provides [LLM](LLM-SERVICE.md#llm-audit-reduction) and [Chat](C
 
 ## Verification
 
-Follow the [repository checks](../../CONTRIBUTING.md#verify). From the repository root, build with `npm run build`, then run `npm test --workspace @lychee-tools/service-llm` for this package's suite, which uses mocked provider requests. Live provider verification requires separate authorization.
+Follow the [repository checks](https://github.com/lychee-tools/lychee/blob/main/CONTRIBUTING.md#verify). From the repository root, build with `npm run build`, then run `npm test --workspace @lychee-tools/service-llm` for this package's suite, which uses mocked provider requests. Live provider verification requires separate authorization.

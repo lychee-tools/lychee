@@ -1,6 +1,6 @@
 # Chat Service
 
-Use the [shared Service configuration](README.md#service-configuration) to create a Chat Service. Its client's `chat(request)` makes a single model request under the [shared Chat Service contract](../../packages/contract/README.md#chat-model-service) and its [Open Responses subset](../../packages/contract/OPEN-RESPONSES.md). The context comes exclusively from the explicit input to this call, not a remote session or local session files. [Runner](../../packages/runner/CONVERSATION.md) manages conversations, messages, approvals, tool execution, and replay.
+Use the [shared Service configuration](README.md#service-configuration) to create a Chat Service. Its client's `chat(request)` makes a single model request under the [shared Chat Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-model-service) and its [Open Responses subset](https://github.com/lychee-tools/lychee/blob/main/packages/contract/OPEN-RESPONSES.md). The context comes exclusively from the explicit input to this call, not a remote session or local session files. [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md) manages conversations, messages, approvals, tool execution, and replay.
 
 ## Requests
 
@@ -8,7 +8,7 @@ Supply nonblank `instructions`, nonempty ordered `input`, and explicit `tools` (
 
 ### Tool argument schemas
 
-`parameters` accepts a schema under the [shared tool contract](../../packages/contract/README.md#chat-model-service). The adapter uses the [strict generation subset](SCHEMAS.md#strict-generation-subset) and sends a strict declaration if the original schema already complies or can be projected. Otherwise, it sends the original parameter schema without `strict`, subject to the [Chat request budgets](#request-and-response-budgets). This decision is the same whether the caller omits `strict` or supplies either boolean value. The adapter decides whether to fall back before submission. The tool executor validates arguments against the original schema; Runner follows its [call admission rules](../../packages/runner/CONVERSATION.md#model-call-admission-and-history-validation).
+`parameters` accepts a schema under the [shared tool contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-model-service). The adapter uses the [strict generation subset](SCHEMAS.md#strict-generation-subset) and sends a strict declaration if the original schema already complies or can be projected. Otherwise, it sends the original parameter schema without `strict`, subject to the [Chat request budgets](#request-and-response-budgets). This decision is the same whether the caller omits `strict` or supplies either boolean value. The adapter decides whether to fall back before submission. The tool executor validates arguments against the original schema; Runner follows its [call admission rules](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#model-call-admission-and-history-validation).
 
 ```ts
 import { createChatService, type CredentialStore, type LlmChatAuditEntry, type LlmModelConfig } from "@lychee-tools/service-llm";
@@ -52,7 +52,7 @@ Chat uses its own Service's `timeoutMs` under the [shared request deadline rules
 
 ## Audit: compact evidence
 
-`LlmChatAuditEntry` extends the [shared Chat audit convention](../../packages/contract/README.md#chat-audit). `chat.request` and `chat.response` share `callId`. Records follow the [shared acknowledgement and retention rules](README.md#audit). Local rejection or cancellation before request audit may produce only a response record. Cancellation after request acknowledgement may leave a request record. Audit records cancellation as `cancelled`, independently of the [public result](#request-deadline-and-cancellation).
+`LlmChatAuditEntry` extends the [shared Chat audit convention](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-audit). `chat.request` and `chat.response` share `callId`. Records follow the [shared acknowledgement and retention rules](README.md#audit). Local rejection or cancellation before request audit may produce only a response record. Cancellation after request acknowledgement may leave a request record. Audit records cancellation as `cancelled`, independently of the [public result](#request-deadline-and-cancellation).
 
 | Event | Contents |
 | --- | --- |
