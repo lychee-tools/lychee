@@ -1,6 +1,8 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
+    // The LLM entry's transitive provider declarations also reference Web API types.
+    "lib": ["ESNext", "DOM"],
     "types": ["node"],
     "noEmit": true,
     "allowImportingTsExtensions": true,
