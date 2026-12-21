@@ -2,7 +2,7 @@
 
 An open-source toolkit for running LLM jobs and conversations with persistent history and dependency-injected services.
 
-> **Early development.** `@lychee-tools/contract`, `@lychee-tools/runner`, `@lychee-tools/service-file-system`, `@lychee-tools/service-pdf`, `@lychee-tools/service-llm`, and `@lychee-tools/service-clock` are available; more services are planned.
+> **Early development.**
 > Website: <https://lychee.tools>
 
 ## Layout
