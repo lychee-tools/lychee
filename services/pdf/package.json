@@ -35,11 +35,11 @@
   },
   "peerDependencies": {
     "@lychee-tools/contract": "^0.2.2",
-    "typebox": "^1.4.9"
+    "typebox": "^1.4.10"
   },
   "devDependencies": {
     "@lychee-tools/contract": "^0.2.2",
-    "typebox": "1.4.9"
+    "typebox": "1.4.10"
   },
   "dependencies": {
     "pdf-lib": "1.17.1"

@@ -45,11 +45,11 @@
   },
   "peerDependencies": {
     "@lychee-tools/contract": "^0.2.2",
-    "typebox": "^1.4.9"
+    "typebox": "^1.4.10"
   },
   "devDependencies": {
     "@lychee-tools/contract": "^0.2.2",
     "@types/fs-ext": "2.0.3",
-    "typebox": "1.4.9"
+    "typebox": "1.4.10"
   }
 }
