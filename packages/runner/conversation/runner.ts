@@ -4,7 +4,6 @@ import { setImmediate as yieldTurn } from "node:timers/promises";
 import { captureDecisionCommand, toToolDecisionRecord } from "./decision.ts";
 import { captureConversationConfig, type ConversationConfig } from "./config.ts";
 import { ConversationFiles, operation } from "./reader.ts";
-import { captureTimeContext } from "./time-context.ts";
 import { ConversationFile, readConversation } from "./files.ts";
 import { ConversationExecution } from "./execute.ts";
 import { sameConversationJson } from "./state.ts";
@@ -217,9 +216,8 @@ class Conversations {
       if (file.state.active || !file.state.pendingTurns.size) return undefined;
       const first = file.state.pendingTurns.values().next().value!;
       const instructions = file.state.lastInstructions !== this.config.instructions ? this.config.instructions : undefined;
-      const time = this.config.clock ? captureTimeContext(this.config.clock, first.at) : undefined;
       await file.append([{ type: "turn.start", turnSequence: first.sequence,
-        ...(instructions === undefined ? {} : { instructions }), ...(time === undefined ? {} : { time }) }]);
+        ...(instructions === undefined ? {} : { instructions }) }]);
       const execution = new ConversationExecution(file, this.config); this.executions.set(file.state.conversationId, execution); return execution;
     });
     await execution?.runTurn();

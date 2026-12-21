@@ -14,7 +14,7 @@ const conversationAuditEnvelope = serviceAuditEntry("conversationId", Type.Strin
 const nativeId = Type.String({ pattern: "^[a-zA-Z0-9_-]{1,128}(?![\\s\\S])" });
 const turn = { turnSequence: recordSequence };
 const date = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}(?![\\s\\S])" });
-export const conversationTimeSchema = Type.Union([
+const conversationTimeSchema = Type.Union([
   Type.Object({ capturedAt: utcTime, timeZone: Type.Null(), timeZoneSource: Type.Literal("unknown"), inputLocalDate: Type.Null(), capturedLocalDate: Type.Null() }, closed),
   Type.Object({ capturedAt: utcTime, timeZone: Type.String({ pattern: "^[A-Za-z0-9_+./-]{1,128}(?![\\s\\S])" }),
     timeZoneSource: Type.String({ pattern: "^(?!unknown(?![\\s\\S]))[a-z][a-z0-9-]{0,127}(?![\\s\\S])" }), inputLocalDate: date, capturedLocalDate: date }, closed),

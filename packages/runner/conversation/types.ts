@@ -39,22 +39,8 @@ export interface ConversationRunner<S extends ServiceDefinitions = ServiceDefini
   getConversation(identity: { conversationId: string }): Promise<Conversation<S> | null>;
   rebuildConversationResults(): Promise<void>;
 }
-/** Trusted local clock facts only; the host owns time-zone selection and calendar formatting. */
-export interface ConversationTimeContext {
-  capturedAt: string;
-  timeZone: string | null;
-  timeZoneSource: string;
-  inputLocalDate: string | null;
-  capturedLocalDate: string | null;
-}
-export interface ConversationClock {
-  /** Synchronous, bounded local sampling. receivedAt is the persisted turn.user.at. */
-  capture(receivedAt: string): ConversationTimeContext;
-}
 export interface ConversationRunnerOptions<S extends ServiceDefinitions = ServiceDefinitions> {
   recordDirectory: string;
   instructions: string;
-  /** Optional trusted clock: adds a short developer time block before each ordinary input. */
-  clock?: ConversationClock;
   services: S & { readonly chat: Service<ChatModel, ChatAuditFor<S>> };
 }
