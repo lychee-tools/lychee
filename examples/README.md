@@ -4,7 +4,7 @@ These examples show how to use Lychee packages from a consumer project. The pack
 
 - [Counter](basic/run.ts): define a Job that reads from one Service and publishes an audit summary.
 - [Stock sync](realistic/run.ts): combine read and write Services, log across severity levels, and query both completed and failed runs.
-- [PDF inbox](file-system-pdf/run.ts): use File System and PDF Services to split and archive local PDFs, handle an occupied destination, and inspect write evidence in raw records.
+- [PDF inbox](file-system-pdf/run.ts): use File System and PDF Services to split local PDFs, use the Clock Service to date the archive, and inspect raw write evidence for a successful run and an occupied destination.
 
 ## Run the examples
 
@@ -12,4 +12,4 @@ From the repository root, run `npm run test:examples`. See [Contributing](../CON
 
 To run an example in your own Node.js project, copy its directory into an ESM project and follow the [Runner installation instructions](../packages/runner/README.md#installation-and-runtime-requirements). Run `node basic/run.ts /absolute/path/to/new-record-directory` or `node realistic/run.ts /absolute/path/to/new-record-directory` from that project. Use a fresh record directory for each invocation.
 
-For the PDF inbox, also install `@lychee-tools/service-file-system`, `@lychee-tools/service-pdf`, and `pdf-lib@1.17.1` for [demo data generation](file-system-pdf/prepare-demo.ts). Run `node file-system-pdf/run.ts /absolute/path/to/new-record-directory`. It creates and cleans up its own temporary inbox and keeps the Job records in the directory you pass.
+For the PDF inbox, also install `@lychee-tools/service-clock`, `@lychee-tools/service-file-system`, `@lychee-tools/service-pdf`, and `pdf-lib@1.17.1` for [demo data generation](file-system-pdf/prepare-demo.ts). Run `node file-system-pdf/run.ts /absolute/path/to/new-record-directory`. It creates and cleans up its own temporary inbox and keeps the Job records in the directory you pass.
