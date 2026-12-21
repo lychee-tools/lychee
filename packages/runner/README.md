@@ -25,6 +25,8 @@ Within a Service scope, Runner creates clients in the order returned by `Object.
 
 ConversationRunner requires `services.chat` to be a [ChatModel Service](../contract/README.md#chat-model-service). The name `chat` identifies the primary model's [audit source in records](RECORDS.md#conversation-service-audit), just as other Service keys identify their own sources. The same registry works with JobRunner, where `chat` is an ordinary Service.
 
+To give the model current time and time-zone dates, register the [Clock Service](../../services/clock/README.md) under a name of your choice.
+
 See [Job](JOB.md#execution-interface-and-lifecycle) and [Conversation](CONVERSATION.md#conversation-dependencies-and-primary-model) for client creation and invocation semantics.
 
 ## Service scope finalization

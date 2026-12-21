@@ -10,7 +10,6 @@ import type { ConversationRecord, ToolDecisionRecord } from "./contracts.ts";
 import { fingerprint, stringifyJson } from "../json.ts";
 import { FactsAccumulator } from "../facts.ts";
 import { sameCallIds } from "./decision.ts";
-import { timeContextText } from "./time-context.ts";
 
 export type ConversationPayload<R = ConversationRecord> = R extends ConversationRecord ? Omit<R, "conversationId" | "sequence" | "at"> : never;
 export type ToolArgumentAdmission = { readonly status: "valid" } | { readonly status: "invalid"; readonly message: string };
@@ -147,7 +146,12 @@ export class ConversationState {
         if (entry.instructions !== undefined) this.lastInstructions = entry.instructions;
         valid(this.lastInstructions);
         const context: ChatInputItem[] = [];
-        if (entry.time) context.push({ role: "developer", content: timeContextText(entry.time, source.sequence, source.at) });
+        // Project the persisted snapshot as context for the user message that follows.
+        if (entry.time) context.push({ role: "developer",
+          content: "Current input time context (applies only to the following user message):\n" + JSON.stringify({
+            inputSequence: source.sequence, inputReceivedAt: source.at, ...entry.time,
+          }),
+        });
         context.push({ role: "user", content: source.message }); this.pendingTurns.delete(source.sequence);
         this.turnFacts = new FactsAccumulator(); this.chatRequestIds = new Set(); this.chatResponseIds = new Set();
         this.active = { turnSequence: source.sequence, startedAt: entry.at, context, tools: new Map(), started: new Set(), batch: [], results: new Map(),
