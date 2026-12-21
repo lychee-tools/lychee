@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { Compile } from "typebox/compile";
-import { captureFileSystemWriteFailure, createFileSystemService, FileSystemError, type FileSystemAuditEntry, type FileSystemErrorCode } from "@lychee-tools/service-file-system";
+import { createFileSystemService, FileSystemError, type FileSystemAuditEntry, type FileSystemErrorCode } from "@lychee-tools/service-file-system";
 import { createDirectoryIo } from "../dist/create-directory.js";
 
 const supported = process.platform === "darwin" || process.platform === "linux";
@@ -95,7 +95,13 @@ test("enforces path, timestamp, and closed data-object validation before audit o
     await assert.rejects(client.move({ path: "valid", ctime: epoch, destination: path }), rejects("INVALID_REQUEST"));
   }
   await assert.rejects(client.delete({ path: "", ctime: epoch }), rejects("INVALID_REQUEST"));
-  await assert.rejects(client.createDirectory({ path: "" }), rejects("INVALID_REQUEST"));
+  await assert.rejects(client.createDirectory({ path: "" }), error => {
+    assert.ok(error instanceof FileSystemError);
+    assert.equal(error.code, "INVALID_REQUEST");
+    assert.equal(error.effects, undefined);
+    assert.ok(!("effects" in error));
+    return true;
+  });
   await assert.rejects(client.createDirectory({ path: "", parents: true }), rejects("INVALID_REQUEST"));
   await assert.rejects(client.createDirectory({ path: "valid", get parents(): boolean { throw new Error("getter must not run"); } }), rejects("INVALID_REQUEST"));
   const extraCreation = { path: "valid", ctime: epoch };
@@ -452,15 +458,14 @@ for (const code of ["EACCES", "EIO"]) test(`createDirectory reports partial fail
     }
     assert.ok(!error.message.includes(root));
     assert.doesNotMatch(error.message, /Private path/u);
-    const captured = captureFileSystemWriteFailure(error);
-    assert.ok(captured?.retainIfRecordingFailed);
-    assert.equal(captured.result.code, "IO_FAILED");
-    assert.equal(captured.result.message, new FileSystemError("IO_FAILED").message);
-    assert.deepEqual(captured.result.effects, expected);
-    assert.equal(captureFileSystemWriteFailure(captured.result), undefined);
-    assert.ok(!JSON.stringify(captured).includes(root));
-    captured.result.effects.created.length = 0;
-    assert.deepEqual(captureFileSystemWriteFailure(error)?.result.effects, expected);
+    const { effects } = error;
+    assert.ok(effects);
+    assert.deepEqual(effects, expected);
+    assert.ok(!JSON.stringify(effects).includes(root));
+    assert.ok(Object.isFrozen(effects));
+    assert.ok(Object.isFrozen(effects.created));
+    assert.ok(Object.isFrozen(effects.uncertain));
+    assert.equal(Reflect.set(error, "effects", undefined), false);
     return true;
   });
   assert.equal(call.mock.callCount(), 2);
@@ -515,9 +520,8 @@ test("createDirectory audit acknowledgements gate the write and preserve confirm
     assert.ok(error instanceof FileSystemError);
     assert.match(error.message, /Created: 1 \("after"\)/u);
     assert.doesNotMatch(error.message, /not-ours/u);
-    const captured = captureFileSystemWriteFailure(error);
-    assert.equal(captured?.result.code, "AUDIT_RESPONSE_FAILED");
-    assert.deepEqual(captured.result.effects, { created: ["after"], uncertain: [] });
+    assert.equal(error.code, "AUDIT_RESPONSE_FAILED");
+    assert.deepEqual(error.effects, { created: ["after"], uncertain: [] });
     return true;
   });
   assert.deepEqual(await readdir(root), ["after"]);

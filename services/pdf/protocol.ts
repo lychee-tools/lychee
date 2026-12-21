@@ -20,6 +20,7 @@ export function isPdfErrorCode(value: unknown): value is PdfErrorCode {
 }
 export class PdfError extends Error {
   readonly code: PdfErrorCode;
+  declare readonly effects?: PdfEffects;
   constructor(code: PdfErrorCode) {
     super(messages[code]);
     this.name = "PdfError";
@@ -68,6 +69,7 @@ export const operations = {
 } as const;
 
 export type PdfPath = Static<typeof source>;
+export type PdfEffects = { created: PdfPath[]; uncertain: string[] };
 export type PdfRequest<K extends keyof typeof inputs> = Static<(typeof inputs)[K]>;
 export interface PdfClient {
   countPages(request: PdfRequest<"countPages">): Promise<{ totalPages: number; ctime: string }>;

@@ -18,6 +18,7 @@ export function isFileSystemErrorCode(value: unknown): value is FileSystemErrorC
 }
 export class FileSystemError extends Error {
   readonly code: FileSystemErrorCode;
+  declare readonly effects?: FileSystemEffects;
   constructor(code: FileSystemErrorCode) {
     super(messages[code]);
     this.name = "FileSystemError";

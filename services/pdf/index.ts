@@ -1,18 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
-import { defineService, type AuditCallback, type JsonValue } from "@lychee-tools/contract";
+import { defineService, type AuditCallback } from "@lychee-tools/contract";
 import { argument } from "./capture.js";
 import { fileAccess, pdfError, resolveDirectory } from "./files.js";
 import { processPdf } from "./pdf.js";
-import { preflight, publish, type PdfEffects } from "./publish.js";
+import { preflight, publish } from "./publish.js";
 import { checkPath, checkSource, formatTime, operations, PdfError, request, selectPages,
-  type Operation, type PdfClient, type PdfErrorCode, type PdfPath, type PdfRequest, type WriteOperation } from "./protocol.js";
+  type Operation, type PdfClient, type PdfEffects, type PdfErrorCode, type PdfPath, type PdfRequest, type WriteOperation } from "./protocol.js";
 import { summarizePdfAudit } from "./summarize-audit.js";
 
 export { PdfError } from "./protocol.js";
 export { summarizePdfAudit, type PdfAuditSummary } from "./summarize-audit.js";
-export type { PdfClient, PdfErrorCode, PdfPath, PdfRequest } from "./protocol.js";
-export type { PdfEffects } from "./publish.js";
+export type { PdfClient, PdfEffects, PdfErrorCode, PdfPath, PdfRequest } from "./protocol.js";
 
 type AuditIdentity = { callId: string; operation: Operation };
 type Request = PdfRequest<Operation>;
@@ -22,11 +21,13 @@ export type PdfAuditEntry =
     { status: "completed"; ctime?: string; totalPages?: number } | { status: "failed"; code: PdfErrorCode }
   ) };
 
-const failures = new WeakMap<object, { name: string; message: string; code: PdfErrorCode; effects: PdfEffects }>();
 function withEffects(error: PdfError, effects: PdfEffects | undefined) {
   if (effects) {
-    // Keep the programmatic snapshot separate from the human-readable summary.
-    failures.set(error, { name: error.name, message: error.message, code: error.code, effects: structuredClone(effects) });
+    const snapshot = structuredClone(effects);
+    for (const output of snapshot.created) Object.freeze(output);
+    Object.freeze(snapshot.created);
+    Object.freeze(snapshot.uncertain);
+    Object.defineProperty(error, "effects", { value: Object.freeze(snapshot) });
     error.message = describeEffects(error.message, effects);
   }
   return error;
@@ -58,15 +59,6 @@ function describeEffects(message: string, effects: PdfEffects): string {
     message += ` ${count}${preview}.`;
   }
   return message + hint;
-}
-
-/** Inspect write evidence associated with a PDF write error from a programmatic client. */
-export function capturePdfWriteFailure(cause: unknown) {
-  if (cause === null || typeof cause !== "object") return undefined;
-  const evidence = failures.get(cause);
-  if (!evidence) return undefined;
-  const result = structuredClone(evidence) satisfies Record<string, JsonValue>;
-  return { result, retainIfRecordingFailed: Boolean(result.effects.created.length || result.effects.uncertain.length) };
 }
 
 export function createPdfService(root: string) {
