@@ -1,4 +1,5 @@
 import { operation } from "./operation-fixtures.ts";
+import { createChatService } from "../fixtures/chat.ts";
 import assert from "node:assert/strict";
 import { realpath, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -32,7 +33,7 @@ test("Conversation captures independent definitions; client receiver, disposal a
     assert.deepEqual(await Array.fromAsync(entries), []);
     return null;
   } };
-  const services = { first, "counter \u{1F9EE}": { description: "Synthetic scoped test service.",
+  const services = { chat: createChatService(), first, "counter \u{1F9EE}": { description: "Synthetic scoped test service.",
     async createClient() { observed.push("second"); return sharedClient; }, ...reduce,
   }, number: { description: "Synthetic scoped test service.", async createClient() { return sharedClient; }, async summarizeAudit() { return 7; } } } satisfies ServiceDefinitions;
   const runner = createConversationRunner({ ...injectedOptions(f.options), services });
@@ -79,6 +80,7 @@ test("Conversation tool scopes skip missing disposal and accept a non-enumerable
     assert.equal(this, nonenumerable); disposed++;
   } });
   const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
+    chat: createChatService(),
     missing: { description: "Resource-free.", operations: { read: operation("read", "Read", noArguments, { type: "number" }) }, async createClient() { return { read() { return 1; } }; } },
     nonenumerable: { description: "Non-enumerable disposer.", async createClient() { return nonenumerable; } },
   } });
@@ -95,6 +97,7 @@ for (const target of ["conversation file", "writer lock"] as const)
     let starts = 0;
     t.after(() => resume.resolve());
     const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
+      chat: createChatService(),
       synthetic: { description: "Synthetic scoped test service.", operations: { query: operation("read", "Query", noArguments, { type: "boolean" }) }, async createClient() {
         entered.resolve(); await resume.promise;
         return { async query() { starts++; return true; }, async [Symbol.asyncDispose]() { done.resolve(); } };
@@ -124,7 +127,7 @@ test("a QuickJS deadline closes a nested client read still waiting for the real 
     if (args.length) void this.file.update(async () => { waiting.resolve(); await release.promise; }).catch(waiting.reject);
     return Reflect.apply(checkOwnership, this, args);
   });
-  const services = { bridge: { description: "Synthetic Service", operations: { query: operation("read", "Read", noArguments, { type: "boolean" }) }, async createClient() {
+  const services = { chat: createChatService(), bridge: { description: "Synthetic Service", operations: { query: operation("read", "Read", noArguments, { type: "boolean" }) }, async createClient() {
     return { async query() { starts++; return true; }, async [Symbol.asyncDispose]() {} };
   } } };
   const runner = createConversationRunner({ ...injectedOptions(f.options), services });
@@ -161,6 +164,7 @@ test("stop during an admitted factory disposes the obtained client and never ope
   let disposed = 0;
   t.after(() => finish.resolve());
   const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
+    chat: createChatService(),
     first: { description: "Synthetic scoped test service.", operations: { read: operation("read", "Read", noArguments, {}) }, async createClient() {
       entered.resolve(); await finish.promise; return { read() { assert.fail("operation started after stop"); }, async [Symbol.asyncDispose]() { disposed++; } };
     } },

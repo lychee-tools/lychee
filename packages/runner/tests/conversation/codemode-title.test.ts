@@ -29,6 +29,7 @@ test("title/code admission, unchanged model-call count and code-only SDK executi
   const { runId } = await send(f.runner, { text: "Synthetic title admission" });
   const view = await until(f.runner, runId, value => value.status === "idle"), results = view.messages.filter(isToolResult);
   assert.equal(model.calls.length, 2, "one tool-decision round and one final-answer round, no title summarizer");
+  assert.equal(model.chatClients, 1, "the execution segment alone binds the primary model, not the tool scopes");
   assert.equal(model.auxiliary, 0); assert.deepEqual(executed, titles.map(() => code));
   assert.deepEqual(results.map(row => row.status), args.map((_, index) => index < invalid.length ? "failed" : "completed"));
   for (const row of results.slice(0, invalid.length)) assert.equal(jsonObject(row.result).code, "INVALID_ARGUMENT");

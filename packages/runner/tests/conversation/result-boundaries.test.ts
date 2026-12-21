@@ -122,7 +122,7 @@ test("live invalid chat usage preserves completed raw turns and blocks subsequen
   type Entry = FixtureChatAuditEntry & { payload: { extension: typeof extension } };
   let attempts = 0;
   const reduced: string[] = [], rejected: unknown[] = [];
-  const chatService = defineService({
+  const chat = defineService({
     description: "Synthetic chat with one invalid provider report",
     async summarizeAudit(entries: AsyncIterable<Entry>) {
       const native = await Array.fromAsync(entries);
@@ -153,7 +153,7 @@ test("live invalid chat usage preserves completed raw turns and blocks subsequen
       };
     },
   });
-  const runner = createConversationRunner({ recordDirectory, instructions: "Synthetic instructions", services: {}, chatService });
+  const runner = createConversationRunner({ recordDirectory, instructions: "Synthetic instructions", services: { chat } });
   const handle = await runner.createConversation(), { conversationId } = handle;
   const rawPath = join(recordDirectory, "conversations", `${conversationId}.jsonl`);
   const publishedPath = join(recordDirectory, "results", "conversations", `${conversationId}.jsonl`);

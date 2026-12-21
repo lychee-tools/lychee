@@ -31,7 +31,7 @@ At a conceptual level, a Service client belongs to one of these scopes:
 For a Service author, these lifetimes mean:
 
 - Keep clients short-lived and assume that the same factory can be asked to create them repeatedly. Open resources on demand, release them in `[Symbol.asyncDispose]()`, and do not keep mutable state shared between clients. Omit the disposer for a resource-free client.
-- `[Symbol.asyncDispose]()` drains work that the client started, including awaiting acknowledgement of final audit entries for that work before returning. The factory cleans up any resource that it did not hand over to an acquired client. The execution party disposes an acquired client once for its scope and skips clients without a captured disposer. See [Runner's Service scope finalization](../runner/README.md#service-scope-finalization) for when its audit admission closes.
+- `[Symbol.asyncDispose]()` drains work that the client started, including awaiting acknowledgement of final audit entries for that work before returning. The factory cleans up any resource that it did not hand over to an acquired client. The execution party disposes an acquired client once for its scope and skips clients without a captured disposer.
 - Follow the [audit acknowledgement obligation](#service-and-operation) before reporting operation success.
 - A read operation may be called more than once. A write operation executes at most once for each approval; before approval, its arguments are validated against `inputSchema`, and each returned result is validated against `outputSchema`.
 - `summarizeAudit` receives the complete audit stream for its registration source after the run is terminal. Authors must derive the result only from that frozen stream.

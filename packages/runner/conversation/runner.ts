@@ -1,6 +1,5 @@
 /** Lightweight identity-bound handles; execution ownership and durable FIFO scheduling are private. */
 import { isProxy } from "node:util/types";
-import type { ChatAuditEntry } from "@lychee-tools/contract";
 import { setImmediate as yieldTurn } from "node:timers/promises";
 import { captureDecisionCommand, toToolDecisionRecord } from "./decision.ts";
 import { captureConversationConfig, type ConversationConfig } from "./config.ts";
@@ -300,9 +299,7 @@ class Conversations {
     } finally { this.startSweep(); }
   }
 }
-export function createConversationRunner<const S extends ServiceDefinitions, const E extends ChatAuditEntry, const C extends object>(
-  options: ConversationRunnerOptions<S, E> & { chatService: C },
-): ConversationRunner<S, E, C> {
+export function createConversationRunner<const S extends ServiceDefinitions>(options: ConversationRunnerOptions<S>): ConversationRunner<S> {
   argument(arguments.length === 1);
   const conversations = new Conversations(captureConversationConfig(options));
   // Registered types describe native evidence; the reader validates only the record protocol.
@@ -311,5 +308,5 @@ export function createConversationRunner<const S extends ServiceDefinitions, con
     getConversation(identity) { return operation(conversations.get(identity, arguments.length), "conversation.get"); },
     listConversations() { return operation(conversations.reader.list(arguments.length), "conversation.list"); },
     rebuildConversationResults() { return operation(rebuildConversationResults(conversations.config.recordDirectory, arguments.length, conversations.config.auditServices), "conversation.rebuild"); },
-  } satisfies ConversationRunner) as unknown as ConversationRunner<S, E, C>;
+  } satisfies ConversationRunner) as unknown as ConversationRunner<S>;
 }

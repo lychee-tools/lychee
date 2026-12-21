@@ -58,7 +58,7 @@ export async function bindConversationServices(execution: ConversationExecution,
   try {
     const clients: Record<string, object> = Object.create(null);
     const managedFunctions = new Set<unknown>(), readFunctions = new Set<unknown>();
-    for (const [source, definition] of isApiLoader(scope.tool.execute) ? [] : Object.entries(execution.config.services)) {
+    for (const [source, definition] of isApiLoader(scope.tool.execute) ? [] : Object.entries(execution.config.auxiliaryServices)) {
       admit();
       let created: unknown, client: unknown;
       // Only a factory throw/rejection is a tool-scoped initialization failure.

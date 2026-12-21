@@ -5,7 +5,7 @@ import { absent, closed, definitions, freezeSchema, json, jsonObject, logFields,
   schemaOptions, serviceAuditEntry, text, toolLogFields, utcTime, type WithServiceAudits } from "../schema.ts";
 import { checkCaptured, timestamp } from "../value.ts";
 import type { ServiceDefinitions } from "../types.ts";
-import type { ChatAuditEntry } from "@lychee-tools/contract";
+import type { ChatAuditEntry, ChatModel, Service } from "@lychee-tools/contract";
 const CHAT_SOURCE = "chat";
 
 function entry<const Kind extends string, Fields extends TProperties>(kind: Kind, fields: Fields) { return recordEntry("conversationId", kind, fields); }
@@ -58,8 +58,12 @@ const coreSchemas = [
 ] as const;
 const envelope = freezeSchema(Type.Union([...coreSchemas, conversationAuditEnvelope], schemaOptions));
 type AuditHeader = Omit<Static<typeof conversationAuditEnvelope>, "service" | "event" | "payload">;
-export type ConversationRecord<S extends ServiceDefinitions = ServiceDefinitions, E extends ChatAuditEntry = ChatAuditEntry> =
-  WithServiceAudits<Static<typeof envelope>, S> | (AuditHeader & { service: typeof CHAT_SOURCE } & E);
+export type ChatAuditFor<S extends ServiceDefinitions> =
+  S extends { readonly chat: Service<ChatModel, infer E extends ChatAuditEntry> } ? E : ChatAuditEntry;
+export type ConversationRecord<S extends ServiceDefinitions = ServiceDefinitions> = S extends unknown
+  ? WithServiceAudits<Static<typeof envelope>, Omit<S, typeof CHAT_SOURCE>>
+    | (AuditHeader & { service: typeof CHAT_SOURCE } & ChatAuditFor<S>)
+  : never;
 // `Type.Unsafe` only annotates the static type; build the complete schema first and never mutate its result.
 export const conversationRecordSchema = freezeSchema(Type.Unsafe<ConversationRecord>({
   ...envelope, ...schemaOptions, anyOf: [...coreSchemas, conversationAuditEnvelope, chatRequestAudit, chatResponseAudit],

@@ -136,7 +136,9 @@ for (const mode of ["logical", "write"] as const) test(`admitted service audit a
       else Reflect.apply(emit, process, args);
     });
   }
-  const runner = createRunner({ ...injectedOptions(f.options), services: {
+  const options = injectedOptions(f.options);
+  const runner = createRunner({ ...options, services: {
+    chat: options.services.chat,
     synthetic: { description: "Synthetic scoped test service.", operations: { perform: operation("read", "Perform", noArguments, { type: "number" }) }, async createClient(audit: AuditCallback) {
       async function record(event: string, value: number): Promise<string> {
         try { await audit({ event, payload: { callId: "admitted", value } }); return "ACK"; }

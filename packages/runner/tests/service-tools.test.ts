@@ -19,12 +19,14 @@ const definition = { description: " Synthetic description — keep whitespace. "
   assert.fail("This factory must not run during capture");
 } };
 
-const options = { recordDirectory: "/private/synthetic", instructions: "Synthetic", chatService: createChatService() };
+const options = { recordDirectory: "/private/synthetic", instructions: "Synthetic" };
+const chat = createChatService();
 
 test("ordered read/write inventory derives names only from the registered keys", async () => {
   const services = {
     zebra: definition,
     writer: { ...definition, operations: { save: write } },
+    chat,
     alpha: { ...definition, description: "Another read module", operations: { read } },
   };
   const { tools, declarations } = captureConversationConfig({ ...options, services });
@@ -33,7 +35,10 @@ test("ordered read/write inventory derives names only from the registered keys",
   assert.ok(description.includes(JSON.stringify([
     { name: "zebra", description: definition.description }, { name: "alpha", description: services.alpha.description },
   ])));
-  assert.doesNotMatch(description, /"name":"(?:save|writer)"/);
+  assert.doesNotMatch(description, /"name":"(?:save|writer|chat)"/);
+  const { operationSources, auxiliaryServices } = captureConversationConfig({ ...options, services });
+  assert(!Object.hasOwn(operationSources, "chat"));
+  assert(!Object.hasOwn(auxiliaryServices, "chat"));
   const result = await tools[3].execute({ module: "alpha", methods: ["read"] }, {} as ToolContext);
   assert.deepEqual(JSON.parse(JSON.stringify(result)), { status: "completed", result: { module: "alpha", type: "declarations", methods: [
     { name: "read", description: read.description, kind: "read", parameters: read.inputSchema, resultSchema: read.outputSchema },
@@ -42,14 +47,14 @@ test("ordered read/write inventory derives names only from the registered keys",
 
 test("programmatic Services and empty operation maps derive no tools", () => {
   const { description, createClient } = definition;
-  const services = { "manual-service": { description, createClient }, "empty-service": { description, createClient, operations: {} } };
+  const services = { chat, "manual-service": { description, createClient }, "empty-service": { description, createClient, operations: {} } };
   const { declarations } = captureConversationConfig({ ...options, services });
   assert.deepEqual(declarations, []);
-  assert.throws(() => createConversationRunner({ ...options, services: { "invalid-prefix": { ...definition, operations: { save: write } } } }), code("INVALID_ARGUMENT"));
+  assert.throws(() => createConversationRunner({ ...options, services: { chat, "invalid-prefix": { ...definition, operations: { save: write } } } }), code("INVALID_ARGUMENT"));
 });
 
 test("construction rejects removed options and reserved derived write names", () => {
-  const services = { archive: { ...definition, operations: { save: write } } };
+  const services = { chat, archive: { ...definition, operations: { save: write } } };
   const config = { ...options, services };
   assert.throws(() => createConversationRunner({ ...config, ...{ agent: undefined } }), code("INVALID_ARGUMENT"));
   for (const tools of [[], undefined]) {
@@ -58,8 +63,16 @@ test("construction rejects removed options and reserved derived write names", ()
   assert.doesNotThrow(() => createConversationRunner(config));
   const writer = (method: string) => ({ ...definition, operations: { [method]: write } });
   for (const [service, method] of [["run", "code"], ["load", "api"]]) {
-    assert.throws(() => createConversationRunner({ ...options, services: { [service]: writer(method) } }), code("INVALID_ARGUMENT"));
+    assert.throws(() => createConversationRunner({ ...options, services: { chat, [service]: writer(method) } }), code("INVALID_ARGUMENT"));
   }
+});
+
+test("primary model rejects any operations member without reading it", () => {
+  for (const operations of [{ read }, { save: write }, {}, undefined]) {
+    assert.throws(() => captureConversationConfig({ ...options, services: { chat: { ...chat, operations } } }), code("INVALID_ARGUMENT"));
+  }
+  const model = Object.defineProperty({ ...chat }, "operations", { get() { assert.fail("unexpected getter call"); } });
+  assert.throws(() => captureConversationConfig({ ...options, services: { chat: model } }), code("INVALID_ARGUMENT"));
 });
 
 test("Service and operation descriptions require nonblank well-formed Unicode and never invoke caller traps", () => {
