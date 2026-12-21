@@ -1,13 +1,18 @@
 import { posix } from "node:path";
 import type { Job } from "@lychee-tools/runner";
+import type { ClockClient } from "@lychee-tools/service-clock";
 import { FileSystemError, type FileSystemClient } from "@lychee-tools/service-file-system";
 import { PdfError, type PdfClient } from "@lychee-tools/service-pdf";
 
-export const tidyInbox: Job<{ files: FileSystemClient; pdf: PdfClient }> = {
+export const tidyInbox: Job<{ clock: ClockClient; files: FileSystemClient; pdf: PdfClient }> = {
   jobId: "tidy-pdf-inbox",
-  async execute({ files, pdf }, logger) {
+  async execute({ clock, files, pdf }, logger) {
+    // Keep one archive date even if processing crosses midnight.
+    const { localDate } = await clock.now({});
+    const archiveDirectory = `archive/${localDate}`;
     const entries = await files.list({ path: "inbox" });
-    await files.createDirectory({ path: "archive", parents: true });
+    await files.createDirectory({ path: archiveDirectory, parents: true });
+    await logger.info("Archive prepared", { localDate });
     for (const { path, type, ctime: listedCtime } of entries) {
       if (type !== "file" || !path.toLowerCase().endsWith(".pdf")) continue;
       const name = posix.basename(path);
@@ -25,7 +30,7 @@ export const tidyInbox: Job<{ files: FileSystemClient; pdf: PdfClient }> = {
           });
         }
         // Move checks the original listing. Do not silently refresh a stale write precondition.
-        await files.move({ path, ctime: listedCtime, destination: `archive/${name}` });
+        await files.move({ path, ctime: listedCtime, destination: `${archiveDirectory}/${name}` });
         await logger.info("Archived PDF", { path, totalPages });
       } catch (error) {
         if (error instanceof FileSystemError || error instanceof PdfError) {

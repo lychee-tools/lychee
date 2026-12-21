@@ -3,6 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { createJobRunner } from "@lychee-tools/runner";
+import { createClockService } from "@lychee-tools/service-clock";
 import { createFileSystemService } from "@lychee-tools/service-file-system";
 import { createPdfService } from "@lychee-tools/service-pdf";
 import { prepareDemo } from "./prepare-demo.ts";
@@ -15,15 +16,26 @@ async function runDemo(dataDirectory: string, recordDirectory: string, occupiedD
   await prepareDemo(dataDirectory, { occupiedDestination });
   const runner = createJobRunner({
     recordDirectory,
-    services: { files: createFileSystemService(dataDirectory), pdf: createPdfService(dataDirectory) },
+    services: {
+      // Date the archive for a Los Angeles office, regardless of the server's zone.
+      clock: createClockService({ timeZone: "America/Los_Angeles" }),
+      files: createFileSystemService(dataDirectory),
+      pdf: createPdfService(dataDirectory),
+    },
   });
   const result = await runner.run(tidyInbox);
-  assert.deepEqual(Object.keys(result.summary), [], "Neither Service defines a summary reducer");
+  assert.deepEqual(Object.keys(result.summary), [], "No registered Service defines a summary reducer");
 
   const created: string[] = [];
   const published: string[] = [];
   let splitError: string | undefined;
+  let archiveDate: string | undefined;
   for await (const record of runner.subscribeRecords({ runId: result.runId, signal: AbortSignal.timeout(10_000) })) {
+    // Use the Job's recorded date rather than sampling the clock again.
+    if (record.type === "job.log" && record.event === "Archive prepared") {
+      const date = record.payload?.localDate;
+      if (typeof date === "string") archiveDate = date;
+    }
     if (record.type !== "service.audit") continue;
     // In the raw JSONL these are service.audit responses with payload.writeOutcome.
     if (record.service === "files" && record.event === "file-system.response" &&
@@ -36,7 +48,9 @@ async function runDemo(dataDirectory: string, recordDirectory: string, occupiedD
     }
   }
 
-  assert.ok(created.includes("archive"));
+  assert.ok(archiveDate && /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}$/.test(archiveDate), "Expected the Job's archive date");
+  const archiveDirectory = `archive/${archiveDate}`;
+  assert.ok(created.includes(archiveDirectory), `Expected write evidence for ${archiveDirectory}`);
   if (occupiedDestination) {
     assert.equal(splitError, "ALREADY_EXISTS");
     assert.equal(result.status, "failed");
@@ -48,8 +62,8 @@ async function runDemo(dataDirectory: string, recordDirectory: string, occupiedD
     assert.equal(result.status, "completed", result.errorMessage);
     assert.ok(created.includes("split/report.pdf"));
     assert.deepEqual(published, ["split/report.pdf/first.pdf", "split/report.pdf/remaining.pdf"]);
-    assert.deepEqual((await readdir(join(dataDirectory, "archive"))).sort(), ["report.pdf", "ticket.pdf"]);
-    console.log("PDF inbox:", result.status, { summary: result.summary, created, published });
+    assert.deepEqual((await readdir(join(dataDirectory, archiveDirectory))).sort(), ["report.pdf", "ticket.pdf"]);
+    console.log("PDF inbox:", result.status, { archiveDirectory, summary: result.summary, created, published });
   }
 }
 
