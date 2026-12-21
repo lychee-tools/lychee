@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isProxy } from "node:util/types";
 import { PiClient } from "./pi/client.ts";
-import type { CredentialStore } from "./pi/credentials.ts";
+import type { CredentialStore } from "./service-options.ts";
 import type { ModelSettings } from "./pi/settings.ts";
 import { clientLifetime } from "./lifecycle.ts";
 import { responseJsonLimits } from "./limits.ts";
