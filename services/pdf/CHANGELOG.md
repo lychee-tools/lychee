@@ -1,5 +1,23 @@
 # @lychee-tools/service-pdf
 
+## 0.2.0
+
+### Minor Changes
+
+- 1e27a69: Publish counts of confirmed and uncertain writes in Runner summaries under each File System or PDF Service's registration name. Both packages also export their pure audit summarizer and its result type for direct use.
+- 841a86e: Breaking: rename `writeOutcome` to `effects` on response audit payloads and on the `result` returned by each service's write-failure capture helper. Replace imports of `CreateDirectoryOutcome` with `FileSystemEffects` and `PdfWriteOutcome` with `PdfEffects`. In PDF audit, read confirmed outputs from `effects.created` instead of `writeOutcome.published`. To find destinations previously listed in `notPublished`, subtract the created and uncertain paths from the request's destinations.
+- f2cebc8: Breaking: the File System and PDF write-failure capture helpers and their recording-failure flag are removed. Replace calls to the helpers with `error.effects` after checking `error instanceof FileSystemError` or `error instanceof PdfError`, respectively.
+- 3029d46: Breaking: Service operation schemas are draft-07 JSON Schema objects, not TypeBox schema types. Migrate calls to `defineService` by passing literal `inputSchema` and `outputSchema` objects. Declare input `type: "object"` and list required keys explicitly; use `as const satisfies JsonSchemaObject` for shared literals and `SchemaValue<typeof schema>` in place of `Static<typeof schema>`. For complex schemas, narrow the projected JSON shape inside the client. The Runner still validates full schemas at runtime and its stored record format is unchanged.
+  
+  Runner and the built-in Services retain `@lychee-tools/contract` as their shared protocol peer; upgrade it together with them. Remove the direct `typebox` dependency if your code used it only for Lychee. Public operation, record, audit and usage schemas can be consumed by any compatible JSON Schema validator; replace TypeBox-specific static type extraction with the exported data types or `SchemaValue`.
+
+### Patch Changes
+
+- d8be90e: Add the Lychee wordmark and slogan to the package README.
+- Updated dependencies [d8be90e]
+- Updated dependencies [3029d46]
+  - @lychee-tools/contract@0.3.0
+
 ## 0.1.1
 
 ### Patch Changes
