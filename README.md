@@ -1,6 +1,9 @@
-# Lychee
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://lychee.tools/brand/wordmark-dark.svg">
+  <img src="https://lychee.tools/brand/wordmark-light.svg" alt="Lychee" width="360">
+</picture>
 
-An open-source toolkit for running LLM jobs and conversations with persistent history and dependency-injected services.
+Build AI apps fast from plug-and-play services.
 
 > **Early development.**
 > Website: <https://lychee.tools>
