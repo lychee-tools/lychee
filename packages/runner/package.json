@@ -1,6 +1,6 @@
 {
   "name": "@lychee-tools/runner",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "The Lychee Runner: a Node.js library that executes Jobs and Conversations and records them in a language-independent record directory.",
   "keywords": ["lychee", "llm", "runner", "job", "conversation", "audit", "records"],
   "license": "Apache-2.0",
@@ -45,10 +45,10 @@
     "typebox": "^1.4.10"
   },
   "peerDependencies": {
-    "@lychee-tools/contract": "^0.2.2"
+    "@lychee-tools/contract": "^0.3.0"
   },
   "devDependencies": {
-    "@lychee-tools/contract": "^0.2.2",
+    "@lychee-tools/contract": "^0.3.0",
     "@types/fs-ext": "2.0.3"
   }
 }
