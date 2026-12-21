@@ -9,6 +9,16 @@ Build AI apps fast from plug-and-play services.
 
 Read current UTC time and calendar fields in an IANA time zone using Node.js 24 or later. Import the factory and the `ClockServiceOptions`, `ClockClient`, and `ClockSnapshot` types from the package's public entry.
 
+## Installation
+
+Install the package with its only peer, `@lychee-tools/contract`:
+
+```sh
+npm install @lychee-tools/service-clock "@lychee-tools/contract@^0.3.0"
+```
+
+## Usage
+
 ```ts
 import { createClockService } from "@lychee-tools/service-clock";
 
@@ -20,7 +30,7 @@ const clock = createClockService({ timeZone: "America/Los_Angeles" });
 
 ## Operation
 
-The single read operation `now({})` accepts a closed, empty object and samples the clock once per call. Jobs can call `await clients.clock.now({})`; with the same registration name, conversation scripts can call `await clock.now({})` in [`run_code`](../../packages/runner/CONVERSATION.md#javascript-json-query-tool).
+The single read operation `now({})` accepts a closed, empty object and samples the clock once per call. Jobs can call `await clients.clock.now({})`; with the same registration name, conversation scripts can call `await clock.now({})` in [`run_code`](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#javascript-json-query-tool).
 
 | Field | Meaning |
 | --- | --- |
@@ -37,4 +47,4 @@ The operation has no network, file, or write effects. It emits no Service audit 
 
 ## Verify
 
-Follow the [repository checks](../../CONTRIBUTING.md#verify). After building, run `npm test --workspace @lychee-tools/service-clock` for clock, schema, and Runner integration tests using a synthetic model.
+Follow the [repository checks](https://github.com/lychee-tools/lychee/blob/main/CONTRIBUTING.md#verify). After building, run `npm test --workspace @lychee-tools/service-clock` for clock, schema, and Runner integration tests using a synthetic model.

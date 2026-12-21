@@ -27,7 +27,7 @@ See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/m
 
 ### Operation schemas
 
-Pass ordinary or null-prototype JSON Schema objects as `inputSchema` and `outputSchema`. Use draft-07: the input root explicitly declares `type: "object"` and has no root `$ref`; the output root is a schema object for any JSON value. For example, a boolean result uses `{ type: "boolean" }`, not a boolean schema at the root. Nested boolean schemas are allowed. Runner's [schema admission and validation rules](../runner/CONVERSATION.md#operation-schema-validation) apply when it exposes operations to a model. Direct calls and Jobs still call the client programmatically; the client owns their validation.
+Pass ordinary or null-prototype JSON Schema objects as `inputSchema` and `outputSchema`. Use draft-07: the input root explicitly declares `type: "object"` and has no root `$ref`; the output root is a schema object for any JSON value. For example, a boolean result uses `{ type: "boolean" }`, not a boolean schema at the root. Nested boolean schemas are allowed. Runner's [schema admission and validation rules](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#operation-schema-validation) apply when it exposes operations to a model. Direct calls and Jobs still call the client programmatically; the client owns their validation.
 
 Keep schema literals narrow. Inline declarations are inferred; for a reused constant, use `as const satisfies JsonSchemaObject` rather than annotating it as the broad `JsonSchemaObject` type. For example:
 

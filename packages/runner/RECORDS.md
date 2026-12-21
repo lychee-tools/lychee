@@ -465,4 +465,4 @@ A case can have an optional `append` field for very large inputs unsuitable for 
 
 `expect.outcome` of `accept` means all read paths must succeed and produce the listed fields. `reject` means each path must fail with `expect.errorClass` (`INVALID_DATA` or `NOT_FOUND`). The `jsonl` files in case directories must be read byte for byte; partial-tail and invalid UTF-8 cases depend on this. Subscription reads may stop after the expected record count and need not wait for new records.
 
-Implementations must recursively discover and run directories with a `case.json` under `conformance/cases/`. To add a case, add its directory. The TypeScript implementation runs all cases in [conformance.test.ts](tests/conformance.test.ts) and checks that accepted lines satisfy the JSON Schemas above.
+Implementations must recursively discover and run directories with a `case.json` under `conformance/cases/`. To add a case, add its directory. The TypeScript implementation runs all cases in [conformance.test.ts](https://github.com/lychee-tools/lychee/blob/main/packages/runner/tests/conformance.test.ts) and checks that accepted lines satisfy the JSON Schemas above.

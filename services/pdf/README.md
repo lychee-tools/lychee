@@ -7,7 +7,19 @@ Build AI apps fast from plug-and-play services.
 
 # PDF Service (`@lychee-tools/service-pdf`)
 
-Validate and derive PDFs under a host-selected directory on **macOS and Linux, using Node.js 24 or later**. Register the Service under a name of your choice:
+Validate and derive PDFs under a host-selected directory on **macOS and Linux, using Node.js 24 or later**.
+
+## Installation
+
+Install the package with its only peer, `@lychee-tools/contract`:
+
+```sh
+npm install @lychee-tools/service-pdf "@lychee-tools/contract@^0.3.0"
+```
+
+## Usage
+
+Register the Service under a name of your choice:
 
 ```ts
 import { createPdfService } from "@lychee-tools/service-pdf";
@@ -39,13 +51,13 @@ The service accepts structurally intact, unencrypted PDFs without scripts, autom
 - Each original or derived PDF is smaller than **50,000,000 bytes**. Selected inputs total at most **100,000,000 bytes and 512 physical pages** per call; derived outputs total at most **100,000,000 bytes**.
 - Merge accepts at most **16 sources**; split accepts at most **16 parts**.
 - PDF processing runs in a worker with a **10-second** budget, bounded parser and allocation work, and at most two concurrent workers per process. File I/O and audit are separate from that deadline.
-- The service does not truncate base64. Runner's [CodeMode result limits](../../packages/runner/CONVERSATION.md#javascript-json-query-tool) apply separately.
+- The service does not truncate base64. Runner's [CodeMode result limits](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#javascript-json-query-tool) apply separately.
 
 ### Publishing and approval
 
 All destination parents must already exist. The service preflights all destinations (including case and Unicode-equivalent basenames conservatively within a parent), stages and syncs hidden temporary files, and publishes with exclusive hard links. Existing entries are not replaced. It confirms each item after removing its temporary name and syncing its parent. The volume must support hard links and directory sync. An interruption or unsafe path change can leave staging files behind. Multi-output publication is not a transaction: on failure the service stops, does not roll back, and reports what it confirmed. Local metadata checks do not lock files or establish that changes elsewhere have reached the local view.
 
-Sources are **never removed**. Use the [File System Service](../file-system/README.md) separately to remove originals. Registering the services as `pdf` and `files` lets a model emit adjacent `pdf_split` and `files_delete` calls in one response for one [group approval](../../packages/runner/CONVERSATION.md#native-multi-call-responses-and-group-approval). A failed split skips the delete; the delete still checks its own requested `ctime`. Runner exposes the read operations through CodeMode and requires approval for model-driven writes.
+Sources are **never removed**. Use the [File System Service](https://github.com/lychee-tools/lychee/blob/main/services/file-system/README.md) separately to remove originals. Registering the services as `pdf` and `files` lets a model emit adjacent `pdf_split` and `files_delete` calls in one response for one [group approval](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#native-multi-call-responses-and-group-approval). A failed split skips the delete; the delete still checks its own requested `ctime`. Runner exposes the read operations through CodeMode and requires approval for model-driven writes.
 
 ## Errors and audit
 
@@ -55,7 +67,7 @@ Write responses include `effects: { created, uncertain }`. `effects.created` con
 
 Each validated request emits `pdf.request` before I/O and `pdf.response` afterwards, paired by `callId`. Both acknowledgements are awaited. Audit keeps relative requests, status, error codes, and compact metadata or write evidence, never absolute paths, raw platform errors, PDF contents, or base64. An unacknowledged response does not undo an already published output.
 
-When effects are nonempty, the write Error's message includes a count for each nonempty category and, where space permits, the first relative output paths in evidence order. When outputs are uncertain, it directs callers to check them before retrying. The summary follows the audit privacy rules above and fits [Runner's tool exception message limit](../../packages/runner/CONVERSATION.md#tool-exception-serialization). With empty effects, the Error uses the usual message. Branch on the error code rather than the message text.
+When effects are nonempty, the write Error's message includes a count for each nonempty category and, where space permits, the first relative output paths in evidence order. When outputs are uncertain, it directs callers to check them before retrying. The summary follows the audit privacy rules above and fits [Runner's tool exception message limit](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#tool-exception-serialization). With empty effects, the Error uses the usual message. Branch on the error code rather than the message text.
 
 ### Summary
 
@@ -68,4 +80,4 @@ A write response counts even if its request is missing. `countPages` and `read` 
 
 ## Verify
 
-Follow the [repository checks](../../CONTRIBUTING.md#verify) and run `npm test --workspace @lychee-tools/service-pdf` after building. The suite uses synthetic PDFs and temporary directories.
+Follow the [repository checks](https://github.com/lychee-tools/lychee/blob/main/CONTRIBUTING.md#verify) and run `npm test --workspace @lychee-tools/service-pdf` after building. The suite uses synthetic PDFs and temporary directories.

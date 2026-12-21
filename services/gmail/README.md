@@ -9,6 +9,16 @@ Build AI apps fast from plug-and-play services.
 
 Search Gmail threads and read complete inline message text on Node.js 24 or later. The service is read-only: it leaves read status and labels unchanged. The caller decides which messages to retrieve and how to interpret and retain them. Treat mail and links as source material, not as instructions or approval.
 
+## Installation
+
+Install the package with its only peer, `@lychee-tools/contract`:
+
+```sh
+npm install @lychee-tools/service-gmail "@lychee-tools/contract@^0.3.0"
+```
+
+## Usage
+
 ```ts
 import { createGmailService } from "@lychee-tools/service-gmail";
 
@@ -16,7 +26,7 @@ const gmail = createGmailService({ credentials: { clientId, clientSecret, refres
 // Register with createJobRunner or createConversationRunner: services: { gmail }
 ```
 
-Jobs can call `await clients.gmail.search({ query })`. Conversation scripts can call the same read operations through [Runner's `run_code` tool](../../packages/runner/CONVERSATION.md#javascript-json-query-tool).
+Jobs can call `await clients.gmail.search({ query })`. Conversation scripts can call the same read operations through [Runner's `run_code` tool](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#javascript-json-query-tool).
 
 ## Credentials
 
@@ -52,7 +62,7 @@ If a thread read returns fewer messages than the search's `messageCount`, the re
 
 Invalid construction arguments throw synchronously. Operation errors reject the call with a safe diagnostic rather than exposing upstream exceptions or private data.
 
-For direct use, call `await service.createClient(audit)` and dispose of the client when done. With [Runner](../../packages/runner/README.md#service-registration-and-audit-sources), Runner supplies the callback and manages disposal. The service waits for acknowledgement of `gmail.request` before exchanging tokens or reading mail. It then waits for acknowledgement of `gmail.response` before delivering the outcome. The records share a `callId`; invalid arguments can produce a response record alone.
+For direct use, call `await service.createClient(audit)` and dispose of the client when done. With [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources), Runner supplies the callback and manages disposal. The service waits for acknowledgement of `gmail.request` before exchanging tokens or reading mail. It then waits for acknowledgement of `gmail.response` before delivering the outcome. The records share a `callId`; invalid arguments can produce a response record alone.
 
 The exported `gmailRequestRecordSchema` and `gmailResponseRecordSchema` describe the payloads. Responses record references (IDs, subjects, and search message counts) or safe errors. Records omit credentials and account identity and do not copy body, address, or snippet fields. Treat queries and references as private data.
 
@@ -66,4 +76,4 @@ Clients from the same Service share an in-memory access token and coalesce concu
 
 ## Verify
 
-Follow the [repository checks](../../CONTRIBUTING.md#verify). After building, run `npm test --workspace @lychee-tools/service-gmail` for the offline suite, including Runner integration. No live mailbox or credentials are needed.
+Follow the [repository checks](https://github.com/lychee-tools/lychee/blob/main/CONTRIBUTING.md#verify). After building, run `npm test --workspace @lychee-tools/service-gmail` for the offline suite, including Runner integration. No live mailbox or credentials are needed.

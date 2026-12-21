@@ -7,7 +7,17 @@ Build AI apps fast from plug-and-play services.
 
 # File System Service (`@lychee-tools/service-file-system`)
 
-Give a Lychee job or conversation access to one local directory on **macOS and Linux, using Node.js 24 or later**. The [Service contract](../../packages/contract/README.md) governs client scope and audit acknowledgements. Runner exposes `list` to read-only CodeMode; model calls to `createDirectory`, `delete`, and `move` require [approval](../../packages/runner/CONVERSATION.md#write-tools-and-user-approval). Programmatic clients are trusted callers.
+Give a Lychee job or conversation access to one local directory on **macOS and Linux, using Node.js 24 or later**. The [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) governs client scope and audit acknowledgements. Runner exposes `list` to read-only CodeMode; model calls to `createDirectory`, `delete`, and `move` require [approval](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#write-tools-and-user-approval). Programmatic clients are trusted callers.
+
+## Installation
+
+Install the package with its only peer, `@lychee-tools/contract`:
+
+```sh
+npm install @lychee-tools/service-file-system "@lychee-tools/contract@^0.3.0"
+```
+
+## Usage
 
 ```ts
 import { createFileSystemService } from "@lychee-tools/service-file-system";
@@ -37,7 +47,7 @@ An entry is `{ path, type, size, mtime, ctime }`. `type` is `"file"`, `"director
 
 `createDirectory` takes no `ctime`. With `parents` omitted or false, the parent must exist and any existing target returns `ALREADY_EXISTS`. With `parents: true`, missing components are created in order and existing directories can be reused only by their exact stored spelling. A case- or normalization-equivalent directory found by the volume under a different spelling gives `ALREADY_EXISTS`, even as an intermediate component. A non-directory component, including a symlink, is `INVALID_REQUEST` in this mode. Reusing an existing directory requires permission to read its parent's names. If the entire path already exists exactly as requested, the call succeeds with `{ created: [] }`.
 
-A model can put the creation call immediately before a dependent write (such as a move or another Service's output) in one response for [group approval](../../packages/runner/CONVERSATION.md#native-multi-call-responses-and-group-approval). Failed creation skips the later call; this does not roll back directories already created.
+A model can put the creation call immediately before a dependent write (such as a move or another Service's output) in one response for [group approval](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#native-multi-call-responses-and-group-approval). Failed creation skips the later call; this does not roll back directories already created.
 
 ## Trash
 
@@ -62,7 +72,7 @@ Each validated request emits `file-system.request` before operation I/O. After I
 
 In directory creation audit, `effects.created` lists confirmed creations, outermost first; `uncertain` lists an attempted path that could not be confirmed or ruled out. Already existing directories are not attributed to the call. Programmatic clients can check `error instanceof FileSystemError` and read `error.effects`, a deeply frozen snapshot when evidence is available. The response audit's `effects` is the persisted record. Absence of evidence alone does not prove no effects.
 
-When a directory creation Error has nonempty write evidence, its human-readable message summarizes the nonempty evidence categories with counts and, where space permits, the first relative paths in evidence order. It directs callers to check uncertain paths before retrying. The summary follows the audit privacy rules above and fits [Runner's tool exception message limit](../../packages/runner/CONVERSATION.md#tool-exception-serialization). With empty evidence, the Error uses the usual message. Branch on the error code rather than the message text.
+When a directory creation Error has nonempty write evidence, its human-readable message summarizes the nonempty evidence categories with counts and, where space permits, the first relative paths in evidence order. It directs callers to check uncertain paths before retrying. The summary follows the audit privacy rules above and fits [Runner's tool exception message limit](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#tool-exception-serialization). With empty evidence, the Error uses the usual message. Branch on the error code rather than the message text.
 
 ### Summary
 
@@ -83,4 +93,4 @@ A response counts even if its request is missing. `list` contributes nothing.
 
 ## Verify
 
-Follow the [repository checks](../../CONTRIBUTING.md#verify). To run the package's acceptance tests after building, use `npm test --workspace @lychee-tools/service-file-system` on macOS or Linux. Both CI platforms run the service suite; tests use temporary directories and isolated Trash fixtures.
+Follow the [repository checks](https://github.com/lychee-tools/lychee/blob/main/CONTRIBUTING.md#verify). To run the package's acceptance tests after building, use `npm test --workspace @lychee-tools/service-file-system` on macOS or Linux. Both CI platforms run the service suite; tests use temporary directories and isolated Trash fixtures.

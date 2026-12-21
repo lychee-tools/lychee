@@ -13,7 +13,22 @@ Runner is a server-side Node.js library for execution and recording. Use **JobRu
 
 Runner supports Node.js 24 or later on macOS (`darwin`) and Linux. The `fs-ext` dependency used for [POSIX file locks](RECORDS.md#locking-mechanism) is compiled by `node-gyp` at install time and requires Python and a C++ compiler.
 
-Install `npm install @lychee-tools/runner @lychee-tools/contract`. The [Service contract](../contract/README.md) is the shared peer for Runner and Services: it defines the Service lifecycle, audit and chat protocols. Operation schemas are ordinary JSON Schema objects. npm installs the implementation dependencies listed in [package.json](package.json). Since npm 12, a dependency's install script runs only when the consuming project approves it, and `fs-ext` fails to load without its compiled binding: approve it with `npm install-scripts approve fs-ext`, which records the approval in the consuming `package.json` (`--no-allow-scripts-pin` approves later versions too).
+Install Runner with its only peer, `@lychee-tools/contract`:
+
+```sh
+npm install @lychee-tools/runner "@lychee-tools/contract@^0.3.0"
+```
+
+The [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) defines the shared Service lifecycle, audit, and chat protocols. Operation schemas are ordinary JSON Schema objects. npm installs the implementation dependencies listed in [package.json](package.json).
+
+If npm 12 skips the `fs-ext` install script because it has not been approved, run these commands in the consuming project after installation:
+
+```sh
+npm install-scripts approve fs-ext
+npm rebuild fs-ext
+```
+
+Approval is recorded in the consuming project's `package.json`. Rebuilding compiles the native binding Runner needs to load. Pass `--no-allow-scripts-pin` to the approval command to approve later versions of `fs-ext` as well.
 
 ## Concepts
 
@@ -26,19 +41,19 @@ Install `npm install @lychee-tools/runner @lychee-tools/contract`. The [Service 
 
 ## Service registration and audit sources
 
-Both JobRunner and ConversationRunner take a Service registry as `services`. Jobs access clients by registration name through `execute(clients, logger)`. Each registration key is both the `service` source name in that Service's audit records and the key in the published `summary`. The corresponding Service's `summarizeAudit` produces the summary value. See the [Service contract](../contract/README.md) for the Service shape, Operation schemas, and Service author obligations.
+Both JobRunner and ConversationRunner take a Service registry as `services`. Jobs access clients by registration name through `execute(clients, logger)`. Each registration key is both the `service` source name in that Service's audit records and the key in the published `summary`. The corresponding Service's `summarizeAudit` produces the summary value. See the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) for the Service shape, Operation schemas, and Service author obligations.
 
 Within a Service scope, Runner creates clients in the order returned by `Object.entries(services)` over the registry's own enumerable string keys. The executor snapshots the definitions and uses the snapshot at runtime. The host decides which capabilities to register and supplies credentials and resource paths. For Conversation model tools, see [tool derivation from the registry](CONVERSATION.md#conversation-configuration-and-tool-binding).
 
-ConversationRunner requires `services.chat` to be a [ChatModel Service](../contract/README.md#chat-model-service). The name `chat` identifies the primary model's [audit source in records](RECORDS.md#conversation-service-audit), just as other Service keys identify their own sources. The same registry works with JobRunner, where `chat` is an ordinary Service.
+ConversationRunner requires `services.chat` to be a [ChatModel Service](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-model-service). The name `chat` identifies the primary model's [audit source in records](RECORDS.md#conversation-service-audit), just as other Service keys identify their own sources. The same registry works with JobRunner, where `chat` is an ordinary Service.
 
-To give the model current time and time-zone dates, register the [Clock Service](../../services/clock/README.md) under a name of your choice.
+To give the model current time and time-zone dates, register the [Clock Service](https://github.com/lychee-tools/lychee/blob/main/services/clock/README.md) under a name of your choice.
 
 See [Job](JOB.md#execution-interface-and-lifecycle) and [Conversation](CONVERSATION.md#conversation-dependencies-and-primary-model) for client creation and invocation semantics.
 
 ## Service scope finalization
 
-After acquiring a client, Runner captures `Symbol.asyncDispose` only as a function-valued own data property. If it is absent, Runner skips disposal; getters, inherited values, other symbol members, and Proxy members are invalid. Runner always calls the captured disposer with the original client as its receiver, once per instance within the scope. Disposers can still record audit entries for work already accepted, subject to the [Job](JOB.md#recording-faults-and-audit-finalization) and [Conversation](CONVERSATION.md#conversation-faults) recording-fault rules. See the [Service author's disposal obligations](../contract/README.md#how-a-service-is-used).
+After acquiring a client, Runner captures `Symbol.asyncDispose` only as a function-valued own data property. If it is absent, Runner skips disposal; getters, inherited values, other symbol members, and Proxy members are invalid. Runner always calls the captured disposer with the original client as its receiver, once per instance within the scope. Disposers can still record audit entries for work already accepted, subject to the [Job](JOB.md#recording-faults-and-audit-finalization) and [Conversation](CONVERSATION.md#conversation-faults) recording-fault rules. See the [Service author's disposal obligations](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used).
 
 ### Job run
 
@@ -73,14 +88,14 @@ The code entry for Runner is `@lychee-tools/runner`, which provides the APIs and
 | --- | --- |
 | Define, run, and observe a Job | [JobRunner](JOB.md) |
 | Create, run, and observe a Conversation with tools derived from Services | [ConversationRunner](CONVERSATION.md) |
-| Supply clients and audit evidence to Jobs and Conversations | [Service contract](../contract/README.md) |
+| Supply clients and audit evidence to Jobs and Conversations | [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) |
 | Query Job results, subscribe to raw Job records, or rebuild Job results | [Job queries, subscriptions, and rebuilding](JOB.md#job-queries-subscriptions-and-rebuilding) |
 | Query Conversation results, subscribe to raw records, or rebuild results | [Conversation queries and subscriptions](CONVERSATION.md#conversation-queries-and-subscriptions), [Rebuilding Conversation results](CONVERSATION.md#rebuilding-conversation-results) |
 | Read or write a record directory, including from another language: directory layout, record formats, write and read protocols, and locks | [RunRecord storage specification](RECORDS.md), [JSON Schema](RECORDS.md#json-schema), [Shared conformance cases](conformance/cases/) |
 | Interpret validated records delivered by subscriptions (`JobRecord` or `ConversationRecord`) | [JobRecord type](JOB.md#jobrecord-type), [Conversation record validation](CONVERSATION.md#conversation-record-validation) |
 | Handle Runner errors and diagnostics | [RunnerError and diagnostics](#runnererror-and-diagnostics) |
 
-The standalone [Service contract](../contract/README.md) supplies the core Service types and the Chat protocol.
+The standalone [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) supplies the core Service types and the Chat protocol.
 
 ## RunnerError and diagnostics
 
@@ -104,4 +119,4 @@ Runner captures snapshots from own data properties of JavaScript inputs without 
 
 ## Verification
 
-[CONTRIBUTING](../../CONTRIBUTING.md) lists the commands that verify this package with the rest of the repository; `npm test --workspace @lychee-tools/runner` runs only Runner's tests. Runner tests use synthetic Services, Chat doubles, and temporary directories, and preload an offline HTTP guard. Verification covers execution, recording, queries, rebuilding, and agreement between the [shared conformance cases](RECORDS.md#shared-conformance-cases) and the [JSON Schemas](RECORDS.md#json-schema). Source and tests import from this directory, npm packages, and Node built-ins; ESLint enforces this boundary. Host applications use the public entries in their own verification suites to check Service registration, audit interpretation, and adapter integration.
+[CONTRIBUTING](https://github.com/lychee-tools/lychee/blob/main/CONTRIBUTING.md) lists the commands that verify this package with the rest of the repository; `npm test --workspace @lychee-tools/runner` runs only Runner's tests. Runner tests use synthetic Services, Chat doubles, and temporary directories, and preload an offline HTTP guard. Verification covers execution, recording, queries, rebuilding, and agreement between the [shared conformance cases](RECORDS.md#shared-conformance-cases) and the [JSON Schemas](RECORDS.md#json-schema). Source and tests import from this directory, npm packages, and Node built-ins; ESLint enforces this boundary. Host applications use the public entries in their own verification suites to check Service registration, audit interpretation, and adapter integration.
