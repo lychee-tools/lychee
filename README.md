@@ -2,7 +2,7 @@
 
 An open-source toolkit for running LLM jobs and conversations with persistent history and dependency-injected services.
 
-> **Early development.** `@lychee-tools/contract`, `@lychee-tools/runner`, `@lychee-tools/service-file-system`, `@lychee-tools/service-pdf`, and `@lychee-tools/service-llm` are available; more services are planned.
+> **Early development.** `@lychee-tools/contract`, `@lychee-tools/runner`, `@lychee-tools/service-file-system`, `@lychee-tools/service-pdf`, `@lychee-tools/service-llm`, and `@lychee-tools/service-clock` are available; more services are planned.
 > Website: <https://lychee.tools>
 
 ## Layout
@@ -14,7 +14,7 @@ An open-source toolkit for running LLM jobs and conversations with persistent hi
 | [`services/file-system`](services/file-system/README.md) | `@lychee-tools/service-file-system` | Available | Lists metadata, creates directories, moves items, and sends items to the user Trash on macOS and Linux. |
 | [`services/pdf`](services/pdf/README.md) | `@lychee-tools/service-pdf` | Available | Counts pages, reads, splits, extracts, and merges PDFs on macOS and Linux. |
 | [`services/llm`](services/llm/README.md) | `@lychee-tools/service-llm` | Available | Generates structured output, searches the public web, and executes tool-enabled chat requests. |
-| [`services/clock`](services/clock/README.md) | `@lychee-tools/service-clock` | In development | Reads current time and local calendar fields for a host-configured time zone. |
+| [`services/clock`](services/clock/README.md) | `@lychee-tools/service-clock` | Available | Reads current time and local calendar fields for a host-configured time zone. |
 | `services/<name>` | `@lychee-tools/service-<name>` | Planned | Services such as Gmail, injected into jobs and conversations. |
 
 ## Contributing
