@@ -13,7 +13,7 @@ Runner is a server-side Node.js library for execution and recording. Use **JobRu
 
 Runner supports Node.js 24 or later on macOS (`darwin`) and Linux. The `fs-ext` dependency used for [POSIX file locks](RECORDS.md#locking-mechanism) is compiled by `node-gyp` at install time and requires Python and a C++ compiler.
 
-Install the package with its peer dependencies, the [Service contract](../contract/README.md) and `typebox`: `npm install @lychee-tools/runner @lychee-tools/contract typebox`. Your Services and schemas are written against those two packages, so they must share one copy with Runner; [package.json](package.json) declares the accepted ranges and the other dependencies, which npm installs for you. Since npm 12, a dependency's install script runs only when the consuming project approves it, and `fs-ext` fails to load without its compiled binding: approve it with `npm install-scripts approve fs-ext`, which records the approval in the consuming `package.json` (`--no-allow-scripts-pin` approves later versions too).
+Install `npm install @lychee-tools/runner @lychee-tools/contract`. The [Service contract](../contract/README.md) is the shared peer for Runner and Services: it defines the Service lifecycle, audit and chat protocols. Operation schemas are ordinary JSON Schema objects. npm installs the implementation dependencies listed in [package.json](package.json). Since npm 12, a dependency's install script runs only when the consuming project approves it, and `fs-ext` fails to load without its compiled binding: approve it with `npm install-scripts approve fs-ext`, which records the approval in the consuming `package.json` (`--no-allow-scripts-pin` approves later versions too).
 
 ## Concepts
 

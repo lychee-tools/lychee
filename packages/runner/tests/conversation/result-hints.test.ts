@@ -196,7 +196,7 @@ test("SDK constraint tags are informative declarations and keep local validation
 });
 
 test("SDK tag omission does not discard the result structure or weaken execution validation", async t => {
-  const schema: JsonSchema = { type: "object", properties: { value: { type: "string", default: "x".repeat(2000) } }, required: ["value"], additionalProperties: false };
+  const schema = { type: "object", properties: { value: { type: "string", default: "x".repeat(2000) } }, required: ["value"], additionalProperties: false } satisfies JsonSchema;
   const native = captureWriter(writer(schema)), expected = schemaToType(schema as CodemodeJsonSchema);
   assert.equal(hintOf(native.declarations[0].description), expected);
   assert.equal(expected, "{ value: string; }");

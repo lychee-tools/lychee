@@ -43,7 +43,6 @@ try {
 
   // Copy the sources, not the workspace's dependencies or build outputs.
   const source = join(root, "examples"), consumer = join(scratch, "consumer");
-  const { devDependencies: { typebox } } = await manifest(join(root, "packages", "contract"));
   const { dependencies: { "pdf-lib": pdfLib } } = await manifest(join(root, "services", "pdf"));
   await mkdir(consumer);
   await writeFile(join(consumer, "package.json"), JSON.stringify({
@@ -64,7 +63,14 @@ try {
 
   const options = { cwd: consumer };
   const npmVersion = run(npm, ["--version"], { ...options, capture: true }).trim();
-  run(npm, ["install", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund", ...tarballs, `typebox@${typebox}`], options);
+  run(npm, ["install", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund", ...tarballs], options);
+  const installedConsumer = await manifest(consumer);
+  if (installedConsumer.dependencies?.typebox || installedConsumer.devDependencies?.typebox) throw new Error("Consumer must not depend directly on TypeBox");
+  for (const { name } of published) {
+    const { peerDependencies = {} } = await manifest(join(consumer, "node_modules", name));
+    const expected = name === "@lychee-tools/contract" ? [] : ["@lychee-tools/contract"];
+    if (JSON.stringify(Object.keys(peerDependencies)) !== JSON.stringify(expected)) throw new Error(`${name}: unexpected packed peers: ${JSON.stringify(peerDependencies)}`);
+  }
   // npm 12 needs an explicit approval before it will run fs-ext's install script.
   if (Number(npmVersion.split(".")[0]) >= 12) run(npm, ["install-scripts", "approve", "fs-ext"], options);
   run(npm, ["rebuild", "fs-ext"], options);
@@ -72,8 +78,10 @@ try {
   const packageNames = published.map(({ name }) => JSON.stringify(name));
   // Typecheck public entries even for packages that don't have a runnable example.
   await writeFile(join(consumer, "published-entries.ts"), packageNames.map(name => `import type {} from ${name};\n`).join(""));
-  run(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], options);
-  console.log("Strict NodeNext typecheck passed (including packaged declarations)");
+  const loaded = run(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json", "--listFiles"], { ...options, capture: true });
+  // Internal runtime dependencies may be installed transitively, but public types must not resolve them.
+  if (/[/\\]node_modules[/\\]typebox[/\\]/.test(loaded)) throw new Error("Packaged public declarations load TypeBox types");
+  console.log("Strict NodeNext typecheck passed (all public declarations, no TypeBox types)");
   // Check runtime entry resolution without constructing clients. LLM is typecheck-only.
   const runtimeImports = packageNames.filter(name => name !== JSON.stringify("@lychee-tools/service-llm"));
   run(process.execPath, ["--input-type=module", "--eval", runtimeImports.map(name => `await import(${name});`).join("\n")], options);

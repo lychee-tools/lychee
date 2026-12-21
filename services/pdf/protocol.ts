@@ -1,4 +1,5 @@
-import { Type, type Static } from "typebox";
+import { Type } from "typebox";
+import type { JsonSchemaObject, SchemaValue } from "@lychee-tools/contract";
 import { Compile } from "typebox/compile";
 import { argument, capture } from "./capture.js";
 
@@ -29,34 +30,34 @@ export class PdfError extends Error {
 }
 
 export const limits = { fileBytes: 50_000_000, totalBytes: 100_000_000, pages: 512, items: 16, timeoutMs: 10_000 } as const;
-const closed = { additionalProperties: false };
+const closed = { additionalProperties: false } as const;
 const segment = String.raw`(?!\.{1,2}(?:/|(?![\s\S])))[^/\u0000-\u001f\u007f-\u009f]{1,255}`;
-const path = Type.String({ pattern: String.raw`^${segment}(?:/${segment})*(?![\s\S])`, description: "Root-relative POSIX file path." });
+const path = { type: "string", pattern: String.raw`^${segment}(?:/${segment})*(?![\s\S])`, description: "Root-relative POSIX file path." } as const;
 const timestampPattern = String.raw`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z(?![\s\S])`;
 const timestampCheck = new RegExp(timestampPattern, "u");
-const ctime = Type.String({ pattern: timestampPattern, description: "POSIX status-change time in UTC with nine fractional digits." });
-const pages = Type.String({ pattern: String.raw`^[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*(?![\s\S])`, description: "Ascending, non-overlapping 1-based pages or increasing ranges, e.g. 1-3,5,9." });
-const source = Type.Object({ path, ctime }, closed);
-const part = Type.Object({ destination: path, pages }, closed);
+const ctime = { type: "string", pattern: timestampPattern, description: "POSIX status-change time in UTC with nine fractional digits." } as const;
+const pages = { type: "string", pattern: String.raw`^[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*(?![\s\S])`, description: "Ascending, non-overlapping 1-based pages or increasing ranges, e.g. 1-3,5,9." } as const;
+const source = { type: "object", required: ["path", "ctime"], properties: { path, ctime }, ...closed } as const;
+const part = { type: "object", required: ["destination", "pages"], properties: { destination: path, pages }, ...closed } as const;
 const inputs = {
-  countPages: Type.Object({ path }, closed),
-  read: Type.Object({ path, pages: Type.Optional(pages) }, closed),
-  split: Type.Object({ source, parts: Type.Array(part, { minItems: 2, maxItems: limits.items }) }, closed),
-  extract: Type.Object({ source, destination: path, pages }, closed),
-  merge: Type.Object({ sources: Type.Array(source, { minItems: 2, maxItems: limits.items }), destination: path }, closed),
+  countPages: { type: "object", required: ["path"], properties: { path }, ...closed } as const,
+  read: { type: "object", required: ["path"], properties: { path, pages }, ...closed } as const,
+  split: { type: "object", required: ["source", "parts"], properties: { source, parts: { type: "array", items: part, minItems: 2, maxItems: limits.items } }, ...closed } as const,
+  extract: { type: "object", required: ["source", "destination", "pages"], properties: { source, destination: path, pages }, ...closed } as const,
+  merge: { type: "object", required: ["sources", "destination"], properties: { sources: { type: "array", items: source, minItems: 2, maxItems: limits.items }, destination: path }, ...closed } as const,
 };
 export const operations = {
   countPages: {
     kind: "read", description: "Validate a PDF and count its physical pages. Return its observed ctime for later writes.",
-    inputSchema: inputs.countPages, outputSchema: Type.Object({ totalPages: Type.Integer({ minimum: 1, maximum: limits.pages }), ctime }, closed),
+    inputSchema: inputs.countPages, outputSchema: { type: "object", required: ["totalPages", "ctime"], properties: { totalPages: { type: "integer", minimum: 1, maximum: limits.pages }, ctime }, ...closed } as const,
   },
   read: {
     kind: "read", description: "Return original PDF bytes, or a standalone PDF of selected pages, as base64 with the source ctime.",
-    inputSchema: inputs.read, outputSchema: Type.Object({ data: Type.String({ contentEncoding: "base64" }), ctime }, closed),
+    inputSchema: inputs.read, outputSchema: { type: "object", required: ["data", "ctime"], properties: { data: { type: "string", contentEncoding: "base64" }, ctime }, ...closed } as const,
   },
   split: {
     kind: "write", description: "Write selected pages into separate PDFs, covering every source page exactly once. Leave the source untouched.",
-    inputSchema: inputs.split, outputSchema: Type.Array(source),
+    inputSchema: inputs.split, outputSchema: { type: "array", items: source } as const,
   },
   extract: {
     kind: "write", description: "Write selected pages into one new PDF. Leave the source untouched.",
@@ -68,9 +69,9 @@ export const operations = {
   },
 } as const;
 
-export type PdfPath = Static<typeof source>;
+export type PdfPath = SchemaValue<typeof source>;
 export type PdfEffects = { created: PdfPath[]; uncertain: string[] };
-export type PdfRequest<K extends keyof typeof inputs> = Static<(typeof inputs)[K]>;
+export type PdfRequest<K extends keyof typeof inputs> = SchemaValue<(typeof inputs)[K]>;
 export interface PdfClient {
   countPages(request: PdfRequest<"countPages">): Promise<{ totalPages: number; ctime: string }>;
   read(request: PdfRequest<"read">): Promise<{ data: string; ctime: string }>;
@@ -81,9 +82,10 @@ export interface PdfClient {
 export type Operation = keyof PdfClient;
 export type WriteOperation = Exclude<Operation, "countPages" | "read">;
 
+const compile = <S extends JsonSchemaObject>(schema: S) => Compile(Type.Unsafe<SchemaValue<S>>(schema));
 const validators = {
-  countPages: Compile(inputs.countPages), read: Compile(inputs.read), split: Compile(inputs.split),
-  extract: Compile(inputs.extract), merge: Compile(inputs.merge),
+  countPages: compile(inputs.countPages), read: compile(inputs.read), split: compile(inputs.split),
+  extract: compile(inputs.extract), merge: compile(inputs.merge),
 };
 export function request<K extends Operation>(operation: K, value: unknown): PdfRequest<K> {
   const copy = capture(value);

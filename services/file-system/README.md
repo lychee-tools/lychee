@@ -16,7 +16,7 @@ const files = createFileSystemService("/Users/example/Documents/Receipts");
 // Register files under a host-chosen name, e.g. services: { files }.
 ```
 
-The factory takes an absolute POSIX path to an existing directory. It resolves the path once at construction, including any symlinks in the root or its ancestors, and pins the resolved path and directory identity. Retargeting the original link does not redirect the service. If the directory at the pinned path is replaced, operations fail rather than use the replacement. The root cannot be a write target. The package exports the Service factory, its client/request/result and audit types, and `FileSystemError` and `FileSystemErrorCode`. The TypeBox schemas are available on the returned Service's `operations`.
+The factory takes an absolute POSIX path to an existing directory. It resolves the path once at construction, including any symlinks in the root or its ancestors, and pins the resolved path and directory identity. Retargeting the original link does not redirect the service. If the directory at the pinned path is replaced, operations fail rather than use the replacement. The root cannot be a write target. The package exports the Service factory, its client/request/result and audit types, and `FileSystemError` and `FileSystemErrorCode`. The JSON Schemas are available on the returned Service's `operations`.
 
 ## Operations
 

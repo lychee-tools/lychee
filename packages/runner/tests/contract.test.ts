@@ -50,19 +50,19 @@ test("public JobSummary latestResult accepts only Job results or null without ow
     "__job_summary__.ts": `
 import type { JobRunner, JobRunResult, JobSummary, RunFailure } from './index.ts';
 import type { ConversationRunResult } from './index.ts';
-import type { Static } from 'typebox';
+import type { SchemaValue } from '@lychee-tools/contract';
 import type { jobSummarySchema } from './job/result-schema.ts';
 import type { jobRunResultSchema } from './job/result-schema.ts';
 import type { conversationRunResultSchema } from './conversation/results.ts';
-declare const jobSchemaResult: Static<typeof jobRunResultSchema>;
-declare const conversationSchemaResult: Static<typeof conversationRunResultSchema>;
+declare const jobSchemaResult: SchemaValue<typeof jobRunResultSchema>;
+declare const conversationSchemaResult: SchemaValue<typeof conversationRunResultSchema>;
 declare const jobPublicResult: JobRunResult;
 declare const conversationPublicResult: ConversationRunResult;
 jobSchemaResult satisfies JobRunResult;
-jobPublicResult satisfies Static<typeof jobRunResultSchema>;
+jobPublicResult satisfies SchemaValue<typeof jobRunResultSchema>;
 conversationSchemaResult satisfies ConversationRunResult;
-conversationPublicResult satisfies Static<typeof conversationRunResultSchema>;
-type SchemaSummary = Static<typeof jobSummarySchema>;
+conversationPublicResult satisfies SchemaValue<typeof conversationRunResultSchema>;
+type SchemaSummary = SchemaValue<typeof jobSummarySchema>;
 declare const schemaSummary: SchemaSummary;
 declare const summary: JobSummary;
 schemaSummary satisfies JobSummary;

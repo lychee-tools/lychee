@@ -12,6 +12,7 @@ for (const group of ["packages", "services"]) {
   for (const entry of entries.filter((item) => item.isDirectory())) {
     const manifest = JSON.parse(await readFile(join(root, group, entry.name, "package.json"), "utf8"));
     for (const [name, range] of Object.entries(manifest.peerDependencies ?? {})) {
+      if (name === "typebox") failures.push(`${manifest.name}: TypeBox is not a shared protocol and must not be a peer`);
       const tested = manifest.devDependencies?.[name];
       const expected = /^\d+\.\d+\.\d+$/.test(tested ?? "") ? `^${tested}` : tested;
       if (tested === undefined) failures.push(`${manifest.name}: peer ${name} must also be a devDependency`);

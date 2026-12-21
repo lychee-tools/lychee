@@ -253,20 +253,23 @@ import type { LlmChatRequest } from "./index.ts";
 test("generate/search schemas infer broad archival JSON while public calls and hooks retain their original API views", () => {
   typecheck(/* ts-fixture: .. */ `
 import { Compile } from 'typebox/compile';
+import { Type } from 'typebox';
+import type { JsonSchemaObject } from '@lychee-tools/contract';
+const compile = <S extends JsonSchemaObject>(schema: S) => Compile(Type.Unsafe<SchemaValue<S>>(schema));
 import { generateRequestRecordSchema, searchRequestRecordSchema, generateResponseRecordSchema, searchResponseRecordSchema } from './contracts.ts';
 import { createLlmService, type JsonObject, type JsonSchema, type JsonValue, type LlmPdfInput,
   type LlmGenerateRequest, type LlmSearchRequest, type LlmGenerateResponse, type LlmSearchResponse,
   type LlmGenerateRequestRecord, type LlmSearchRequestRecord, type LlmGenerateResponseRecord, type LlmSearchResponseRecord,
   type LlmRequestRecord, type LlmResponseRecord, type LlmError } from './index.ts';
-import type { Static } from 'typebox';
+import type { SchemaValue } from '@lychee-tools/contract';
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 declare const operations: ReturnType<typeof createLlmService>['operations'];
 const { generate: { inputSchema: generateRequestSchema, outputSchema: generateResponseSchema },
   search: { inputSchema: searchRequestSchema, outputSchema: searchResponseSchema } } = operations;
-const input: Equal<Static<typeof generateRequestSchema>['outputSchema'], JsonObject> = true;
-const searchInput: Equal<Static<typeof searchRequestSchema>['outputSchema'], JsonObject> = true;
-const wireOutput: Equal<Extract<Static<typeof generateResponseSchema>, { status: 'completed' }>['output'], JsonValue> = true;
-const wireSearch: Equal<Extract<Static<typeof searchResponseSchema>, { status: 'completed' }>['output'], JsonValue> = true;
+const input: Equal<SchemaValue<typeof generateRequestSchema>['outputSchema'], Record<string, JsonValue>> = true;
+const searchInput: Equal<SchemaValue<typeof searchRequestSchema>['outputSchema'], Record<string, JsonValue>> = true;
+const wireOutput: Equal<Extract<SchemaValue<typeof generateResponseSchema>, { status: 'completed' }>['output'], JsonValue> = true;
+const wireSearch: Equal<Extract<SchemaValue<typeof searchResponseSchema>, { status: 'completed' }>['output'], JsonValue> = true;
 const apiSchema: Equal<LlmGenerateRequest['outputSchema'], JsonSchema> = true;
 const apiSearchSchema: Equal<LlmSearchRequest['outputSchema'], JsonSchema> = true;
 const apiInput: Equal<LlmGenerateRequest['input'], string | LlmPdfInput> = true;
@@ -283,20 +286,20 @@ const hookSearchInput: Equal<LlmSearchRequestRecord['request'], LlmSearchRequest
 const hookOutput: Equal<LlmGenerateResponseRecord['response'], LlmGenerateResponse> = true;
 const hookSearchOutput: Equal<LlmSearchResponseRecord['response'], LlmSearchResponse> = true;
 declare const incoming: unknown;
-if (Compile(generateRequestRecordSchema).Check(incoming)) {
+if (compile(generateRequestRecordSchema).Check(incoming)) {
   incoming.request.outputSchema satisfies JsonObject;
   // @ts-expect-error archival JSON does not establish valid draft-07 keyword types
   incoming.request.outputSchema.type satisfies JsonSchema['type'];
 }
-if (Compile(searchRequestRecordSchema).Check(incoming)) incoming.request.outputSchema satisfies JsonObject;
-if (Compile(generateResponseRecordSchema).Check(incoming) && incoming.response.status === 'completed') incoming.response.output satisfies JsonValue;
-if (Compile(searchResponseRecordSchema).Check(incoming) && incoming.response.status === 'completed') incoming.response.output satisfies JsonValue;
+if (compile(searchRequestRecordSchema).Check(incoming)) incoming.request.outputSchema satisfies JsonObject;
+if (compile(generateResponseRecordSchema).Check(incoming) && incoming.response.status === 'completed') incoming.response.output satisfies JsonValue;
+if (compile(searchResponseRecordSchema).Check(incoming) && incoming.response.status === 'completed') incoming.response.output satisfies JsonValue;
 const stillUnknown: LlmGenerateResponse = { status: 'completed', output: new Date() };
 const stillUnknownSearch: LlmSearchResponse = { status: 'completed', output: undefined, sources: [] };
 const hookBag: LlmGenerateRequestRecord['parameters'] = { boundary: undefined };
 const hookDiagnostics: LlmSearchResponseRecord['diagnostics'] = { boundary: new Date() };
 // @ts-expect-error search wire success still requires sources
-const missingSources: Static<typeof searchResponseSchema> = {status: 'completed', output: null};
+const missingSources: SchemaValue<typeof searchResponseSchema> = {status: 'completed', output: null};
 void input; void searchInput; void wireOutput; void wireSearch; void apiSchema; void apiSearchSchema; void apiInput;
 void output; void searchOutput; void sources; void error; void requestBranch; void searchBranch; void responseBranch;
 void searchResponseBranch; void hookInput; void hookSearchInput; void hookOutput; void hookSearchOutput;

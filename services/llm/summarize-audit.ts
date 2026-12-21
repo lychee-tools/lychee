@@ -1,11 +1,13 @@
 /** Pure metering of captured, owner-selected audit facts. No client or business payload validation. */
 import type { LlmAuditEntry, LlmMetadata } from "./types.ts";
+import type { SchemaValue } from "@lychee-tools/contract";
+import { Type } from "typebox";
 import { Compile } from "typebox/compile";
 import type { LlmChatAuditEntry } from "./chat/types.ts";
 import { LlmCallError } from "./errors.ts";
 import { checkChatTokenUsage, LlmUsageAccumulator, tokenUsageSchema, usageIssue, type LlmUsageTotals } from "./usage.ts";
 
-const tokenUsageValidator = Compile(tokenUsageSchema);
+const tokenUsageValidator = Compile(Type.Unsafe<SchemaValue<typeof tokenUsageSchema>>(tokenUsageSchema));
 
 /** Shared by Job summaries and Conversation auxiliary metering; one-sided or unordered facts are allowed. */
 export class LlmAuditUsageAccumulator {

@@ -1,7 +1,6 @@
 /** Standalone sandbox fixtures, built from captured operations without an execution/approval owner. */
-import { Type } from "typebox";
 import type { JSONSchema7 } from "json-schema";
-import type { Operation } from "@lychee-tools/contract";
+import type { JsonSchemaObject, Operation } from "@lychee-tools/contract";
 import type { ServiceDefinitions } from "../../index.ts";
 import type { DerivedTool, ToolContext } from "../../conversation/tool-types.ts";
 import { captureOperationRegistry } from "../../conversation/operations.ts";
@@ -16,9 +15,9 @@ export function capturedFixtureTools(services: ServiceDefinitions) {
   return captureTools(assembleServiceTools(captureOperationRegistry(services).operationSources));
 }
 
-/** Unsafe is intentional for hand-authored schema and validator-negative test cases. */
-export const operation = (kind: Operation["kind"], description: string, input: JSONSchema7, output: JSONSchema7) => ({
-  kind, description, inputSchema: Type.Unsafe<Record<string, unknown>>(input), outputSchema: Type.Unsafe<unknown>(output),
+/** Runner admits and validates these hand-authored schemas. */
+export const operation = (kind: Operation["kind"], description: string, input: JsonSchemaObject, output: JsonSchemaObject) => ({
+  kind, description, inputSchema: input, outputSchema: output,
 });
 export function sandboxTool(services: ServiceDefinitions = {}): DerivedTool {
   const { operationSources } = captureOperationRegistry(services);

@@ -1,5 +1,4 @@
 import { defineService, type AuditCallback } from "@lychee-tools/contract";
-import { Type } from "typebox";
 
 type StockKey = { sku: string };
 type Stock = StockKey & { quantity: number };
@@ -28,8 +27,8 @@ export function createStockSource(inventory: ReadonlyMap<string, number>) {
       read: {
         description: "Look up a quantity by SKU.",
         kind: "read",
-        inputSchema: Type.Object({ sku: Type.String() }, { additionalProperties: false }),
-        outputSchema: Type.Integer(),
+        inputSchema: { type: "object", required: ["sku"], properties: { sku: { type: "string" } }, additionalProperties: false } as const,
+        outputSchema: { type: "integer" } as const,
       },
     },
   });
@@ -60,8 +59,8 @@ export function createStockSink() {
       save: {
         description: "Append stock and return the row number.",
         kind: "write",
-        inputSchema: Type.Object({ sku: Type.String(), quantity: Type.Integer() }, { additionalProperties: false }),
-        outputSchema: Type.Integer(),
+        inputSchema: { type: "object", required: ["sku", "quantity"], properties: { sku: { type: "string" }, quantity: { type: "integer" } }, additionalProperties: false } as const,
+        outputSchema: { type: "integer" } as const,
       },
     },
   });

@@ -1,5 +1,4 @@
 import type { JSONSchema7 } from "json-schema";
-import { Type } from "typebox";
 import { fakeClient as withFakeLifecycle } from "../fixtures/disposable.ts";
 import { recordView, type TestRecord } from "../record-view.ts";
 /** Offline conversation fixtures: synthetic model decisions, private directories and deterministic audit records. */
@@ -14,7 +13,7 @@ import type { LlmClient, LlmClientOptions, LlmRequestRecord, LlmResponseRecord }
 import { createHash } from "node:crypto";
 import { chatToolsSha256, type FixtureChatAuditEntry } from "../fixtures/chat.ts";
 import type { ChatRequest, JsonValue } from "@lychee-tools/contract";
-import type { TSchema } from "typebox";
+import type { JsonSchemaObject } from "@lychee-tools/contract";
 import { chatTesting, createChatService } from "../fixtures/chat.ts";
 import { createLedgerService } from "../fixtures/ledger.ts";
 import { createStorageService } from "../fixtures/storage.ts";
@@ -102,12 +101,12 @@ export function modelFixture(t: TestContext) {
 }
 export function fixtureStorage(file: string) {
   return { ...createStorageService(file), operations: {
-    read: { kind: "read" as const, description: "Read synthetic data", inputSchema: Type.Object({}, { additionalProperties: false }), outputSchema: Type.Object({ procurements: Type.Array(Type.Unknown()), transactions: Type.Array(Type.Unknown()), fulfillments: Type.Array(Type.Unknown()) }) },
-    applyChanges: { kind: "write" as const, description: "Apply synthetic file updates", inputSchema: Type.Object({ changes: Type.Array(Type.Union([
-      Type.Object({ type: Type.Literal("create_procurement"), procurement: Type.Object({ id: Type.String(), title: Type.String(), area: Type.String(), item_ids: Type.Array(Type.String()), pending_items: Type.Array(Type.Unknown()) }, { additionalProperties: false }) }, { additionalProperties: false }),
-      Type.Object({ type: Type.Literal("set_procurement_area"), procurement_id: Type.String(), area: Type.String() }, { additionalProperties: false }),
-      Type.Object({ type: Type.Literal("set_procurement_title"), procurement_id: Type.String(), title: Type.String() }, { additionalProperties: false }),
-    ])) }, { additionalProperties: false }), outputSchema: Type.Boolean() },
+    read: { kind: "read" as const, description: "Read synthetic data", inputSchema: { type: "object", properties: {}, additionalProperties: false } as const, outputSchema: { type: "object", required: ["procurements", "transactions", "fulfillments"], properties: { procurements: { type: "array", items: {} }, transactions: { type: "array", items: {} }, fulfillments: { type: "array", items: {} } } } as const },
+    applyChanges: { kind: "write" as const, description: "Apply synthetic file updates", inputSchema: { type: "object", required: ["changes"], properties: { changes: { type: "array", items: { anyOf: [
+      { type: "object", required: ["type", "procurement"], properties: { type: { type: "string", const: "create_procurement" }, procurement: { type: "object", required: ["id", "title", "area", "item_ids", "pending_items"], properties: { id: { type: "string" }, title: { type: "string" }, area: { type: "string" }, item_ids: { type: "array", items: { type: "string" } }, pending_items: { type: "array", items: {} } }, additionalProperties: false } }, additionalProperties: false },
+      { type: "object", required: ["type", "procurement_id", "area"], properties: { type: { type: "string", const: "set_procurement_area" }, procurement_id: { type: "string" }, area: { type: "string" } }, additionalProperties: false },
+      { type: "object", required: ["type", "procurement_id", "title"], properties: { type: { type: "string", const: "set_procurement_title" }, procurement_id: { type: "string" }, title: { type: "string" } }, additionalProperties: false },
+    ] } } }, additionalProperties: false } as const, outputSchema: { type: "boolean" } as const },
   } };
 }
 export const fixtureReceipts = createReceiptsReadService;
@@ -129,7 +128,7 @@ export function fixtureService(operations: readonly FixtureOperation[]) {
   return {
     description: "Synthetic operations",
     operations: Object.fromEntries(operations.map(op => [op.name, {
-      kind: op.kind ?? "read", description: op.description, inputSchema: op.parameters as TSchema, outputSchema: op.resultSchema as TSchema,
+      kind: op.kind ?? "read", description: op.description, inputSchema: op.parameters as JsonSchemaObject, outputSchema: op.resultSchema as JsonSchemaObject,
     }])),
     async createClient() { return Object.fromEntries(operations.map(op => [op.name, op.invoke])); },
   };

@@ -1,9 +1,9 @@
 /** Structured decision command, captured before file admission. */
-import { Compile } from "typebox/compile";
+import { compileSchema } from "../compile-schema.ts";
 import { toolDecisionCommandSchema, type ToolDecision, type ToolDecisionRecord } from "./contracts.ts";
 import { argument, copyJson } from "../value.ts";
 
-const check = Compile(toolDecisionCommandSchema);
+const check = compileSchema(toolDecisionCommandSchema);
 export const sameCallIds = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length && left.every((callId, index) => callId === right[index]);
 export function captureDecisionCommand(value: unknown): ToolDecision {

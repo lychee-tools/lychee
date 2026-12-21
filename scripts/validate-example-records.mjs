@@ -6,6 +6,8 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import rawRecordSchema from "@lychee-tools/runner/schemas/job-record.schema.json" with { type: "json" };
 import runResultSchema from "@lychee-tools/runner/schemas/job-result.schema.json" with { type: "json" };
+import conversationRecordSchema from "@lychee-tools/runner/schemas/conversation-record.schema.json" with { type: "json" };
+import conversationResultSchema from "@lychee-tools/runner/schemas/conversation-result.schema.json" with { type: "json" };
 
 const ajv = new Ajv({ strict: true, allErrors: true });
 addFormats(ajv);
@@ -33,8 +35,14 @@ async function validateFiles(directory, validate) {
 }
 
 const checkRecord = ajv.compile(rawRecordSchema), checkResult = ajv.compile(runResultSchema);
+const checkConversationRecord = ajv.compile(conversationRecordSchema), checkConversationResult = ajv.compile(conversationResultSchema);
 for (const directory of process.argv.slice(2)) {
   const records = await validateFiles(join(directory, "jobs"), checkRecord);
   const results = await validateFiles(join(directory, "results", "jobs"), checkResult);
-  console.log(`Validated ${records} raw records and ${results} result rows in ${directory}`);
+  console.log(`Validated ${records} Job records and ${results} result rows in ${directory}`);
+  if ((await readdir(directory)).includes("conversations")) {
+    const records = await validateFiles(join(directory, "conversations"), checkConversationRecord);
+    const results = await validateFiles(join(directory, "results", "conversations"), checkConversationResult);
+    console.log(`Validated ${records} Conversation records and ${results} result rows in ${directory}`);
+  }
 }

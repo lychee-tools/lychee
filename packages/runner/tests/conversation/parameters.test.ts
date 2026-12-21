@@ -6,7 +6,8 @@ import { capturedFixtureTools, createConversationRunner, send, submitDecision, a
 import assert from "node:assert/strict";
 import test from "node:test";
 import Ajv from "ajv";
-import { Type, type TSchema } from "typebox";
+import { Type } from "typebox";
+import type { JsonSchemaObject } from "@lychee-tools/contract";
 
 import { captureOperationRegistry } from "../../conversation/operations.ts";
 import { captureTools } from "../../conversation/tools.ts";
@@ -16,7 +17,7 @@ import { noArguments } from "./fixtures.ts";
 
 const writeService = (parameters: unknown, resultSchema: unknown = {}) => ({
   description: "Synthetic writer", async createClient() { throw new Error("no construction-time IO"); },
-  operations: { save: { description: "Save prepared value", kind: "write" as const, inputSchema: parameters as TSchema, outputSchema: resultSchema as TSchema } },
+  operations: { save: { description: "Save prepared value", kind: "write" as const, inputSchema: parameters as JsonSchemaObject, outputSchema: resultSchema as JsonSchemaObject } },
 });
 const captureWriter = (parameters: unknown, resultSchema?: unknown) => capturedFixtureTools({ archive: writeService(parameters, resultSchema) });
 function operationCapture(parameters: unknown, resultSchema: unknown = {}, createClient = async () => { throw new Error("must not create a client during capture"); }) {

@@ -9,21 +9,41 @@ Build AI apps fast from plug-and-play services.
 
 A **Service** is an execution capability supplied to an executor. It defines a scoped client, audit evidence, and an optional pure summary; the executor owns when that capability is created and disposed. Service authors should use this document for the shape and behavioral obligations of a Service, and the [Open Responses subset](OPEN-RESPONSES.md) and [chat audit](#chat-audit) conventions for a conversation model.
 
-Import the Service and Operation types, `defineService`, audit helpers, the [chat model contract](#chat-model-service), and the chat audit convention from the browser-safe single package entry. Install the package and its `typebox` peer dependency with `npm install @lychee-tools/contract typebox`; [package.json](package.json) declares the accepted range, so the project's Services and the contract share one copy of `typebox`. The consuming project's tsconfig `lib` must include `esnext` or `esnext.disposable`; the types for `AsyncDisposable` and `Symbol.asyncDispose` come from that library. The package ships ESM JavaScript with TypeScript declarations through that single `exports` entry, which works in browser code and in Node.js 24 or later.
+Install with `npm install @lychee-tools/contract`. The browser-safe entry exports the Service and Operation types, `defineService`, JSON Schema types, audit helpers, and the [chat model contract](#chat-model-service). Contract has no dependencies or peers. The consuming project's tsconfig `lib` must include `esnext` or `esnext.disposable` for `AsyncDisposable` and `Symbol.asyncDispose`. The package ships ESM and TypeScript declarations for browsers and Node.js 24 or later.
 
 ## Service and Operation
 
 A **Service** describes a scoped client. The execution party chooses its registration name. A Service has a nonempty description, creates a client with `createClient(audit)`, and may supply a pure `summarizeAudit`. The client type extends `object`, and disposal is optional: a client may provide an own data property named `Symbol.asyncDispose`, with the standard asynchronous-disposable signature. The execution party owns acknowledgment of audit records and calls a captured disposer when the scope ends.
 
-An **Operation** describes one string-keyed client method offered for model use. Its key is the client method name; symbol keys, including `Symbol.asyncDispose`, never become operations. Omit `operations` for a programmatic-only Service. Each operation has a description, a `read` or `write` kind, and TypeBox schemas for one object request and the business result. Supply the method's TypeScript signature independently of these schemas.
+An **Operation** describes one string-keyed client method offered for model use. Its key is the client method name; symbol keys, including `Symbol.asyncDispose`, never become operations. Omit `operations` for a programmatic-only Service. Each operation has a description, a `read` or `write` kind, and [JSON Schema documents](#operation-schemas) for one object request and the business result. Supply the method's TypeScript signature independently of these schemas.
 
-Use ordinary or null-prototype objects, own enumerable data properties for definitions and string-keyed client methods, and an optional own data-property `[Symbol.asyncDispose]` (which need not be enumerable). The execution party captures an independent snapshot while preserving the original receiver at execution. Symbol lifecycle accessors and inherited disposers are invalid; other symbol client members are unsupported. `defineService` returns the supplied definition unchanged: it checks types, but does not open a client, capture or validate schemas, or add policy. For each operation, `Static<inputSchema>` must be assignable to the method's single request argument, and its awaited result must be assignable to `Static<outputSchema>`. Infer the definition when declaring operations; a partially explicit generic argument list is for programmatic-only Services. The helper checks concrete TypeBox types; reserve `Type.Unsafe` for an explicit, independently typed wire shape. An operation is neither a provider wire tool nor an approval.
+Use ordinary or null-prototype objects, own enumerable data properties for definitions and string-keyed client methods, and an optional own data-property `[Symbol.asyncDispose]` (which need not be enumerable). The execution party captures an independent snapshot while preserving the original receiver at execution. Symbol lifecycle accessors and inherited disposers are invalid; other symbol client members are unsupported. `defineService` returns the supplied definition unchanged: it checks types, but does not open a client, capture or validate schemas, or add policy. Infer the definition when declaring operations; a partially explicit generic argument list is for programmatic-only Services. An operation is neither a provider wire tool nor an approval.
 
 An audit payload is optional. When supplied, it must be a safe JSON object: an ordinary or null-prototype object whose values are safe JSON values.
 
 Await `audit` before reporting operation success. A rejected acknowledgement is a recording failure, not evidence that an attempted side effect did not happen.
 
 See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) for a read operation that records an audit before returning and derives its summary from the audit stream.
+
+### Operation schemas
+
+Pass ordinary or null-prototype JSON Schema objects as `inputSchema` and `outputSchema`. Use draft-07: the input root explicitly declares `type: "object"` and has no root `$ref`; the output root is a schema object for any JSON value. For example, a boolean result uses `{ type: "boolean" }`, not a boolean schema at the root. Nested boolean schemas are allowed. Runner's [schema admission and validation rules](../runner/CONVERSATION.md#operation-schema-validation) apply when it exposes operations to a model. Direct calls and Jobs still call the client programmatically; the client owns their validation.
+
+Keep schema literals narrow. Inline declarations are inferred; for a reused constant, use `as const satisfies JsonSchemaObject` rather than annotating it as the broad `JsonSchemaObject` type. For example:
+
+```ts
+import type { JsonSchemaObject, SchemaValue } from "@lychee-tools/contract";
+
+const inputSchema = {
+  type: "object",
+  properties: { name: { type: "string", minLength: 1 }, loud: { type: "boolean" } },
+  required: ["name"],
+  additionalProperties: false,
+} as const satisfies JsonSchemaObject;
+type Request = SchemaValue<typeof inputSchema>; // { name: string; loud?: boolean }
+```
+
+`defineService` checks that the object shape projected from the input is assignable to the method's request parameter and that the awaited result is assignable to the projected output. `SchemaValue` projects primitive types, literal `const`/`enum`, object `properties`/`required`, dictionaries, homogeneous arrays, and `anyOf`/`oneOf` branches. It is a structural approximation, not a validator or an exact TypeScript encoding of closed objects, bounds, formats, or combined constraints. Tuple items, references, and untyped parts use broader JSON types; deeper subtrees also fall back to JSON types. For a complex request, accept the projected shape at the client boundary, then narrow to the specific business type with a runtime check. No schema builder or validator type is part of this interface.
 
 ## How a Service is used
 

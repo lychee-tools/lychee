@@ -1,5 +1,4 @@
 import { defineService, type AuditCallback } from "@lychee-tools/contract";
-import { Type } from "typebox";
 import { Check } from "typebox/value";
 
 export interface ClockServiceOptions {
@@ -21,15 +20,15 @@ export interface ClockClient {
 
 const date = "(?:[0-9]{4}|[+-][0-9]{6})-[0-9]{2}-[0-9]{2}";
 const time = "[0-9]{2}:[0-9]{2}:[0-9]{2}";
-const inputSchema = Type.Object({}, { additionalProperties: false });
-const outputSchema = Type.Object({
-  utc: Type.String({ pattern: `^${date}T${time}\\.[0-9]{3}Z$` }),
-  timeZone: Type.String({ minLength: 1 }),
-  utcOffset: Type.String({ pattern: "^[+-][0-9]{2}:[0-9]{2}(?::[0-9]{2})?$" }),
-  localDate: Type.String({ pattern: `^${date}$` }),
-  localTime: Type.String({ pattern: `^${time}$` }),
-  weekday: Type.String({ pattern: "^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$" }),
-}, { additionalProperties: false });
+const inputSchema = { type: "object", properties: {}, additionalProperties: false } as const;
+const outputSchema = { type: "object", required: ["utc", "timeZone", "utcOffset", "localDate", "localTime", "weekday"], properties: {
+  utc: { type: "string", pattern: `^${date}T${time}\\.[0-9]{3}Z$` },
+  timeZone: { type: "string", minLength: 1 },
+  utcOffset: { type: "string", pattern: "^[+-][0-9]{2}:[0-9]{2}(?::[0-9]{2})?$" },
+  localDate: { type: "string", pattern: `^${date}$` },
+  localTime: { type: "string", pattern: `^${time}$` },
+  weekday: { type: "string", pattern: "^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$" },
+}, additionalProperties: false } as const;
 
 function localFormatter(timeZone: unknown) {
   // Intl also accepts bare numeric offsets. Only named zones are configuration here.

@@ -145,4 +145,4 @@ Call `summarizeLlmAudit(records)` from the public entry to reduce the asynchrono
 
 ### Published usage summaries
 
-Both Services' audit reducers return `LlmUsageTotals`. The public TypeBox schema `llmUsageTotalsSchema` describes the summary's structure and individual field ranges. When reading a published summary, use `checkLlmUsageTotals(value)` for full validation, including cross-field constraints the schema cannot express (for example, incomplete requests cannot outnumber total requests). The provider is authoritative for quotas and billing.
+Both Services' audit reducers return `LlmUsageTotals`. The public JSON Schema `llmUsageTotalsSchema` describes the summary's structure and individual field ranges. When reading a published summary, use `checkLlmUsageTotals(value)` for full validation, including cross-field constraints the schema cannot express (for example, incomplete requests cannot outnumber total requests). The provider is authoritative for quotas and billing.

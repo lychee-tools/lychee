@@ -2,10 +2,9 @@
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import { schemaToType, type CodemodeJsonSchema } from "@earendil-works/pi-codemode";
-import { Compile } from "typebox/compile";
-import { Type } from "typebox";
+import { compileSchema } from "../compile-schema.ts";
 import { chatParameterLimits, type ChatFunctionTool } from "@lychee-tools/contract";
-import { closed, definitions, jsonObject, nonempty } from "../schema.ts";
+import { closed, definitions, jsonObject, nonempty, objectSchema } from "../schema.ts";
 import type { JSONSchema7 as JsonSchema } from "json-schema";
 import { conversationToolResultSchema } from "./contracts.ts";
 import { error } from "../errors.ts";
@@ -81,12 +80,12 @@ function nativeToolDescription(description: string, resultSchema: JsonSchema): s
     "This TypeScript hint follows the SDK renderer, not full validation: pattern, format, and other constraints remain locally enforced; SDK limitations may leave some schema structures or annotations unexpressed.";
 }
 const toolFields = {
-  name: Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}(?![\\s\\S])" }),
+  name: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,64}(?![\\s\\S])" },
   description: nonempty, parameters: jsonObject,
-};
+} as const;
 const toolOptions = { ...closed, $defs: definitions };
-const checkTool = Compile(Type.Object(toolFields, toolOptions));
-const checkResult = Compile(conversationToolResultSchema);
+const checkTool = compileSchema(objectSchema(toolFields, ["name", "description", "parameters"], toolOptions));
+const checkResult = compileSchema(conversationToolResultSchema);
 export type CapturedTool = DerivedTool & {
   validateArguments: ToolSchemaValidator; validateResult(value: unknown): boolean;
 };

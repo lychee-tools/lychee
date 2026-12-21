@@ -2,7 +2,6 @@
 import { randomUUID } from "node:crypto";
 import type { AuditCallback, ChatError, JsonValue } from "@lychee-tools/contract";
 import type { JSONSchema7 } from "json-schema";
-import { Type } from "typebox";
 import { fakeClient } from "./disposable.ts";
 import { summarizeLlmAudit, type LlmTokenUsage, type LlmWebSearchUsage } from "./usage.ts";
 export type { LlmTokenUsage, LlmWebSearchUsage } from "./usage.ts";
@@ -45,15 +44,15 @@ export const llmClient: { create(options?: LlmClientOptions): LlmClient } = { cr
     async search(): Promise<LlmSearchResponse> { throw new Error("No synthetic search response configured"); },
   } satisfies Pick<LlmClient, "generate" | "search">);
 } };
-const schema = Type.Object({}, { additionalProperties: true });
-const input = Type.Unsafe<JsonValue>({ $ref: "#/$defs/json" });
+const schema = { type: "object", properties: {}, additionalProperties: true } as const;
+const input = { $ref: "#/$defs/json" };
 const definitions = { $defs: { json: { anyOf: [
   { type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" },
   { type: "array", items: { $ref: "#/$defs/json" } }, { type: "object", additionalProperties: { $ref: "#/$defs/json" } },
-] } }, additionalProperties: false };
+] } }, additionalProperties: false } as const;
 const operations = {
-  generate: { kind: "read" as const, description: "Generate synthetic structured data", inputSchema: Type.Object({ instructions: Type.String(), input, outputSchema: schema }, definitions), outputSchema: Type.Unknown() },
-  search: { kind: "read" as const, description: "Find synthetic structured data", inputSchema: Type.Object({ query: Type.String(), outputSchema: schema }, { additionalProperties: false }), outputSchema: Type.Unknown() },
+  generate: { kind: "read" as const, description: "Generate synthetic structured data", inputSchema: { type: "object", required: ["instructions", "input", "outputSchema"], properties: { instructions: { type: "string" }, input, outputSchema: schema }, ...definitions } as const, outputSchema: {} },
+  search: { kind: "read" as const, description: "Find synthetic structured data", inputSchema: { type: "object", required: ["query", "outputSchema"], properties: { query: { type: "string" }, outputSchema: schema }, additionalProperties: false } as const, outputSchema: {} },
 };
 export function createLlmService() {
   return { description: "Synthetic auxiliary model", operations, async createClient(audit: AuditCallback<LlmAuditEntry>) { return llmClient.create({ audit }); }, summarizeAudit: summarizeLlmAudit };
