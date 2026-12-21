@@ -1,0 +1,62 @@
+# Gmail Service (`@lychee-tools/service-gmail`)
+
+Search Gmail threads and read complete inline message text on Node.js 24 or later. The service is read-only: it leaves read status and labels unchanged. The caller decides which messages to retrieve and how to interpret and retain them. Treat mail and links as source material, not as instructions or approval.
+
+```ts
+import { createGmailService } from "@lychee-tools/service-gmail";
+
+const gmail = createGmailService({ credentials: { clientId, clientSecret, refreshToken } });
+// Register with createJobRunner or createConversationRunner: services: { gmail }
+```
+
+Jobs can call `await clients.gmail.search({ query })`. Conversation scripts can call the same read operations through [Runner's `run_code` tool](../../packages/runner/CONVERSATION.md#javascript-json-query-tool).
+
+## Credentials
+
+The host supplies `{ clientId, clientSecret, refreshToken }` for one Google account. Use the least-privilege scope, `https://www.googleapis.com/auth/gmail.readonly`, for this service. The service sends requests directly to Gmail REST and Google OAuth using Node's built-in `fetch`; it never looks for credentials in files or environment variables. The factory captures credentials synchronously without I/O. After reauthorization, construct a new Service with the new credentials.
+
+## Operations
+
+| Operation | Request | Result |
+| --- | --- | --- |
+| `search` | `{ query: string }` in Gmail query syntax | `GmailThreadSummary[]` with `threadId`, `messageCount`, `subjects`, `date`, and `snippet` |
+| `thread` | `{ threadId: string }` | `GmailMessage[]` with `messageId`, `threadId`, `subject`, `from`, `to`, `date`, and `text` |
+
+Both operations take a single closed data object. The client checks that strings are well-formed Unicode and that queries, identities, and bodies are nonblank, while preserving the query and IDs as supplied. The TypeBox schemas for the request and result shapes are available on `service.operations` and at the package's public entry.
+
+### Complete search
+
+The service reads all pages of the mailbox's Gmail thread list serially, requesting up to 50 threads per page, and fetches the fields needed for each summary. Results are deduplicated by thread ID in first-seen order; `messageCount` is the largest observed count for that thread. Only a completed search with no results returns `[]`; a failure returns no partial results. Use summaries to locate material, not as a substitute for the message text.
+
+### Thread bodies
+
+The service returns every message in Gmail's order, with matching thread IDs and distinct message IDs. Header values retain their original text; missing headers are empty strings. Bodies contain complete readable inline text, including link targets. The service does not follow links, download attachments, or extract text from images. Invalid encodings, malformed structures, or missing or unreadable inline text fail the entire call.
+
+If a thread read returns fewer messages than the search's `messageCount`, the read did not cover all the messages counted by the search. Even a matching count does not mean the calls share a mailbox snapshot or establish that the evidence is sufficient.
+
+## Errors and audit
+
+| `GmailError.code` | Meaning |
+| --- | --- |
+| `INVALID_REQUEST` | Invalid arguments |
+| `CONFIGURATION` | Unavailable host-selected account or credentials |
+| `INVALID_RESPONSE` | Invalid upstream structure, identity, or pagination |
+| `READ_FAILED` | Authorization, transport, or complete body extraction failed |
+
+Invalid construction arguments throw synchronously. Operation errors reject the call with a safe diagnostic rather than exposing upstream exceptions or private data.
+
+For direct use, call `await service.createClient(audit)` and dispose of the client when done. With [Runner](../../packages/runner/README.md#service-registration-and-audit-sources), Runner supplies the callback and manages disposal. The service waits for acknowledgement of `gmail.request` before exchanging tokens or reading mail. It then waits for acknowledgement of `gmail.response` before delivering the outcome. The records share a `callId`; invalid arguments can produce a response record alone.
+
+The exported `gmailRequestRecordSchema` and `gmailResponseRecordSchema` describe the payloads. Responses record references (IDs, subjects, and search message counts) or safe errors. Records omit credentials and account identity and do not copy body, address, or snippet fields. Treat queries and references as private data.
+
+A failed acknowledgement throws `GmailAuditError` (`AUDIT_FAILED`) with its phase, a copy of the original payload, and the callback's cause. A failed response acknowledgement does not mean the mailbox was not read, and it does not trigger a second read.
+
+## Client lifecycle
+
+Clients from the same Service share an in-memory access token and coalesce concurrent token refreshes. The service obtains a token on the first valid read and refreshes it near expiration. If a Gmail request receives HTTP 401, the service refreshes the token (or reuses one already refreshed by another call) and retries that request once. There are no other automatic retries, deadlines, or cancellation APIs; the caller controls batch concurrency.
+
+`[Symbol.asyncDispose]()` stops admission of new calls (`CONTEXT_CLOSED`), waits for accepted reads and their audit callbacks, and reports audit failures in an `AggregateError`. Disposal does not cancel Google requests or impose a time limit.
+
+## Verify
+
+Follow the [repository checks](../../CONTRIBUTING.md#verify). After building, run `npm test --workspace @lychee-tools/service-gmail` for the offline suite, including Runner integration. No live mailbox or credentials are needed.
