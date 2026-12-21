@@ -2,7 +2,7 @@ import type { BigIntStats } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import { posix } from "node:path";
 import { directory, metadata, osCode, sameIdentity } from "./files.js";
-import { FileSystemError, type CreateDirectoryOutcome, type CreateDirectoryRequest } from "./protocol.js";
+import { FileSystemError, type CreateDirectoryRequest, type FileSystemEffects } from "./protocol.js";
 
 // Internal seam for exercising partial failure without relying on account permissions.
 export const createDirectoryIo = { mkdir };
@@ -11,7 +11,7 @@ const noCreation = new Set([
 ]);
 
 export async function createDirectory(root: string, rootIdentity: BigIntStats, request: CreateDirectoryRequest,
-  outcome: CreateDirectoryOutcome): Promise<void> {
+  effects: FileSystemEffects): Promise<void> {
   const absolute = (path: string) => posix.join(root, path);
   async function checkParent(path: string, identity: BigIntStats) {
     if (!sameIdentity(rootIdentity, await directory(root)) || path !== "" && !sameIdentity(identity, await directory(absolute(path)))) {
@@ -39,11 +39,11 @@ export async function createDirectory(root: string, rootIdentity: BigIntStats, r
       if (existing) return existing;
     } else if (await metadata(absolute(path))) throw new FileSystemError("ALREADY_EXISTS");
     await checkParent(parent, identity);
-    outcome.uncertain.push(path);
+    effects.uncertain.push(path);
     try { await createDirectoryIo.mkdir(absolute(path)); }
     catch (error) {
       const code = osCode(error);
-      if (code && noCreation.has(code)) outcome.uncertain.pop();
+      if (code && noCreation.has(code)) effects.uncertain.pop();
       if (code === "EEXIST" && reuse) {
         await checkParent(parent, identity);
         const existing = await existingDirectory();
@@ -55,8 +55,8 @@ export async function createDirectory(root: string, rootIdentity: BigIntStats, r
     await checkParent(parent, identity);
     const created = await metadata(absolute(path));
     if (!created?.isDirectory()) throw new FileSystemError("IO_FAILED");
-    outcome.uncertain.pop();
-    outcome.created.push(path);
+    effects.uncertain.pop();
+    effects.created.push(path);
     return created;
   }
 

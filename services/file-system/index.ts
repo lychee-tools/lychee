@@ -7,39 +7,39 @@ import { createDirectory } from "./create-directory.js";
 import { directory, fileSystemError, metadata, resolveDirectory, sameIdentity } from "./files.js";
 import { trashItem } from "./trash.js";
 import { captureRequest, FileSystemError, formatTime, operations, validSegment } from "./protocol.js";
-import type { CreateDirectoryOutcome, DeleteRequest, FileSystemClient, FileSystemEntry, FileSystemErrorCode, MoveRequest, OperationName } from "./protocol.js";
+import type { DeleteRequest, FileSystemClient, FileSystemEffects, FileSystemEntry, FileSystemErrorCode, MoveRequest, OperationName } from "./protocol.js";
 
 export { FileSystemError } from "./protocol.js";
-export type { CreateDirectoryOutcome, CreateDirectoryRequest, CreateDirectoryResult, DeleteRequest, DeleteResult,
-  FileSystemClient, FileSystemEntry, FileSystemErrorCode, ListRequest, MoveRequest } from "./protocol.js";
+export type { CreateDirectoryRequest, CreateDirectoryResult, DeleteRequest, DeleteResult,
+  FileSystemClient, FileSystemEffects, FileSystemEntry, FileSystemErrorCode, ListRequest, MoveRequest } from "./protocol.js";
 
 type AuditIdentity = { callId: string; operation: OperationName };
 type AuditRequest = { path: string; ctime?: string; destination?: string; parents?: boolean };
 export type FileSystemAuditEntry =
   | { event: "file-system.request"; payload: AuditIdentity & AuditRequest }
-  | { event: "file-system.response"; payload: AuditIdentity & { writeOutcome?: CreateDirectoryOutcome } & (
+  | { event: "file-system.response"; payload: AuditIdentity & { effects?: FileSystemEffects } & (
     { status: "completed"; entryCount?: number; ctime?: string } | { status: "failed"; code: FileSystemErrorCode }
   ) };
 
-const failures = new WeakMap<object, { name: string; message: string; code: FileSystemErrorCode; writeOutcome: CreateDirectoryOutcome }>();
-function withOutcome(error: FileSystemError, writeOutcome: CreateDirectoryOutcome | undefined) {
-  if (writeOutcome) {
+const failures = new WeakMap<object, { name: string; message: string; code: FileSystemErrorCode; effects: FileSystemEffects }>();
+function withEffects(error: FileSystemError, effects: FileSystemEffects | undefined) {
+  if (effects) {
     // Keep the programmatic snapshot separate from the human-readable summary.
-    failures.set(error, { name: error.name, message: error.message, code: error.code, writeOutcome: structuredClone(writeOutcome) });
-    error.message = summarizeWriteOutcome(error.message, writeOutcome);
+    failures.set(error, { name: error.name, message: error.message, code: error.code, effects: structuredClone(effects) });
+    error.message = describeEffects(error.message, effects);
   }
   return error;
 }
 
-function summarizeWriteOutcome(message: string, outcome: CreateDirectoryOutcome): string {
+function describeEffects(message: string, effects: FileSystemEffects): string {
   const groups: [string, string[]][] = [
-    ["Created", outcome.created], ["Uncertain", outcome.uncertain],
+    ["Created", effects.created], ["Uncertain", effects.uncertain],
   ];
   const counts = groups.filter(([, paths]) => paths.length > 0).map(([label, paths]) => ({
     count: `${label}: ${paths.length}`, paths,
   }));
   if (!counts.length) return message;
-  const hint = outcome.uncertain.length ? " Check uncertain paths before retrying." : "";
+  const hint = effects.uncertain.length ? " Check uncertain paths before retrying." : "";
   // Reserve the counts, punctuation and retry hint before adding names within Runner's UTF-16 limit.
   const budget = Math.floor((1024 - message.length - hint.length -
     counts.reduce((size, { count }) => size + count.length + 2, 0)) / counts.length);
@@ -65,7 +65,7 @@ export function captureFileSystemWriteFailure(cause: unknown) {
   const evidence = failures.get(cause);
   if (!evidence) return undefined;
   const result = structuredClone(evidence) satisfies Record<string, JsonValue>;
-  return { result, retainIfRecordingFailed: Boolean(result.writeOutcome.created.length || result.writeOutcome.uncertain.length) };
+  return { result, retainIfRecordingFailed: Boolean(result.effects.created.length || result.effects.uncertain.length) };
 }
 
 function entryType(stat: BigIntStats): FileSystemEntry["type"] {
@@ -140,10 +140,10 @@ export function createFileSystemService(rootPath: string) {
     operations,
     async createClient(audit: AuditCallback<FileSystemAuditEntry>): Promise<FileSystemClient> {
       async function run<T>(operation: OperationName, request: AuditRequest, work: () => Promise<T>,
-        project: (result: T) => { entryCount?: number; ctime?: string } = () => ({}), writeOutcome?: CreateDirectoryOutcome): Promise<T> {
+        project: (result: T) => { entryCount?: number; ctime?: string } = () => ({}), effects?: FileSystemEffects): Promise<T> {
         const identity = { callId: randomUUID(), operation };
         try { await audit({ event: "file-system.request", payload: { ...identity, ...request } }); }
-        catch { throw withOutcome(new FileSystemError("AUDIT_REQUEST_FAILED"), writeOutcome); }
+        catch { throw withEffects(new FileSystemError("AUDIT_REQUEST_FAILED"), effects); }
         let response: FileSystemAuditEntry & { event: "file-system.response" };
         let outcome: { ok: true; result: T } | { ok: false; error: FileSystemError };
         try {
@@ -155,10 +155,10 @@ export function createFileSystemService(rootPath: string) {
           response = { event: "file-system.response", payload: { ...identity, status: "failed", code: safe.code } };
           outcome = { ok: false, error: safe };
         }
-        if (writeOutcome) response.payload.writeOutcome = structuredClone(writeOutcome);
+        if (effects) response.payload.effects = structuredClone(effects);
         try { await audit(response); }
-        catch { throw withOutcome(new FileSystemError("AUDIT_RESPONSE_FAILED"), writeOutcome); }
-        if (!outcome.ok) throw withOutcome(outcome.error, writeOutcome);
+        catch { throw withEffects(new FileSystemError("AUDIT_RESPONSE_FAILED"), effects); }
+        if (!outcome.ok) throw withEffects(outcome.error, effects);
         return outcome.result;
       }
       return {
@@ -197,11 +197,11 @@ export function createFileSystemService(rootPath: string) {
         },
         async createDirectory(input) {
           const request = captureRequest("createDirectory", input);
-          const outcome: CreateDirectoryOutcome = { created: [], uncertain: [] };
+          const effects: FileSystemEffects = { created: [], uncertain: [] };
           return run("createDirectory", request, async () => {
-            await createDirectory(root, rootIdentity, request, outcome);
-            return { created: outcome.created };
-          }, undefined, outcome);
+            await createDirectory(root, rootIdentity, request, effects);
+            return { created: effects.created };
+          }, undefined, effects);
         },
       };
     },

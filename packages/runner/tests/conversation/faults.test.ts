@@ -231,16 +231,16 @@ test("failed turn closes both started and unstarted calls in request order", asy
 
 for (const recordingFault of [false, true]) test(`managed write error with ${recordingFault ? "an audit fault" : "recorded audit evidence"}`, async t => {
   const model = modelFixture(t), message = "One output was written; verify the destination before retrying.";
-  const callId = "write-one", writeOutcome = { written: ["output.txt"] };
+  const callId = "write-one", effects = { created: ["output.txt"] };
   const f = await conversationFixture(t, {
     configureServices: () => ({ writer: { description: "Synthetic writer", operations: { save: operation("write", "Save", noArguments, { type: "boolean" }) },
       async createClient(audit: AuditCallback) {
         return { async save() {
           await audit({ event: "writer.request", payload: { callId } });
-          const response = audit({ event: "writer.response", payload: { callId, writeOutcome, count: recordingFault ? Infinity : 1 } });
+          const response = audit({ event: "writer.response", payload: { callId, effects, count: recordingFault ? Infinity : 1 } });
           if (recordingFault) await assert.rejects(response, code("INVALID_ARGUMENT"));
           else await response;
-          throw Object.assign(new Error(message), { writeOutcome });
+          throw Object.assign(new Error(message), { effects });
         } };
       },
     } }),
@@ -264,7 +264,7 @@ for (const recordingFault of [false, true]) test(`managed write error with ${rec
     assert.equal(end.status, "completed");
     assert.deepEqual(outcomeFields(response), expected);
     assert(audit?.type === "service.audit" && audit.sequence < response.sequence);
-    assert.deepEqual(audit.payload, { callId, writeOutcome, count: 1 });
+    assert.deepEqual(audit.payload, { callId, effects, count: 1 });
     assert.equal(model.calls.length, 2);
     const output = model.calls[1].native.input.find(item => item.type === "function_call_output" && item.call_id === callId);
     assert(output?.type === "function_call_output" && typeof output.output === "string");

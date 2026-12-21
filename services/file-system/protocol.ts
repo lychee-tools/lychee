@@ -27,7 +27,7 @@ export interface DeleteRequest { path: string; ctime: string }
 export interface MoveRequest extends DeleteRequest { destination: string }
 export interface CreateDirectoryRequest { path: string; parents?: boolean }
 export type CreateDirectoryResult = { created: string[] };
-export type CreateDirectoryOutcome = CreateDirectoryResult & { uncertain: string[] };
+export type FileSystemEffects = { created: string[]; uncertain: string[] };
 export interface FileSystemEntry {
   path: string;
   type: "file" | "directory" | "symlink" | "other";
