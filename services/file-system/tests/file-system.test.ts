@@ -456,11 +456,11 @@ for (const code of ["EACCES", "EIO"]) test(`createDirectory reports partial fail
     assert.ok(captured?.retainIfRecordingFailed);
     assert.equal(captured.result.code, "IO_FAILED");
     assert.equal(captured.result.message, new FileSystemError("IO_FAILED").message);
-    assert.deepEqual(captured.result.writeOutcome, expected);
+    assert.deepEqual(captured.result.effects, expected);
     assert.equal(captureFileSystemWriteFailure(captured.result), undefined);
     assert.ok(!JSON.stringify(captured).includes(root));
-    captured.result.writeOutcome.created.length = 0;
-    assert.deepEqual(captureFileSystemWriteFailure(error)?.result.writeOutcome, expected);
+    captured.result.effects.created.length = 0;
+    assert.deepEqual(captureFileSystemWriteFailure(error)?.result.effects, expected);
     return true;
   });
   assert.equal(call.mock.callCount(), 2);
@@ -470,7 +470,7 @@ for (const code of ["EACCES", "EIO"]) test(`createDirectory reports partial fail
   const callId = entries[0].payload.callId;
   assert.deepEqual(entries, [
     { event: "file-system.request", payload: { callId, operation: "createDirectory", path, parents: true } },
-    { event: "file-system.response", payload: { callId, operation: "createDirectory", status: "failed", code: "IO_FAILED", writeOutcome: expected } },
+    { event: "file-system.response", payload: { callId, operation: "createDirectory", status: "failed", code: "IO_FAILED", effects: expected } },
   ]);
 });
 
@@ -507,7 +507,7 @@ test("createDirectory audit acknowledgements gate the write and preserve confirm
   const responses = await service.createClient(async entry => {
     entries.push(entry);
     if (entry.event === "file-system.response") {
-      entry.payload.writeOutcome?.created.push("not-ours");
+      entry.payload.effects?.created.push("not-ours");
       throw new Error("response audit unavailable");
     }
   });
@@ -517,7 +517,7 @@ test("createDirectory audit acknowledgements gate the write and preserve confirm
     assert.doesNotMatch(error.message, /not-ours/u);
     const captured = captureFileSystemWriteFailure(error);
     assert.equal(captured?.result.code, "AUDIT_RESPONSE_FAILED");
-    assert.deepEqual(captured.result.writeOutcome, { created: ["after"], uncertain: [] });
+    assert.deepEqual(captured.result.effects, { created: ["after"], uncertain: [] });
     return true;
   });
   assert.deepEqual(await readdir(root), ["after"]);

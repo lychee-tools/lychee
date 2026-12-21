@@ -15,6 +15,9 @@ const messages = {
 } as const;
 
 export type PdfErrorCode = keyof typeof messages;
+export function isPdfErrorCode(value: unknown): value is PdfErrorCode {
+  return typeof value === "string" && Object.hasOwn(messages, value);
+}
 export class PdfError extends Error {
   readonly code: PdfErrorCode;
   constructor(code: PdfErrorCode) {

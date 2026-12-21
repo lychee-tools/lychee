@@ -5,8 +5,7 @@ import { posix } from "node:path";
 import { metadata, osCode, sameIdentity, sameMaterial, sameSnapshot, type FileAccess, type Material } from "./files.js";
 import { formatTime, PdfError, type PdfPath } from "./protocol.js";
 
-export type PdfWriteOutcome = { published: PdfPath[]; uncertain: string[]; notPublished: string[] };
-export type PdfPublication = { outcome: PdfWriteOutcome; stagingAttempted: boolean };
+export type PdfEffects = { created: PdfPath[]; uncertain: string[] };
 type Target = { path: string; parent: BigIntStats };
 type Stage = { path: string; identity: BigIntStats };
 // Internal seams for deterministic tests of partial publication.
@@ -26,8 +25,7 @@ export async function preflight(files: FileAccess, paths: string[]): Promise<Tar
   return targets;
 }
 
-export async function publish(files: FileAccess, targets: Target[], contents: Buffer[], sources: Material[], publication: PdfPublication): Promise<PdfPath[]> {
-  const { outcome } = publication;
+export async function publish(files: FileAccess, targets: Target[], contents: Buffer[], sources: Material[], effects: PdfEffects): Promise<PdfPath[]> {
   const staged = new Map<Target, Stage>();
   async function checkParent(target: Target) {
     if (!sameIdentity(target.parent, await files.parent(target.path))) throw new PdfError("REVALIDATE");
@@ -52,7 +50,6 @@ export async function publish(files: FileAccess, targets: Target[], contents: Bu
     for (const [index, target] of targets.entries()) {
       await checkParent(target);
       const path = posix.join(posix.dirname(target.path), `.lychee-pdf-${randomUUID()}.tmp`);
-      publication.stagingAttempted = true;
       const handle = await publishIo.open(files.absolute(path), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
       try {
         const stage = { path, identity: await handle.stat({ bigint: true }) };
@@ -81,14 +78,10 @@ export async function publish(files: FileAccess, targets: Target[], contents: Bu
       for (const source of sources) await files.check(source);
       await checkParent(target);
       if (!sameSnapshot(pending, await metadata(files.absolute(stage.path)))) throw new PdfError("IO_FAILED");
-      outcome.notPublished.shift();
-      outcome.uncertain.push(target.path);
+      effects.uncertain.push(target.path);
       try { await publishIo.link(files.absolute(stage.path), files.absolute(target.path)); }
       catch (error) {
-        if (osCode(error) === "EEXIST") {
-          outcome.uncertain.pop();
-          outcome.notPublished.unshift(target.path);
-        }
+        if (osCode(error) === "EEXIST") effects.uncertain.pop();
         throw error;
       }
       await removeTemp(target, stage);
@@ -99,10 +92,10 @@ export async function publish(files: FileAccess, targets: Target[], contents: Bu
         throw new PdfError("IO_FAILED");
       }
       const entry = { path: target.path, ctime: formatTime(confirmed.ctimeNs) };
-      outcome.uncertain.pop();
-      outcome.published.push(entry);
+      effects.uncertain.pop();
+      effects.created.push(entry);
     }
-    return outcome.published;
+    return effects.created;
   } catch (error) {
     for (const [target, stage] of staged) {
       // Only remove our uncommitted staging names, never a published output.

@@ -24,7 +24,10 @@ async function runDemo(dataDirectory: string, recordDirectory: string, occupiedD
     },
   });
   const result = await runner.run(tidyInbox);
-  assert.deepEqual(Object.keys(result.summary), [], "No registered Service defines a summary reducer");
+  assert.deepEqual(result.summary, {
+    files: { created: occupiedDestination ? 2 : 4, moved: occupiedDestination ? 0 : 2, trashed: 0, uncertain: 0 },
+    pdf: { created: occupiedDestination ? 0 : 2, uncertain: 0 },
+  });
 
   const created: string[] = [];
   const published: string[] = [];
@@ -37,13 +40,13 @@ async function runDemo(dataDirectory: string, recordDirectory: string, occupiedD
       if (typeof date === "string") archiveDate = date;
     }
     if (record.type !== "service.audit") continue;
-    // In the raw JSONL these are service.audit responses with payload.writeOutcome.
+    // In the raw JSONL these are service.audit responses with payload.effects.
     if (record.service === "files" && record.event === "file-system.response" &&
         record.payload.operation === "createDirectory") {
-      created.push(...record.payload.writeOutcome?.created ?? []);
+      created.push(...record.payload.effects?.created ?? []);
     }
     if (record.service === "pdf" && record.event === "pdf.response" && record.payload.operation === "split") {
-      published.push(...(record.payload.writeOutcome?.published ?? []).map(output => output.path));
+      published.push(...(record.payload.effects?.created ?? []).map(output => output.path));
       if (record.payload.status === "failed") splitError = record.payload.code;
     }
   }

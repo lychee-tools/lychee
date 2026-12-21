@@ -4,43 +4,43 @@ import { defineService, type AuditCallback, type JsonValue } from "@lychee-tools
 import { argument } from "./capture.js";
 import { fileAccess, pdfError, resolveDirectory } from "./files.js";
 import { processPdf } from "./pdf.js";
-import { preflight, publish, type PdfPublication, type PdfWriteOutcome } from "./publish.js";
+import { preflight, publish, type PdfEffects } from "./publish.js";
 import { checkPath, checkSource, formatTime, operations, PdfError, request, selectPages,
   type Operation, type PdfClient, type PdfErrorCode, type PdfPath, type PdfRequest, type WriteOperation } from "./protocol.js";
+import { summarizePdfAudit } from "./summarize-audit.js";
 
 export { PdfError } from "./protocol.js";
+export { summarizePdfAudit, type PdfAuditSummary } from "./summarize-audit.js";
 export type { PdfClient, PdfErrorCode, PdfPath, PdfRequest } from "./protocol.js";
-export type { PdfWriteOutcome } from "./publish.js";
+export type { PdfEffects } from "./publish.js";
 
 type AuditIdentity = { callId: string; operation: Operation };
 type Request = PdfRequest<Operation>;
 export type PdfAuditEntry =
   | { event: "pdf.request"; payload: AuditIdentity & { request: Request } }
-  | { event: "pdf.response"; payload: AuditIdentity & { writeOutcome?: PdfWriteOutcome } & (
+  | { event: "pdf.response"; payload: AuditIdentity & { effects?: PdfEffects } & (
     { status: "completed"; ctime?: string; totalPages?: number } | { status: "failed"; code: PdfErrorCode }
   ) };
 
-const failures = new WeakMap<object, { name: string; message: string; code: PdfErrorCode; writeOutcome: PdfWriteOutcome }>();
-function withOutcome(error: PdfError, publication: PdfPublication | undefined) {
-  if (publication) {
-    const { outcome, stagingAttempted } = publication;
+const failures = new WeakMap<object, { name: string; message: string; code: PdfErrorCode; effects: PdfEffects }>();
+function withEffects(error: PdfError, effects: PdfEffects | undefined) {
+  if (effects) {
     // Keep the programmatic snapshot separate from the human-readable summary.
-    failures.set(error, { name: error.name, message: error.message, code: error.code, writeOutcome: structuredClone(outcome) });
-    if (stagingAttempted) error.message = summarizeWriteOutcome(error.message, outcome);
+    failures.set(error, { name: error.name, message: error.message, code: error.code, effects: structuredClone(effects) });
+    error.message = describeEffects(error.message, effects);
   }
   return error;
 }
 
-function summarizeWriteOutcome(message: string, outcome: PdfWriteOutcome): string {
+function describeEffects(message: string, effects: PdfEffects): string {
   const groups: [string, string[]][] = [
-    ["Published", outcome.published.map(item => item.path)], ["Uncertain", outcome.uncertain],
-    ["Not published by this call", outcome.notPublished],
+    ["Created", effects.created.map(item => item.path)], ["Uncertain", effects.uncertain],
   ];
   const counts = groups.filter(([, paths]) => paths.length > 0).map(([label, paths]) => ({
     count: `${label}: ${paths.length}`, paths,
   }));
   if (!counts.length) return message;
-  const hint = outcome.uncertain.length ? " Check uncertain outputs before retrying." : "";
+  const hint = effects.uncertain.length ? " Check uncertain outputs before retrying." : "";
   // Reserve the counts, punctuation and retry hint before adding names within Runner's UTF-16 limit.
   const budget = Math.floor((1024 - message.length - hint.length -
     counts.reduce((size, { count }) => size + count.length + 2, 0)) / counts.length);
@@ -66,7 +66,7 @@ export function capturePdfWriteFailure(cause: unknown) {
   const evidence = failures.get(cause);
   if (!evidence) return undefined;
   const result = structuredClone(evidence) satisfies Record<string, JsonValue>;
-  return { result, retainIfRecordingFailed: Boolean(result.writeOutcome.published.length || result.writeOutcome.uncertain.length) };
+  return { result, retainIfRecordingFailed: Boolean(result.effects.created.length || result.effects.uncertain.length) };
 }
 
 export function createPdfService(root: string) {
@@ -77,32 +77,30 @@ export function createPdfService(root: string) {
   return defineService({
     description: "Validate PDFs, read their bytes, or create new PDFs from their pages under a host-selected directory.",
     operations,
+    summarizeAudit: summarizePdfAudit,
     async createClient(audit: AuditCallback<PdfAuditEntry>): Promise<PdfClient> {
       async function run<T>(operation: Operation, input: Request, work: () => Promise<T>,
-        publication?: PdfPublication, project?: (value: T) => { ctime: string; totalPages?: number }): Promise<T> {
+        effects?: PdfEffects, project?: (value: T) => { ctime: string; totalPages?: number }): Promise<T> {
         const identity = { callId: randomUUID(), operation };
         try { await audit({ event: "pdf.request", payload: { ...identity, request: structuredClone(input) } }); }
-        catch { throw withOutcome(new PdfError("AUDIT_REQUEST_FAILED"), publication); }
-        const outcome = publication?.outcome;
+        catch { throw withEffects(new PdfError("AUDIT_REQUEST_FAILED"), effects); }
         let result: { ok: true; value: T } | { ok: false; error: PdfError };
         try { result = { ok: true, value: await work() }; }
         catch (error) { result = { ok: false, error: pdfError(error) }; }
         try {
           await audit({ event: "pdf.response", payload: {
-            ...identity, ...(outcome ? { writeOutcome: structuredClone(outcome) } : {}),
+            ...identity, ...(effects ? { effects: structuredClone(effects) } : {}),
             ...(result.ok ? { status: "completed", ...project?.(result.value) } : { status: "failed", code: result.error.code }),
           } });
-        } catch { throw withOutcome(new PdfError("AUDIT_RESPONSE_FAILED"), publication); }
-        if (!result.ok) throw withOutcome(result.error, publication);
+        } catch { throw withEffects(new PdfError("AUDIT_RESPONSE_FAILED"), effects); }
+        if (!result.ok) throw withEffects(result.error, effects);
         return result.value;
       }
       async function write(operation: WriteOperation, input: PdfRequest<WriteOperation>, refs: PdfPath[], destinations: string[], selections?: number[][]) {
         for (const ref of refs) checkSource(ref);
         for (const destination of destinations) checkPath(destination);
         argument(new Set(refs.map(ref => ref.path)).size === refs.length);
-        const publication: PdfPublication = {
-          outcome: { published: [], uncertain: [], notPublished: [...destinations] }, stagingAttempted: false,
-        };
+        const effects: PdfEffects = { created: [], uncertain: [] };
         return run(operation, input, async () => {
           const selected = await files.sources(refs);
           const targets = await preflight(files, destinations);
@@ -111,8 +109,8 @@ export function createPdfService(root: string) {
           const { outputs } = await processPdf(operation === "merge"
             ? { mode: operation, sources }
             : { mode: operation, sources, selections: selections! });
-          return publish(files, targets, outputs, selected, publication);
-        }, publication);
+          return publish(files, targets, outputs, selected, effects);
+        }, effects);
       }
       return {
         async countPages(value) {
