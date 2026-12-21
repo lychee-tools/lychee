@@ -146,7 +146,7 @@ export class ConversationState {
         if (entry.instructions !== undefined) this.lastInstructions = entry.instructions;
         valid(this.lastInstructions);
         const context: ChatInputItem[] = [];
-        // Preserve the original model context when replaying a turn with a persisted time snapshot.
+        // Project the persisted snapshot as context for the user message that follows.
         if (entry.time) context.push({ role: "developer",
           content: "Current input time context (applies only to the following user message):\n" + JSON.stringify({
             inputSequence: source.sequence, inputReceivedAt: source.at, ...entry.time,
