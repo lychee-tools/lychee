@@ -2,7 +2,7 @@
   "name": "@lychee-tools/contract",
   "version": "0.2.2",
   "description": "The Lychee service contract: TypeScript types and helpers for defining Services and chat model adapters.",
-  "keywords": ["lychee", "llm", "service", "contract", "typebox", "open-responses"],
+  "keywords": ["lychee", "llm", "service", "contract", "open-responses"],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -32,11 +32,5 @@
     "prepack": "node ../../scripts/legal-files.mjs copy",
     "postpack": "node ../../scripts/legal-files.mjs clean",
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
-  },
-  "peerDependencies": {
-    "typebox": "^1.4.10"
-  },
-  "devDependencies": {
-    "typebox": "1.4.10"
   }
 }

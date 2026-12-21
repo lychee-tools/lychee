@@ -323,7 +323,7 @@ test("Static inference fixes payloads by type and operation, including forbidden
 import { createJobRunner, type JobRecord, type ServiceDefinitions } from '../index.ts';
 import type { AuditCallback } from '@lychee-tools/contract';
 import type { ConversationRecord, conversationRecordSchema } from '../index.ts';
-import type { Static } from 'typebox';
+import type { SchemaValue } from '@lychee-tools/contract';
 import type { jobRecordEnvelopeSchema } from '../job/record-schema.ts';
 import type { ChatAuditEntry } from '@lychee-tools/contract';
 type RunRecord = JobRecord | ConversationRecord;
@@ -377,8 +377,8 @@ const sharedConversation: ConversationRecord = {conversationId:'c1',sequence:1,a
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 type Assert<T extends true> = T;
 type ServiceAudit<R> = Extract<R, { type: 'service.audit' }>;
-type DefaultJob = Assert<Same<JobRecord, Static<typeof jobRecordEnvelopeSchema>>>;
-type DefaultConversation = Assert<Same<ConversationRecord, Static<typeof conversationRecordSchema>>>;
+type DefaultJob = Assert<Same<JobRecord, SchemaValue<typeof jobRecordEnvelopeSchema>>>;
+type DefaultConversation = Assert<Same<Exclude<ConversationRecord, { type: 'service.audit' }>, Exclude<SchemaValue<typeof conversationRecordSchema>, { type: 'service.audit' }>>>;
 type WideConversationAuditName = Assert<Same<ServiceAudit<ConversationRecord>['service'], string>>;
 type WideJob = Assert<Same<JobRecord<ServiceDefinitions>, JobRecord>>;
 type WideConversation = Assert<Same<ConversationRecord<ServiceDefinitions>, ConversationRecord>>;

@@ -113,6 +113,27 @@ test("SDK rendering receives original dynamic schemas, pointer targets and liter
   assert.deepEqual(structuredClone(method.parameters), parameters);
 });
 
+test("operation schemas use strict draft-07 without defaults, coercion, or property removal", () => {
+  const date = { type: "string", format: "date-time" } as const;
+  const request = { $schema: "http://json-schema.org/draft-07/schema#", type: "object", additionalProperties: false,
+    properties: { count: { type: "integer", default: 2 }, when: date }, required: ["count", "when"] } as const;
+  const operation = capture(request, { $ref: "#/definitions/date", definitions: { date } });
+  const when = "2026-01-01T00:00:00Z";
+  assert(operation.validateArguments({ count: 2, when }));
+  for (const args of [{ when }, { count: "2", when }, { count: 2, when, extra: true }, { count: 2, when: "invalid" }]) {
+    const before = structuredClone(args);
+    assert.equal(operation.validateArguments(args), false);
+    assert.deepEqual(args, before);
+  }
+  assert(operation.validateResult(when));
+  assert.equal(operation.validateResult("not a date"), false);
+  for (const invalid of [
+    { ...request, $schema: "https://json-schema.org/draft/2020-12/schema" },
+    { ...request, unevaluatedProperties: false },
+    { ...request, properties: { ...request.properties, when: { ...date, format: "unknown-format" } } },
+  ]) assert.throws(() => capture(invalid), code("INVALID_ARGUMENT"));
+});
+
 test("business root remains explicit even when literal objects contain schema-looking fields", () => {
   for (const parameters of [{ $ref: "#/$defs/input", $defs: { input: { type: "object" } } }, { type: "object", $ref: "#" }, { type: "array" }])
     assert.throws(() => render(parameters), code("INVALID_ARGUMENT"));

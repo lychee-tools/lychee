@@ -1,5 +1,5 @@
 import { parametersFixture } from "./operation-fixtures.ts";
-import type { JSONSchema7 as ParametersSchema } from "json-schema";
+import type { JsonSchemaObject as ParametersSchema } from "@lychee-tools/contract";
 import { capturedFixtureTools, operation } from "./operation-fixtures.ts";
 import { captureOperationRegistry } from "../../conversation/operations.ts";
 import { assembleServiceTools } from "../../conversation/service-tools.ts";

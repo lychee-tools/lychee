@@ -1,7 +1,6 @@
 /** Operation capture is descriptor-safe and distinct from live Service admission. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Type } from "typebox";
 import { defineService } from "@lychee-tools/contract";
 import { captureOperationRegistry } from "../conversation/operations.ts";
 import { writeBindingFor, WriteInvocation } from "../conversation/write-binding.ts";
@@ -12,8 +11,8 @@ import { capturedFixtureTools } from "./conversation/operation-fixtures.ts";
 import { createChatService } from "./fixtures/chat.ts";
 import { code } from "./fixtures.ts";
 
-const empty = Type.Object({}, { additionalProperties: false });
-const read = { description: "Read the synthetic result.", kind: "read", inputSchema: empty, outputSchema: Type.Integer() } as const;
+const empty = { type: "object", properties: {}, additionalProperties: false } as const;
+const read = { description: "Read the synthetic result.", kind: "read", inputSchema: empty, outputSchema: { type: "integer" } as const } as const;
 const write = { ...read, kind: "write" } as const;
 const definition = { description: " Synthetic description — keep whitespace. ", operations: { read, save: write }, async createClient() {
   assert.fail("This factory must not run during capture");
@@ -93,7 +92,7 @@ test("Service and operation descriptions require nonblank well-formed Unicode an
 });
 
 test("write receiver and immutable operation schema survive mutation; one exact scoped attempt", async () => {
-  const schema = Type.Object({}, { additionalProperties: false });
+  const schema = { type: "object", properties: {}, additionalProperties: false } as const;
   const operation = { ...write, description: String(write.description), inputSchema: schema };
   let calls = 0;
   const receiver = { save(args: object) { assert.equal(this, receiver); assert.ok(Object.isFrozen(args)); return ++calls; }, async [Symbol.asyncDispose]() {} };
@@ -113,12 +112,12 @@ test("write receiver and immutable operation schema survive mutation; one exact 
 });
 
 test("construction rejects malformed operations and tool name collisions but admits ordinary dictionaries", () => {
-  for (const operations of [{ [Symbol.asyncDispose]: write }, { save: { ...write, inputSchema: Type.String() } }, { save: { ...write, outputSchema: null } },
-    { save: { ...write, inputSchema: Type.Unsafe({ type: "object", properties: { field: { type: "invalid" } } }) } }, { save: { ...write, execute: () => {} } },
+  for (const operations of [{ [Symbol.asyncDispose]: write }, { save: { ...write, inputSchema: { type: "string" } as const } }, { save: { ...write, outputSchema: null } },
+    { save: { ...write, inputSchema: { type: "object", properties: { field: { type: "invalid" } } } } }, { save: { ...write, execute: () => {} } },
     { [Symbol("save")]: write }, { "save\n": write }]) {
     assert.throws(() => captureOperationRegistry({ archive: { ...definition, operations } }), code("INVALID_ARGUMENT"));
   }
-  const inputSchema = Type.Record(Type.String(), Type.String());
+  const inputSchema = { type: "object", patternProperties: { ["^.*$"]: { type: "string" } } } as const;
   const { declarations: [dictionary] } = capturedFixtureTools({ archive: { ...definition, operations: { save: { ...write, inputSchema } } } });
   assert.deepEqual(structuredClone(dictionary.parameters), structuredClone(inputSchema));
   assert.equal(dictionary.strict, undefined);

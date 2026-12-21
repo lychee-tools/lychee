@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, realpath } from "node:fs/promises";
 import test from "node:test";
-import { Type } from "typebox";
 import { defineService } from "@lychee-tools/contract";
 import { captureConversationConfig } from "../../conversation/config.ts";
 import type { ConversationRecord } from "../../index.ts";
@@ -15,7 +14,7 @@ import { code } from "../fixtures.ts";
 import { capturedFixtureTools, conversationFixture, injectedOptions, modelFixture, stage2Services } from "./fixtures.ts";
 
 const args = { values: [1, 2] };
-const write = { description: "Write synthetic values", kind: "write", inputSchema: Type.Object({ values: Type.Array(Type.Integer()) }, { additionalProperties: false }), outputSchema: Type.Boolean() } as const;
+const write = { description: "Write synthetic values", kind: "write", inputSchema: { type: "object", required: ["values"], properties: { values: { type: "array", items: { type: "integer" } } }, additionalProperties: false } as const, outputSchema: { type: "boolean" } as const } as const;
 
 for (const mismatch of ["none", "callId", "turnSequence", "method", "parameters", "approval", "scope", "kind"] as const)
   test(`derived write verifies the live call and rejects mismatched ${mismatch}`, async t => {

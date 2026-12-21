@@ -1,5 +1,4 @@
-import { Type, type Static } from "typebox";
-import { defineService, type AuditCallback } from "@lychee-tools/contract";
+import { defineService, type AuditCallback, type SchemaValue } from "@lychee-tools/contract";
 function assert(ok: unknown): asserts ok {
   if (!ok) throw new Error("Service fixture must preserve definition and client identity.");
 }
@@ -19,19 +18,19 @@ const client: Client = {
   value: "not callable",
 };
 const createClient = async (audit: AuditCallback<Entry>): Promise<Client> => { await audit({event:"read",payload:{ count: 1 }}); return client; };
-const input = Type.Object({ id: Type.String() }, {additionalProperties:false});
+const input = { type: "object", required: ["id"], properties: { id: { type: "string" } }, additionalProperties:false } as const;
 // Open result: valid structural widening and the extra detail is JSON-valid.
-const output = Type.Object({ text: Type.String() });
+const output = { type: "object", required: ["text"], properties: { text: { type: "string" } } } as const;
 const valid = { kind:"read", description:"Read", inputSchema: input, outputSchema: output } as const;
 const def = { description: "Test", createClient };
 const good = defineService({ ...def, summarizeAudit: async entries => { for await (const e of entries) { const only: "read" = e.event; void only; } return {count:1}; },
   operations: { read: valid,
-    write: { kind:"write", description:"Write", inputSchema: Type.Object({count:Type.Number()}), outputSchema: Type.Boolean() },
-    two: { kind:"read", description:"Two", inputSchema: Type.Object({count:Type.Number()}), outputSchema: Type.Boolean() },
+    write: { kind:"write", description:"Write", inputSchema: { type: "object", required: ["count"], properties: {count:{ type: "number" }} } as const, outputSchema: { type: "boolean" } as const },
+    two: { kind:"read", description:"Two", inputSchema: { type: "object", required: ["count"], properties: {count:{ type: "number" }} } as const, outputSchema: { type: "boolean" } as const },
   },
 });
 const count: Promise<{count:number}> = good.summarizeAudit((async function*(): AsyncIterable<Entry> {})());
-const typedInput: Static<NonNullable<typeof good.operations>["read"]["inputSchema"]> = {id:"1"};
+const typedInput: SchemaValue<NonNullable<typeof good.operations>["read"]["inputSchema"]> = {id:"1"};
 const scoped: Client = await good.createClient(async () => {});
 assert(scoped === client);
 assert(defineService(def) === def);
@@ -66,35 +65,51 @@ function negatives() {
   } });
   defineService({ ...def, operations: {
     // @ts-expect-error symbol keys are not operations
-    [Symbol.asyncDispose]: { kind:"read",description:"Lifecycle only",inputSchema:Type.Object({}),outputSchema:Type.Undefined() },
+    [Symbol.asyncDispose]: { kind:"read",description:"Lifecycle only",inputSchema:{ type: "object", properties: {} } as const,outputSchema:{ not: {} } as const },
   } });
   defineService({ ...def, operations: {
     // @ts-expect-error kind is a closed union
     read: {...valid,kind:"query"},
   } });
   defineService({ ...def, operations: {
-    // @ts-expect-error non-TypeBox argument
+    // @ts-expect-error a schema must be an object
     read: {...valid,inputSchema:"an arbitrary string"},
   } });
   defineService({ ...def, operations: {
     // @ts-expect-error input type wider/wrong
-    read: {...valid, inputSchema: Type.Object({id:Type.Boolean()})},
+    read: {...valid, inputSchema: { type: "object", required: ["id"], properties: {id:{ type: "boolean" }} } as const},
   } });
   defineService({ ...def, operations: {
     // @ts-expect-error a union is checked as a whole
-    read: {...valid, inputSchema: Type.Object({id:Type.Union([Type.String(),Type.Boolean()])})},
+    read: {...valid, inputSchema: { type: "object", required: ["id"], properties: {id:{ anyOf: [{ type: "string" },{ type: "boolean" }] }} } as const},
+  } });
+  defineService({ ...def, operations: {
+    // @ts-expect-error Ajv's nullable keyword allows null, which Client.read does not accept
+    read: {...valid, inputSchema: { ...input, properties: { id: { type: "string", nullable: true } }}},
   } });
   defineService({ ...def, operations: {
     // @ts-expect-error output narrows actual result incorrectly
-    read: {...valid,outputSchema:Type.Object({text:Type.Literal("fixed")})},
+    read: {...valid,outputSchema:{ type: "object", required: ["text"], properties: {text:{ type: "string", const: "fixed" }} } as const},
   } });
   defineService({ ...def, operations: {
-    // @ts-expect-error handwritten JSON Schema is not a concrete TypeBox schema
+    // @ts-expect-error properties are optional unless listed in required
     read: {...valid,inputSchema:{type:"object",properties:{id:{type:"string"}}}},
   } });
   defineService({ ...def, operations: {
-    // @ts-expect-error handwritten JSON Schema is not a concrete TypeBox schema
-    read: {...valid,outputSchema:{type:"object",properties:{text:{type:"string"}}}},
+    // @ts-expect-error a result must be a schema object, not a boolean root
+    read: {...valid,outputSchema:true},
+  } });
+  defineService({ ...def, operations: {
+    // @ts-expect-error the request must declare an object root
+    read: {...valid,inputSchema:{ type: "string" }},
+  } });
+  defineService({ ...def, operations: {
+    // @ts-expect-error root $ref is only supported in the result document
+    read: {...valid,inputSchema:{ ...input, $ref: "#" }},
+  } });
+  defineService({ ...def, operations: {
+    // @ts-expect-error the result lacks a required field, even though extra fields would be accepted
+    read: {...valid,outputSchema:{ type: "object", properties: { message: { type: "string" } }, required: ["message"] }},
   } });
   defineService({ ...def, operations: {
     // @ts-expect-error a string data property
@@ -102,11 +117,11 @@ function negatives() {
   } });
   defineService({ ...def, operations: {
     // @ts-expect-error lifecycle of a no-args method is not the one-object ABI
-    zero: {...valid,outputSchema:Type.Boolean()},
+    zero: {...valid,outputSchema:{ type: "boolean" } as const},
   } });
   defineService({ ...def, operations: {
     // @ts-expect-error a second required argument
-    extra: {...valid,outputSchema:Type.Boolean(),inputSchema:Type.Object({count:Type.Number()})},
+    extra: {...valid,outputSchema:{ type: "boolean" } as const,inputSchema:{ type: "object", required: ["count"], properties: {count:{ type: "number" }} } as const},
   } });
 }
 // Specifying only the client type cannot erase the operation map's validation.
@@ -123,7 +138,7 @@ function explicitClient() {
   });
   defineService<Client>({ ...explicit,
     // @ts-expect-error this input and output do not match Client.read
-    operations: { read: { ...valid, inputSchema: Type.Object({ id: Type.Boolean() }), outputSchema: Type.Number() } },
+    operations: { read: { ...valid, inputSchema: { type: "object", required: ["id"], properties: { id: { type: "boolean" } } } as const, outputSchema: { type: "number" } as const } },
   });
   defineService<Client>({ ...explicit,
     // @ts-expect-error operation entries must be declarations

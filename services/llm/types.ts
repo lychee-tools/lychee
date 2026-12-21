@@ -1,7 +1,6 @@
 /** Project JSON API for fixed Pi/Codex execution; SDK runtime objects stay inside the implementation. */
-import type { AuditCallback } from "@lychee-tools/contract";
+import type { AuditCallback, SchemaValue } from "@lychee-tools/contract";
 import type { JSONSchema7 } from "json-schema";
-import type { Static } from "typebox";
 import type { LlmGenerateRequest, LlmGenerateResponse, LlmSearchRequest, LlmSearchResponse,
   LlmGenerateRequestRecord, LlmSearchRequestRecord, LlmGenerateResponseRecord, LlmSearchResponseRecord,
   llmErrorSchema, metadataSchema, webSearchUsageSchema } from "./contracts.ts";
@@ -16,11 +15,11 @@ export type JsonObject = Readonly<Record<string, unknown>>;
 
 /** Input totals include cache subsets; output totals include the reasoning subset. */
 export type LlmTokenUsage = TokenUsage;
-export type LlmWebSearchUsage = Static<typeof webSearchUsageSchema>;
-export type LlmError = Static<typeof llmErrorSchema>;
+export type LlmWebSearchUsage = SchemaValue<typeof webSearchUsageSchema>;
+export type LlmError = SchemaValue<typeof llmErrorSchema>;
 export type LlmErrorCode = LlmError["code"];
 /** Audit-only observations, independently of the business result. */
-export type LlmMetadata = Static<typeof metadataSchema>;
+export type LlmMetadata = SchemaValue<typeof metadataSchema>;
 export interface LlmClient {
   [Symbol.asyncDispose](): Promise<void>;
   generate(request: LlmGenerateRequest): Promise<LlmGenerateResponse>;

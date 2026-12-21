@@ -1,9 +1,10 @@
 /** Optional pure metering rules for validated native audit facts, independent of clients and persistence. */
-import { Type, type Static } from "typebox";
+import { Type } from "typebox";
+import type { SchemaValue } from "@lychee-tools/contract";
 import { Compile } from "typebox/compile";
 import type { LlmMetadata } from "./types.ts";
 
-const count = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+const count = { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } as const;
 const closed = { additionalProperties: false } as const;
 function freezeSchema<T extends object>(schema: T): T {
   for (const value of Object.values(schema)) {
@@ -11,9 +12,9 @@ function freezeSchema<T extends object>(schema: T): T {
   }
   return Object.freeze(schema);
 }
-export const tokenUsageSchema = freezeSchema(Type.Object({ inputTokens: count, outputTokens: count,
-  cacheReadTokens: Type.Optional(count), cacheWriteTokens: Type.Optional(count), reasoningTokens: Type.Optional(count) }, closed));
-export type TokenUsage = Static<typeof tokenUsageSchema>;
+export const tokenUsageSchema = freezeSchema({ type: "object", required: ["inputTokens", "outputTokens"], properties: { inputTokens: count, outputTokens: count,
+  cacheReadTokens: count, cacheWriteTokens: count, reasoningTokens: count }, ...closed } as const);
+export type TokenUsage = SchemaValue<typeof tokenUsageSchema>;
 const tokenMetrics = Object.freeze(["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"] as const);
 
 function nonnegativeInteger(value: unknown): value is number {
@@ -35,13 +36,13 @@ export function usageIssue(operation: string, metadata?: Pick<LlmMetadata, "toke
 }
 
 /** Structural schema of a published Service usage summary. */
-export const llmUsageTotalsSchema = freezeSchema(Type.Object({
-  tokenUsage: Type.Object({ requests: count, incompleteRequests: count, inputTokens: count, outputTokens: count,
-    cacheReadTokens: count, cacheWriteTokens: count, reasoningTokens: count }, closed),
-  webSearchUsage: Type.Object({ searchCalls: count, incompleteRequests: count }, closed),
-}, closed));
-export type LlmUsageTotals = Static<typeof llmUsageTotalsSchema>;
-const usageTotals = Compile(llmUsageTotalsSchema);
+export const llmUsageTotalsSchema = freezeSchema({ type: "object", required: ["tokenUsage", "webSearchUsage"], properties: {
+  tokenUsage: { type: "object", required: ["requests", "incompleteRequests", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"], properties: { requests: count, incompleteRequests: count, inputTokens: count, outputTokens: count,
+    cacheReadTokens: count, cacheWriteTokens: count, reasoningTokens: count }, ...closed },
+  webSearchUsage: { type: "object", required: ["searchCalls", "incompleteRequests"], properties: { searchCalls: count, incompleteRequests: count }, ...closed },
+}, ...closed } as const);
+export type LlmUsageTotals = SchemaValue<typeof llmUsageTotalsSchema>;
+const usageTotals = Compile(Type.Unsafe<LlmUsageTotals>(llmUsageTotalsSchema));
 
 /** Validate a published Service summary's shape and cross-field relationships. */
 export function checkLlmUsageTotals(value: unknown): value is LlmUsageTotals {

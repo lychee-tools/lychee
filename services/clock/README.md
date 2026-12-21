@@ -31,7 +31,7 @@ The single read operation `now({})` accepts a closed, empty object and samples t
 | `localTime` | 24-hour time as `HH:MM:SS`. |
 | `weekday` | English weekday name. |
 
-All six fields are strings. The TypeBox schemas are available on `operations.now`.
+All six fields are strings. The JSON Schemas are available on `operations.now`.
 
 The operation has no network, file, or write effects. It emits no Service audit records or summary: reading the clock leaves no external effects to account for.
 

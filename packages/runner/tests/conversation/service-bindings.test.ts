@@ -1,18 +1,17 @@
 /** Operations require live, identity-bound invocation authority, never names or replayed decisions. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Type } from "typebox";
 import { defineService, type JsonValue } from "@lychee-tools/contract";
 import type { ToolContext } from "../../conversation/tool-types.ts";
 import { WriteInvocation, writeBindingFor, methodValue } from "../../conversation/write-binding.ts";
 import { code } from "../fixtures.ts";
 import { answer, capturedFixtureTools, conversationFixture, isToolResult, modelFixture, send, stop, submitDecision, until } from "./fixtures.ts";
 
-const empty = Type.Object({}, { additionalProperties: false });
-const paletteInput = Type.Object({ label: Type.String(), values: Type.Array(Type.Integer()) }, { additionalProperties: false });
-const paletteResult = Type.Object({ caption: Type.String(), count: Type.Integer() }, { additionalProperties: false });
+const empty = { type: "object", properties: {}, additionalProperties: false } as const;
+const paletteInput = { type: "object", required: ["label", "values"], properties: { label: { type: "string" }, values: { type: "array", items: { type: "integer" } } }, additionalProperties: false } as const;
+const paletteResult = { type: "object", required: ["caption", "count"], properties: { caption: { type: "string" }, count: { type: "integer" } }, additionalProperties: false } as const;
 const save = { description: "Append synthetic palette values", kind: "write", inputSchema: paletteInput, outputSchema: paletteResult } as const;
-const read = { description: "Read the synthetic palette count", kind: "read", inputSchema: empty, outputSchema: Type.Integer() } as const;
+const read = { description: "Read the synthetic palette count", kind: "read", inputSchema: empty, outputSchema: { type: "integer" } as const } as const;
 const args = { label: "Synthetic palette", values: [3, 5, 8] };
 const toolCall = (callId: string, name: string, input: Record<string, JsonValue>) => ({ type: "tool.request" as const, callId, data: { name, arguments: input } });
 

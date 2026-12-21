@@ -1,4 +1,4 @@
-/** Exports the persisted RunRecord TypeBox schemas as draft-07 JSON Schema files (RECORDS.md). */
+/** Exports the persisted record and result schemas as draft-07 JSON Schema files (RECORDS.md). */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Type } from "typebox";

@@ -4,12 +4,12 @@ import test, { type TestContext } from "node:test";
 import { testGuardMs } from "../hang-guard.ts";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { Type } from "typebox";
-import type { AuditCallback, Operation } from "@lychee-tools/contract";
+import type { AuditCallback, JsonSchemaObject, Operation } from "@lychee-tools/contract";
 import { jsonObject } from "../record-view.ts";
 import { answer, conversationFixture, conversationRows, isToolResult, modelFixture, noArguments, send, snapshot, stop, until } from "./fixtures.ts";
 
 async function run(t: TestContext, lookup: (input: { n: number | string }) => unknown, js: string,
-  inputSchema: object = noArguments, outputSchema: object = {}, another: Record<string, Operation> = {}) {
+  inputSchema: JsonSchemaObject = noArguments, outputSchema: JsonSchemaObject = {}, another: Record<string, Operation> = {}) {
   const model = modelFixture(t);
   const data = { description: "Synthetic data", operations: { lookup: { description: "Read synthetic data", kind: "read" as const, inputSchema, outputSchema }, ...another },
     async createClient() { return { lookup, other: lookup, async [Symbol.asyncDispose]() {} }; } };
@@ -36,7 +36,7 @@ test("Runner-owned CodeMode repeated failures are uncached and raw envelope-shap
 });
 
 test("Runner-owned CodeMode captures original argument fingerprint before client mutation and preserves method-local refs", async t => {
-  const schema = (type: "integer" | "string") => ({ type: "object", properties: { n: { $ref: "#/$defs/local" } }, required: ["n"], additionalProperties: false, $defs: { local: { type } } });
+  const schema = (type: "integer" | "string") => ({ type: "object", properties: { n: { $ref: "#/$defs/local" } }, required: ["n"], additionalProperties: false, $defs: { local: { type } } } as const);
   const { response, rows } = await run(t, value => {
     const result = structuredClone(value); value.n = 99; return result;
   }, "return [await data.lookup({n:2}), await data.other({n:'text'})];", schema("integer"), schema("integer"), {
@@ -124,7 +124,7 @@ for (const mode of ["stop", "early return"] as const) test(`Runner-owned CodeMod
       return result;
     });
   }
-  const read = { description: "Synthetic read", kind: "read" as const, inputSchema: noArguments, outputSchema: { type: "integer" } };
+  const read = { description: "Synthetic read", kind: "read" as const, inputSchema: noArguments, outputSchema: { type: "integer" } } as const;
   const data = { description: "Synthetic data", operations: { lookup: read, ready: read }, async createClient(audit: AuditCallback) {
     return { async lookup() {
       await audit({ event: "fixture.request", payload: { id: 1 } }); entered.resolve();

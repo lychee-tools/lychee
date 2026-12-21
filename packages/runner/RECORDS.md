@@ -410,7 +410,7 @@ If the record directory, `locks/`, or the lock file is replaced while the lock i
 
 ### JSON Schema
 
-[schemas/](schemas/) contains draft-07 JSON Schemas exported from the implementation's TypeBox schemas. Each kind of JSONL file has a schema, and every complete line in that file must validate against the same schema. The Runner package provides raw JSON files at `@lychee-tools/runner/schemas/<name>.schema.json` for implementations in any language:
+[schemas/](schemas/) contains draft-07 JSON Schemas exported from the implementation's schemas. Each kind of JSONL file has a schema, and every complete line in that file must validate against the same schema. The Runner package provides raw JSON files at `@lychee-tools/runner/schemas/<name>.schema.json` for implementations in any language:
 
 | JSONL file | JSON Schema |
 | --- | --- |

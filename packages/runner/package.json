@@ -41,15 +41,14 @@
     "@types/json-schema": "^7.0.15",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
-    "fs-ext": "^2.1.1"
+    "fs-ext": "^2.1.1",
+    "typebox": "^1.4.10"
   },
   "peerDependencies": {
-    "@lychee-tools/contract": "^0.2.2",
-    "typebox": "^1.4.10"
+    "@lychee-tools/contract": "^0.2.2"
   },
   "devDependencies": {
     "@lychee-tools/contract": "^0.2.2",
-    "@types/fs-ext": "2.0.3",
-    "typebox": "1.4.10"
+    "@types/fs-ext": "2.0.3"
   }
 }

@@ -1,6 +1,6 @@
 /** Conversation-only persisted results and metering schemas. */
-import { Type, type Static } from "typebox";
-import { Compile } from "typebox/compile";
+import type { SchemaValue } from "@lychee-tools/contract";
+import { compileSchema } from "../compile-schema.ts";
 import { closed, freezeSchema, identity, natural, nonempty, recordSequence } from "../schema.ts";
 import { canonical, resultFields, resultSummary, resultTime } from "../result-fields.ts";
 import { summaryIsSafe } from "../result-summary.ts";
@@ -9,18 +9,18 @@ import type { ConversationRunResult, ConversationSummary } from "./types.ts";
 import { conversationErrorCodeSchema } from "./contracts.ts";
 
 const conversation = { ...resultFields, summary: resultSummary, conversationId: identity, turnSequence: recordSequence };
-export const conversationRunResultSchema = freezeSchema(Type.Union([
-  Type.Object({ ...conversation, status: Type.Literal("completed") }, closed),
-  Type.Object({ ...conversation, status: Type.Literal("failed"), errorCode: conversationErrorCodeSchema, errorMessage: nonempty }, closed),
-  Type.Object({ ...conversation, status: Type.Literal("stopped") }, closed),
-]));
+export const conversationRunResultSchema = freezeSchema({ anyOf: [
+  { type: "object", required: ["type", "startedAt", "endedAt", "summary", "conversationId", "turnSequence", "status"], properties: { ...conversation, status: { type: "string", const: "completed" } }, ...closed },
+  { type: "object", required: ["type", "startedAt", "endedAt", "summary", "conversationId", "turnSequence", "status", "errorCode", "errorMessage"], properties: { ...conversation, status: { type: "string", const: "failed" }, errorCode: conversationErrorCodeSchema, errorMessage: nonempty }, ...closed },
+  { type: "object", required: ["type", "startedAt", "endedAt", "summary", "conversationId", "turnSequence", "status"], properties: { ...conversation, status: { type: "string", const: "stopped" } }, ...closed },
+] } as const);
 /** Result-file header, distinct from the raw conversation.info envelope. */
-export const conversationInfoSchema = freezeSchema(Type.Object({ type: Type.Literal("conversation.info"), conversationId: identity,
-  createdAt: resultTime, updatedAt: resultTime }, closed));
-export type ConversationResultInfo = Static<typeof conversationInfoSchema>;
-const summarySchema = freezeSchema(Type.Object({ conversationId: identity, createdAt: resultTime, updatedAt: resultTime, runCount: natural, latestResult: Type.Union([conversationRunResultSchema, Type.Null()]),
-  results: Type.Array(conversationRunResultSchema) }, closed));
-const result = Compile(conversationRunResultSchema), info = Compile(conversationInfoSchema), checkSummary = Compile(summarySchema);
+export const conversationInfoSchema = freezeSchema({ type: "object", required: ["type", "conversationId", "createdAt", "updatedAt"], properties: { type: { type: "string", const: "conversation.info" }, conversationId: identity,
+  createdAt: resultTime, updatedAt: resultTime }, ...closed } as const);
+export type ConversationResultInfo = SchemaValue<typeof conversationInfoSchema>;
+const summarySchema = freezeSchema({ type: "object", required: ["conversationId", "createdAt", "updatedAt", "runCount", "latestResult", "results"], properties: { conversationId: identity, createdAt: resultTime, updatedAt: resultTime, runCount: natural, latestResult: { anyOf: [conversationRunResultSchema, { type: "null" }] },
+  results: { type: "array", items: conversationRunResultSchema } }, ...closed } as const);
+const result = compileSchema(conversationRunResultSchema), info = compileSchema(conversationInfoSchema), checkSummary = compileSchema(summarySchema);
 
 export function checkConversationRunResult(value: unknown): value is ConversationRunResult {
   try {

@@ -1,4 +1,3 @@
-import { Type } from "typebox";
 import { isProxy } from "node:util/types";
 
 const messages = {
@@ -47,37 +46,37 @@ export interface FileSystemClient {
   createDirectory(request: CreateDirectoryRequest): Promise<CreateDirectoryResult>;
 }
 
-const closed = { additionalProperties: false };
+const closed = { additionalProperties: false } as const;
 const segment = String.raw`(?!\.{1,2}(?:/|(?![\s\S])))[^/\u0000-\u001f\u007f-\u009f]{1,255}`;
 const relative = String.raw`${segment}(?:/${segment})*`;
-const path = Type.String({ pattern: String.raw`^${relative}(?![\s\S])`, description: "Root-relative POSIX path; at most 255 UTF-8 bytes per segment." });
-const listPath = Type.String({ ...path, pattern: String.raw`^(?:${relative})?(?![\s\S])`, description: "Root-relative POSIX directory path, or an empty string for the root." });
+const path = { type: "string", pattern: String.raw`^${relative}(?![\s\S])`, description: "Root-relative POSIX path; at most 255 UTF-8 bytes per segment." } as const;
+const listPath = { ...path, pattern: String.raw`^(?:${relative})?(?![\s\S])`, description: "Root-relative POSIX directory path, or an empty string for the root." } as const;
 const timestampPattern = String.raw`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z(?![\s\S])`;
-const timestamp = Type.String({ pattern: timestampPattern, description: "RFC 3339 UTC timestamp with exactly nine fractional digits." });
+const timestamp = { type: "string", pattern: timestampPattern, description: "RFC 3339 UTC timestamp with exactly nine fractional digits." } as const;
 const timestampCheck = new RegExp(timestampPattern, "u");
-const listRequest = Type.Object({ path: listPath }, closed);
-const deleteRequest = Type.Object({ path, ctime: timestamp }, closed);
-const moveRequest = Type.Object({ path, ctime: timestamp, destination: path }, closed);
-const entry = Type.Object({
+const listRequest = { type: "object", required: ["path"], properties: { path: listPath }, ...closed } as const;
+const deleteRequest = { type: "object", required: ["path", "ctime"], properties: { path, ctime: timestamp }, ...closed } as const;
+const moveRequest = { type: "object", required: ["path", "ctime", "destination"], properties: { path, ctime: timestamp, destination: path }, ...closed } as const;
+const entry = { type: "object", required: ["path", "type", "size", "mtime", "ctime"], properties: {
   path,
-  type: Type.Union([Type.Literal("file"), Type.Literal("directory"), Type.Literal("symlink"), Type.Literal("other")]),
-  size: Type.Union([Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }), Type.Null()]),
+  type: { anyOf: [{ type: "string", const: "file" }, { type: "string", const: "directory" }, { type: "string", const: "symlink" }, { type: "string", const: "other" }] },
+  size: { anyOf: [{ type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] },
   mtime: timestamp,
   ctime: timestamp,
-}, closed);
+}, ...closed } as const;
 
 export const operations = {
   list: {
     kind: "read",
     description: "List the immediate children of a directory under the configured root. Returns metadata, never file contents.",
     inputSchema: listRequest,
-    outputSchema: Type.Array(entry),
+    outputSchema: { type: "array", items: entry } as const,
   },
   delete: {
     kind: "write",
     description: "Send a file or directory to the user Trash. Supply the exact ctime from list; re-list and revalidate on mismatch.",
     inputSchema: deleteRequest,
-    outputSchema: Type.Object({ trashed: Type.Literal(true) }, closed),
+    outputSchema: { type: "object", required: ["trashed"], properties: { trashed: { type: "boolean", const: true } }, ...closed } as const,
   },
   move: {
     kind: "write",
@@ -88,8 +87,8 @@ export const operations = {
   createDirectory: {
     kind: "write",
     description: "Create a directory under the root. Set parents to true to create missing ancestors or reuse an existing directory. Place this call before a dependent write (such as a move or another Service's output) in the same response for one group approval; failed creation skips the later call.",
-    inputSchema: Type.Object({ path, parents: Type.Optional(Type.Boolean()) }, closed),
-    outputSchema: Type.Object({ created: Type.Array(path) }, closed),
+    inputSchema: { type: "object", required: ["path"], properties: { path, parents: { type: "boolean" } }, ...closed } as const,
+    outputSchema: { type: "object", required: ["created"], properties: { created: { type: "array", items: path } }, ...closed } as const,
   },
 } as const;
 

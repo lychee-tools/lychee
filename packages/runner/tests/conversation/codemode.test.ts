@@ -2,8 +2,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import type { JSONSchema7 } from "json-schema";
-import type { JsonValue } from "@lychee-tools/contract";
+import type { JsonSchemaObject, JsonValue } from "@lychee-tools/contract";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { captureOperationRegistry } from "../../conversation/operations.ts";
 import { renderCodeDeclarations } from "../../conversation/codemode/tool.ts";
@@ -20,11 +19,11 @@ function context(clients: Record<string, object> = {}) {
     logger: { info: async (message, data) => { logs.push(structuredClone({ message, data })); }, warning: async () => {}, error: async () => {} } };
   return { scope, controller, logs };
 }
-function service(lookup: (input: never) => unknown, input: JSONSchema7 = noArguments, output: JSONSchema7 = {}) {
+function service(lookup: (input: never) => unknown, input: JsonSchemaObject = noArguments, output: JsonSchemaObject = {}) {
   return { description: "Synthetic data query", operations: { lookup: operation("read", "Read synthetic data", input, output) },
     async createClient() { return { lookup, async [Symbol.asyncDispose]() {} }; } };
 }
-function setup(lookup: (input: never) => unknown, input?: JSONSchema7, output?: JSONSchema7) {
+function setup(lookup: (input: never) => unknown, input?: JsonSchemaObject, output?: JsonSchemaObject) {
   const f = context({ data: { lookup } });
   const services = { data: service(lookup, input, output) };
   const tool = sandboxTool(services);
@@ -34,7 +33,7 @@ function setup(lookup: (input: never) => unknown, input?: JSONSchema7, output?: 
 const program = async (js: string) => structuredClone(await sandboxTool().execute({ title: "Synthetic query", code: js }, context().scope));
 function resultObject(value: JsonValue) { assert(value && typeof value === "object" && !Array.isArray(value)); return value; }
 const valueOf = (result: { result: JsonValue }) => resultObject(result.result).value;
-const numberInput = { type: "object", properties: { n: { type: "integer", minimum: 2 } }, required: ["n"], additionalProperties: false } satisfies JSONSchema7;
+const numberInput = { type: "object", properties: { n: { type: "integer", minimum: 2 } }, required: ["n"], additionalProperties: false } satisfies JsonSchemaObject;
 
 test("metadata is captured without factories, schema snapshots are immutable and SDK renders one object", async () => {
   let creates = 0, calls = 0;

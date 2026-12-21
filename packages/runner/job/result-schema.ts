@@ -1,6 +1,5 @@
 /** Closed persisted Job results. Validation never reads or re-derives source history. */
-import { Type } from "typebox";
-import { Compile } from "typebox/compile";
+import { compileSchema } from "../compile-schema.ts";
 import { copyJson, jobPattern } from "../value.ts";
 import { closed, freezeSchema, identity, natural, nonempty } from "../schema.ts";
 import { canonical, resultFields, resultSummary, resultTime } from "../result-fields.ts";
@@ -8,18 +7,18 @@ import { summaryIsSafe } from "../result-summary.ts";
 import type { JobRunResult, JobSummary } from "../types.ts";
 export type { JobRunResult } from "../types.ts";
 
-export const jobIdSchema = Type.String({ maxLength: 128, pattern: jobPattern.source });
-export const jobCompletedFields = { status: Type.Literal("completed") };
-export const jobFailedFields = { status: Type.Literal("failed"), errorCode: Type.Enum(["JOB_FAILED", "RECORDING_FAILED"]), errorMessage: nonempty };
+export const jobIdSchema = { type: "string", maxLength: 128, pattern: jobPattern.source } as const;
+export const jobCompletedFields = { status: { type: "string", const: "completed" } as const };
+export const jobFailedFields = { status: { type: "string", const: "failed" } as const, errorCode: { enum: ["JOB_FAILED", "RECORDING_FAILED"] } as const, errorMessage: nonempty };
 const job = { ...resultFields, jobId: jobIdSchema, runId: identity,
-  logCounts: Type.Object({ info: natural, warning: natural, error: natural }, closed), summary: resultSummary };
-export const jobRunResultSchema = freezeSchema(Type.Union([
-  Type.Object({ ...job, ...jobCompletedFields }, closed),
-  Type.Object({ ...job, ...jobFailedFields }, closed),
-]));
-export const jobSummarySchema = freezeSchema(Type.Object({ jobId: jobIdSchema, runCount: natural,
-  latestResult: Type.Union([jobRunResultSchema, Type.Null()]), updatedAt: Type.Union([resultTime, Type.Null()]) }, closed));
-const result = Compile(jobRunResultSchema), jobSummary = Compile(jobSummarySchema);
+  logCounts: { type: "object", required: ["info", "warning", "error"], properties: { info: natural, warning: natural, error: natural }, ...closed } as const, summary: resultSummary };
+export const jobRunResultSchema = freezeSchema({ anyOf: [
+  { type: "object", required: ["type", "startedAt", "endedAt", "jobId", "runId", "logCounts", "summary", "status"], properties: { ...job, ...jobCompletedFields }, ...closed },
+  { type: "object", required: ["type", "startedAt", "endedAt", "jobId", "runId", "logCounts", "summary", "status", "errorCode", "errorMessage"], properties: { ...job, ...jobFailedFields }, ...closed },
+] } as const);
+export const jobSummarySchema = freezeSchema({ type: "object", required: ["jobId", "runCount", "latestResult", "updatedAt"], properties: { jobId: jobIdSchema, runCount: natural,
+  latestResult: { anyOf: [jobRunResultSchema, { type: "null" }] }, updatedAt: { anyOf: [resultTime, { type: "null" }] } }, ...closed } as const);
+const result = compileSchema(jobRunResultSchema), jobSummary = compileSchema(jobSummarySchema);
 
 /** Safe unknown boundary: no caller accessors/proxies execute and no input is normalized or mutated. */
 export function checkJobRunResult(value: unknown): value is JobRunResult {

@@ -52,7 +52,15 @@ The host supplies `recordDirectory`, `instructions`, and `services`. `recordDire
 
 Runner binds only auxiliary Services in per-tool-call scopes. Model tools come from their `Service.operations`, in registry order. The primary model must omit the `operations` property; declaring it is invalid. Registration names with operations must be non-reserved ASCII JavaScript identifiers; they become module names or write-tool prefixes. Read-operation names also follow the identifier rules. Any read operation enables [`run_code`](#javascript-json-query-tool) and [`load_api`](#read-only-api-discovery); only Services with read operations appear in the read catalog. Each write operation becomes a [native approval tool](#write-tools-and-user-approval). Services without operations derive no tools. Tool names must be unique; `run_code` and `load_api` are reserved even when absent. Model read access to Job and Conversation records is tracked in [#40](https://github.com/lychee-tools/lychee/issues/40).
 
-Runner derives at most 64 tools. The parameter schema, result schema, and description (including the generated successful-result hint) each have an admission limit of 1,000,000 UTF-8 JSON bytes. Operations declare object input schemas, and the built-in read tools use fixed parameters. Runner applies the [Chat parameter capture limits](../contract/README.md#chat-model-service) to each schema as an independent root and submits the original schema to ChatModel after compilation. The model receives the name, description, parameters, and successful-result type hint; the hint does not replace validation. The full result schema is applied only to completed business results. Unknown options and invalid declarations are rejected during construction with [`RunnerError.code: INVALID_ARGUMENT`](README.md#runnererror-and-diagnostics).
+Runner derives at most 64 tools. The built-in read tools use fixed parameters. The model receives the name, description, original parameter schema, and successful-result type hint; the hint does not replace validation. Unknown options and invalid declarations are rejected during construction with [`RunnerError.code: INVALID_ARGUMENT`](README.md#runnererror-and-diagnostics).
+
+#### Operation schema validation
+
+Author [operation schemas](../contract/README.md#operation-schemas) as plain JSON Schema. Runner takes independent safe JSON snapshots of the input and result documents. The [Chat parameter capture limits](../contract/README.md#chat-model-service) apply to both schemas: 1,000,000 UTF-8 JSON bytes, 128 levels from the root, and 100,000 nodes per schema. The description, including the generated successful-result hint, also has a 1,000,000-byte limit.
+
+Runner compiles each schema independently with strict, synchronous Ajv (draft-07; omit `$schema` or declare `http://json-schema.org/draft-07/schema#`). This includes known `ajv-formats` formats, standard draft-07 constraints and combinators, and Ajv's use of `$defs` as a definitions container. Later dialects, unknown keywords and formats, and invalid strict-mode combinations are not supported. For example, use `anyOf` instead of a `type` array combining multiple non-null types. Validation uses own properties, without coercion, default insertion, or removal of additional properties. Annotations such as `contentEncoding` do not decode data.
+
+Input `type` is exactly `"object"`, with no root `$ref`. Its subschema references use `#` or `#/…` JSON Pointers to schema positions in the current `$id` resource; literals in `const`, `enum`, and `default` are data, not reference targets. Result documents may use a root `$ref` and use Ajv's synchronous in-document reference resolution. Neither validator loads remote schemas. The result schema is applied only to a successfully returned business result, not to failure or approval evidence.
 
 ### Model call admission and history validation
 
@@ -93,7 +101,6 @@ Runner generates the `run_code` description with sandbox rules and the read-only
 The outer input is a closed `{ title: string, code: string }` object. Nonblank code is an async function body supporting top-level await and return. Nested methods all return Promises. The model writes `title` in the user's language to describe the intended action rather than claim completion. The target length is 10–20 visible characters, counted as characters rather than words. This is display text only: it carries no code, authority, or evidence of execution, and the target length is guidance.
 
 ```ts
-import { Type } from "typebox";
 import { defineService } from "@lychee-tools/contract";
 import { createConversationRunner } from "@lychee-tools/runner";
 import type { ChatModel, ChatAuditEntry, Service } from "@lychee-tools/contract";
@@ -106,8 +113,11 @@ const calculator = defineService({
   }; },
   operations: { add: {
     description: "Add two integers between 0 and 100.", kind: "read",
-    inputSchema: Type.Object({ left: Type.Integer({ minimum: 0, maximum: 100 }), right: Type.Integer({ minimum: 0, maximum: 100 }) }, { additionalProperties: false }),
-    outputSchema: Type.Integer({ minimum: 0, maximum: 200 }),
+    inputSchema: {
+      type: "object", required: ["left", "right"], additionalProperties: false,
+      properties: { left: { type: "integer", minimum: 0, maximum: 100 }, right: { type: "integer", minimum: 0, maximum: 100 } },
+    },
+    outputSchema: { type: "integer", minimum: 0, maximum: 200 },
   } },
 });
 createConversationRunner({

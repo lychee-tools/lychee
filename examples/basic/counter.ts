@@ -1,4 +1,3 @@
-import { Type } from "typebox";
 import { defineService, type AuditCallback } from "@lychee-tools/contract";
 
 type EmptyRequest = Readonly<Record<string, never>>;
@@ -27,8 +26,8 @@ export function createCounterService(value: number) {
       read: {
         description: "Return the current counter.",
         kind: "read",
-        inputSchema: Type.Unsafe<EmptyRequest>(Type.Object({}, { additionalProperties: false })),
-        outputSchema: Type.Number(),
+        inputSchema: { type: "object", properties: {}, additionalProperties: false } as const,
+        outputSchema: { type: "number" } as const,
       },
     },
   });

@@ -33,13 +33,14 @@
     "postpack": "node ../../scripts/legal-files.mjs clean",
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
   },
-  "peerDependencies": {
-    "@lychee-tools/contract": "^0.2.2",
+  "dependencies": {
     "typebox": "^1.4.10"
+  },
+  "peerDependencies": {
+    "@lychee-tools/contract": "^0.2.2"
   },
   "devDependencies": {
     "@lychee-tools/contract": "^0.2.2",
-    "@lychee-tools/runner": "^0.3.0",
-    "typebox": "1.4.10"
+    "@lychee-tools/runner": "^0.3.0"
   }
 }

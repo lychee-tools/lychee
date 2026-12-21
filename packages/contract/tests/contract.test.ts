@@ -55,8 +55,7 @@ function typeTest(name: string, source: Fixture["source"], roots: string[] = [])
 
 typeTest("Operation inventory is authored separately from native wire declarations", [/* ts-fixture: .. */ `
 import type { Operation, Service } from '@lychee-tools/contract';
-import { Type } from 'typebox';
-const op: Operation = { description: 'Read one', kind: 'read', inputSchema: Type.Object({}), outputSchema: Type.Integer() };
+const op: Operation = { description: 'Read one', kind: 'read', inputSchema: { type: 'object' }, outputSchema: { type: 'integer' } };
 const service: Service<{ read(args: object): number; [Symbol.asyncDispose](): Promise<void> }> = {
   description: 'One scoped client', operations: { read: op }, async createClient() { return { read: () => 1, async [Symbol.asyncDispose]() {} }; },
 };
@@ -160,7 +159,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
         assert.match(specifier.text, /^\.\/[\w-]+\.js$/, `${name}: portable local specifier`);
         if (!isType) assert.ok(["./service.js", "./chat.js"].includes(specifier.text), `${name}: local runtime edge`);
       } else {
-        assert.ok(isType && name === "service.ts" && specifier.text === "typebox", `${name}: unexpected dependency ${specifier.text}`);
+        assert.fail(`${name}: unexpected dependency ${specifier.text}`);
       }
     }
     assert.doesNotMatch(source, /\b(?:process|Buffer|fetch|require)\b/, `${name}: server/network dependency`);
@@ -172,7 +171,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
   const manifest = JSON.parse(await readFile(resolve(directory, "package.json"), "utf8"));
   assert.deepEqual(Object.keys(manifest.exports), ["."]);
   assert.deepEqual(Object.keys(manifest.dependencies ?? {}), []);
-  assert.deepEqual(Object.keys(manifest.peerDependencies), ["typebox"]);
+  assert.deepEqual(Object.keys(manifest.peerDependencies ?? {}), []);
   assert.equal(fileURLToPath(import.meta.resolve("@lychee-tools/contract")), resolve(directory, "dist/index.js"));
   const imports = new Map(files.map((name, index) => [resolve(directory, `__portable_${index}.ts`), `import './${name.replace(/\.ts$/, ".js")}';`]));
   assertClean(compile(imports));
