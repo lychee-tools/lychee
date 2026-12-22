@@ -30,6 +30,7 @@ test("a Job calls the Clock Service by its registration name", async t => {
   });
   assert.equal(result.status, "completed");
   assert.deepEqual(observed, snapshot);
+  assert.deepEqual(Object.keys(result.summary), []);
 });
 
 test("ConversationRunner calls the registered Clock Service through run_code", async t => {

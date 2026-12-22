@@ -1,13 +1,31 @@
-import { defineService, type AuditCallback } from "@lychee-tools/contract";
+import { defineService, type AuditCallback, type AuditEntryOf, type AuditEvents } from "@lychee-tools/contract";
+
+const stockProperties = {
+  sku: { type: "string", description: "Stock keeping unit identifier." },
+  quantity: { type: "number", description: "Quantity in inventory units as supplied, including negative or fractional values." },
+} as const;
+const readAudits = {
+  "stock.read": {
+    description: "A quantity was found in the source inventory. An unknown SKU produces no read record.",
+    payloadSchema: { type: "object", properties: stockProperties, required: ["sku", "quantity"], additionalProperties: false },
+  },
+} as const satisfies AuditEvents;
+const savedAudits = {
+  "stock.saved": {
+    description: "A row was appended to the run-local collection. The payload is the supplied row, not its row number; a missing record does not establish that no append occurred.",
+    payloadSchema: { type: "object", properties: stockProperties, required: ["sku", "quantity"] },
+  },
+} as const satisfies AuditEvents;
 
 type StockKey = { sku: string };
-type Stock = StockKey & { quantity: number };
-type ReadEntry = { event: "stock.read"; payload: Stock };
-type SavedEntry = { event: "stock.saved"; payload: Stock };
+type ReadEntry = AuditEntryOf<typeof readAudits>;
+type SavedEntry = AuditEntryOf<typeof savedAudits>;
+type Stock = SavedEntry["payload"];
 
 export function createStockSource(inventory: ReadonlyMap<string, number>) {
   return defineService({
     description: "Read the source inventory.",
+    audits: readAudits,
     async createClient(audit: AuditCallback<ReadEntry>) {
       return {
         async read({ sku }: StockKey) {
@@ -18,7 +36,7 @@ export function createStockSource(inventory: ReadonlyMap<string, number>) {
         },
       };
     },
-    async summarizeAudit(entries: AsyncIterable<ReadEntry>) {
+    async summarizeAudit(entries) {
       let reads = 0;
       for await (const entry of entries) if (entry.event === "stock.read") reads++;
       return { reads };
@@ -37,6 +55,7 @@ export function createStockSource(inventory: ReadonlyMap<string, number>) {
 export function createStockSink() {
   return defineService({
     description: "Save inventory rows in a run-local collection.",
+    audits: savedAudits,
     async createClient(audit: AuditCallback<SavedEntry>) {
       const rows: Stock[] = [];
       return {
@@ -47,7 +66,7 @@ export function createStockSink() {
         },
       };
     },
-    async summarizeAudit(entries: AsyncIterable<SavedEntry>) {
+    async summarizeAudit(entries) {
       let saved = 0, units = 0;
       for await (const { payload } of entries) {
         saved++;

@@ -76,10 +76,11 @@ export function createClockService(options: ClockServiceOptions) {
   const local = localFormatter(options?.timeZone);
   return defineService({
     description: "Read the current time. " + guidance,
+    audits: {},
     operations: {
       now: { description: "Return a fresh clock snapshot. " + guidance, kind: "read" as const, inputSchema, outputSchema },
     },
-    async createClient(audit: AuditCallback): Promise<ClockClient> {
+    async createClient(audit: AuditCallback<never>): Promise<ClockClient> {
       void audit;
       return {
         now(request) {

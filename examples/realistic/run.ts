@@ -50,11 +50,24 @@ async function runExample(recordDirectory: string) {
   assert.deepEqual(new Set(history.map(result => result.status)), new Set(["completed", "failed"]));
   assert.equal((await runner.getRunResult(failed.runId))?.errorCode, "JOB_FAILED");
 
-  const recordTypes = new Set<string>();
-  for await (const record of runner.subscribeRecords({ runId: completed.runId, signal: AbortSignal.timeout(10_000) })) {
-    recordTypes.add(record.type);
+  for (const [runId, expected] of [
+    [completed.runId, [
+      { service: "source", event: "stock.read", payload: { sku: "notebook", quantity: 3 } },
+      { service: "sink", event: "stock.saved", payload: { sku: "notebook", quantity: 3 } },
+    ]],
+    [failed.runId, [
+      { service: "source", event: "stock.read", payload: { sku: "pencil", quantity: -1 } },
+    ]],
+  ] as const) {
+    const audits = [];
+    const recordTypes = new Set<string>();
+    for await (const record of runner.subscribeRecords({ runId, signal: AbortSignal.timeout(10_000) })) {
+      recordTypes.add(record.type);
+      if (record.type === "service.audit") audits.push({ service: record.service, event: record.event, payload: structuredClone(record.payload) });
+    }
+    for (const type of ["job.start", "job.log", "job.end"]) assert.ok(recordTypes.has(type), type);
+    assert.deepEqual(audits, expected);
   }
-  for (const type of ["job.start", "service.audit", "job.log", "job.end"]) assert.ok(recordTypes.has(type), type);
   console.log(completed.jobId, completed.status, failed.status, failed.errorCode);
 }
 

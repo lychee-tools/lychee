@@ -1,0 +1,1 @@
+{"type":"run.result","runId":"r1dkdvf0x","jobId":"read-counter","startedAt":"2026-12-22T05:49:16.012Z","endedAt":"2026-12-22T05:49:16.121Z","logCounts":{"info":1,"warning":0,"error":0},"status":"completed","summary":{"counter":{"reads":1}}}

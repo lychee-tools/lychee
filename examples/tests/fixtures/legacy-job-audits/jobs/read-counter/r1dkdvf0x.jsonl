@@ -1,0 +1,4 @@
+{"type":"job.start","jobId":"read-counter","runId":"r1dkdvf0x","sequence":1,"at":"2026-12-22T05:49:16.012Z"}
+{"type":"service.audit","service":"counter","event":"counter.read","payload":{},"runId":"r1dkdvf0x","sequence":2,"at":"2026-12-22T05:49:16.092Z"}
+{"type":"job.log","level":"info","event":"Read complete","payload":{"count":3},"runId":"r1dkdvf0x","sequence":3,"at":"2026-12-22T05:49:16.106Z"}
+{"type":"job.end","status":"completed","runId":"r1dkdvf0x","sequence":4,"at":"2026-12-22T05:49:16.121Z"}

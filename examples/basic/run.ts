@@ -16,5 +16,10 @@ const result = await runner.run(readCounter);
 assert.equal(result.status, "completed");
 assert.equal(result.summary.counter.reads, 1);
 assert.deepEqual({ ...result.logCounts }, { info: 1, warning: 0, error: 0 });
+const audits = [];
+for await (const record of runner.subscribeRecords({ runId: result.runId, signal: AbortSignal.timeout(10_000) })) {
+  if (record.type === "service.audit") audits.push({ service: record.service, event: record.event, payload: structuredClone(record.payload) });
+}
+assert.deepEqual(audits, [{ service: "counter", event: "counter.read", payload: {} }]);
 console.log(result.jobId, result.status, result.summary.counter);
 await checkOperations(recordDirectory);
