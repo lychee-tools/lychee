@@ -15,10 +15,10 @@ The library supports **OpenAI Codex** using OAuth credentials from a ChatGPT sub
 
 ## Installation and runtime
 
-Use Node.js 24 or later. Install the package and its only peer, `@lychee-tools/contract`:
+Use Node.js 24 or later. Install the package with its only peer, a version of `@lychee-tools/contract` that supports Service audit declarations:
 
 ```sh
-npm install @lychee-tools/service-llm "@lychee-tools/contract@^0.3.0"
+npm install @lychee-tools/service-llm @lychee-tools/contract
 ```
 
 The library implements the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md). npm installs implementation dependencies, including `@earendil-works/pi-ai@1.10.0` and TypeBox, automatically.
@@ -50,9 +50,11 @@ Both clients use the same disposal contract. `[Symbol.asyncDispose]()` rejects n
 
 ## Audit
 
+Both Service definitions expose a read-only `audits` map keyed by event name. Its descriptions and payload JSON Schemas describe the records these clients emit, and supply the TypeScript types shared by the audit callbacks and reducers. These declarations are structural, not runtime validators: live request admission, acknowledgement, access control, and reduction of historical evidence keep their own rules.
+
 `createClient(audit)` takes an awaitable `audit({ event, payload })` callback that receives independent snapshots. After admission, the client records the intended request and waits for acknowledgement before resolving credentials or starting transport. Each call emits at most one response record and waits for acknowledgement before delivering the result. A request record and its acknowledgement establish what was prepared and stored, not whether it was sent, processed, or billed.
 
-Under the [Service contract's acknowledgement requirements](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-and-operation), the receiver durably saves the record before acknowledging it. A direct caller that explicitly does not retain records may supply a no-op callback. If the request acknowledgement fails, model work does not start. If the response acknowledgement fails, the call rejects with an audit error. Check its evidence and any saved records before retrying to avoid resending a request that may already have been processed.
+Under the [Service contract's acknowledgement requirements](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit), the receiver durably saves the record before acknowledging it. A direct caller that explicitly does not retain records may supply a no-op callback. If the request acknowledgement fails, model work does not start. If the response acknowledgement fails, the call rejects with an audit error. Check its evidence and any saved records before retrying to avoid resending a request that may already have been processed.
 
 Records omit credential fields and authentication headers. Hosts restrict access and store records as private data. Record size and structure are governed by the receiver, including [Runner's record rules](https://github.com/lychee-tools/lychee/blob/main/packages/runner/RECORDS.md#general-jsonl-rules) when using Runner.
 

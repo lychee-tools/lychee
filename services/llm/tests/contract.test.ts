@@ -197,6 +197,21 @@ test("native Chat Service exposes the shared Open Responses subset without the a
   typecheck(/* ts-fixture: .. */ `
 import type { ChatInputItem, ChatFunctionTool } from "@lychee-tools/contract";
 import { createChatService, createLlmService, type ChatRequest, type CredentialStore, type LlmChatAuditEntry } from "./index.ts";
+import type { AuditCallback, AuditEntryOf, ChatAuditEntry } from "@lychee-tools/contract";
+type Definition = ReturnType<typeof createChatService>;
+type Declared = AuditEntryOf<Definition['audits']>;
+declare const entry: Declared;
+entry satisfies ChatAuditEntry;
+entry satisfies LlmChatAuditEntry;
+declare const callback: Parameters<Definition['createClient']>[0];
+callback satisfies AuditCallback<Declared>;
+declare const stream: Parameters<Definition['summarizeAudit']>[0];
+stream satisfies AsyncIterable<Declared>;
+// @ts-expect-error failures require a safe error
+const withoutError: Declared = { event: 'chat.response', payload: { callId: 'one', elapsedMs: 1, status: 'failed' } };
+// @ts-expect-error cancellation does not carry an error
+const cancelError: Declared = { event: 'chat.response', payload: { callId: 'one', elapsedMs: 1, status: 'cancelled', error: { code: 'TRANSPORT', message: 'error' } } };
+void withoutError; void cancelError;
 declare const credentials: CredentialStore;
 // @ts-expect-error credentials, model and timeoutMs are required
 createChatService();
@@ -250,7 +265,7 @@ import type { LlmChatRequest } from "./index.ts";
 `);
 });
 
-test("generate/search schemas infer broad archival JSON while public calls and hooks retain their original API views", () => {
+test("audit hooks and reducers infer retained JSON without narrowing the programmatic LLM API", () => {
   typecheck(/* ts-fixture: .. */ `
 import { Compile } from 'typebox/compile';
 import { Type } from 'typebox';
@@ -261,7 +276,7 @@ import { createLlmService, type JsonObject, type JsonSchema, type JsonValue, typ
   type LlmGenerateRequest, type LlmSearchRequest, type LlmGenerateResponse, type LlmSearchResponse,
   type LlmGenerateRequestRecord, type LlmSearchRequestRecord, type LlmGenerateResponseRecord, type LlmSearchResponseRecord,
   type LlmRequestRecord, type LlmResponseRecord, type LlmError } from './index.ts';
-import type { SchemaValue } from '@lychee-tools/contract';
+import type { AuditCallback, AuditEntryOf, SchemaValue } from '@lychee-tools/contract';
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 declare const operations: ReturnType<typeof createLlmService>['operations'];
 const { generate: { inputSchema: generateRequestSchema, outputSchema: generateResponseSchema },
@@ -281,10 +296,14 @@ const requestBranch: Equal<Extract<LlmRequestRecord, {operation: 'generate'}>, L
 const searchBranch: Equal<Extract<LlmRequestRecord, {operation: 'search'}>, LlmSearchRequestRecord> = true;
 const responseBranch: Equal<Extract<LlmResponseRecord, {operation: 'generate'}>, LlmGenerateResponseRecord> = true;
 const searchResponseBranch: Equal<Extract<LlmResponseRecord, {operation: 'search'}>, LlmSearchResponseRecord> = true;
-const hookInput: Equal<LlmGenerateRequestRecord['request'], LlmGenerateRequest> = true;
-const hookSearchInput: Equal<LlmSearchRequestRecord['request'], LlmSearchRequest> = true;
-const hookOutput: Equal<LlmGenerateResponseRecord['response'], LlmGenerateResponse> = true;
-const hookSearchOutput: Equal<LlmSearchResponseRecord['response'], LlmSearchResponse> = true;
+const hookInput: Equal<LlmGenerateRequestRecord, SchemaValue<typeof generateRequestRecordSchema>> = true;
+const hookSearchInput: Equal<LlmSearchRequestRecord, SchemaValue<typeof searchRequestRecordSchema>> = true;
+const hookOutput: Equal<LlmGenerateResponseRecord, SchemaValue<typeof generateResponseRecordSchema>> = true;
+const hookSearchOutput: Equal<LlmSearchResponseRecord, SchemaValue<typeof searchResponseRecordSchema>> = true;
+type Definition = ReturnType<typeof createLlmService>;
+type Declared = AuditEntryOf<Definition['audits']>;
+const callback: Equal<Parameters<Definition['createClient']>[0], AuditCallback<Declared>> = true;
+const reducer: Equal<Parameters<Definition['summarizeAudit']>[0], AsyncIterable<Declared>> = true;
 declare const incoming: unknown;
 if (compile(generateRequestRecordSchema).Check(incoming)) {
   incoming.request.outputSchema satisfies JsonObject;
@@ -296,14 +315,16 @@ if (compile(generateResponseRecordSchema).Check(incoming) && incoming.response.s
 if (compile(searchResponseRecordSchema).Check(incoming) && incoming.response.status === 'completed') incoming.response.output satisfies JsonValue;
 const stillUnknown: LlmGenerateResponse = { status: 'completed', output: new Date() };
 const stillUnknownSearch: LlmSearchResponse = { status: 'completed', output: undefined, sources: [] };
+// @ts-expect-error retained parameters only contain JSON
 const hookBag: LlmGenerateRequestRecord['parameters'] = { boundary: undefined };
+// @ts-expect-error retained diagnostics only contain JSON
 const hookDiagnostics: LlmSearchResponseRecord['diagnostics'] = { boundary: new Date() };
 // @ts-expect-error search wire success still requires sources
 const missingSources: SchemaValue<typeof searchResponseSchema> = {status: 'completed', output: null};
 void input; void searchInput; void wireOutput; void wireSearch; void apiSchema; void apiSearchSchema; void apiInput;
 void output; void searchOutput; void sources; void error; void requestBranch; void searchBranch; void responseBranch;
 void searchResponseBranch; void hookInput; void hookSearchInput; void hookOutput; void hookSearchOutput;
-void stillUnknown; void stillUnknownSearch; void hookBag; void hookDiagnostics; void missingSources;
+void stillUnknown; void stillUnknownSearch; void hookBag; void hookDiagnostics; void missingSources; void callback; void reducer;
 `);
 });
 

@@ -1,12 +1,10 @@
 /** Project JSON API for fixed Pi/Codex execution; SDK runtime objects stay inside the implementation. */
-import type { AuditCallback, SchemaValue } from "@lychee-tools/contract";
+import type { AuditCallback, AuditEntryOf, SchemaValue } from "@lychee-tools/contract";
 import type { JSONSchema7 } from "json-schema";
 import type { LlmGenerateRequest, LlmGenerateResponse, LlmSearchRequest, LlmSearchResponse,
-  LlmGenerateRequestRecord, LlmSearchRequestRecord, LlmGenerateResponseRecord, LlmSearchResponseRecord,
-  llmErrorSchema, metadataSchema, webSearchUsageSchema } from "./contracts.ts";
+  llmAudits, llmErrorSchema, metadataSchema, webSearchUsageSchema } from "./contracts.ts";
 import type { TokenUsage } from "./usage.ts";
-export type { LlmPdfInput, LlmGenerateRequest, LlmGenerateResponse, LlmSearchRequest, LlmSearchResponse,
-  LlmGenerateRequestRecord, LlmSearchRequestRecord, LlmGenerateResponseRecord, LlmSearchResponseRecord } from "./contracts.ts";
+export type { LlmPdfInput, LlmGenerateRequest, LlmGenerateResponse, LlmSearchRequest, LlmSearchResponse } from "./contracts.ts";
 export type { JsonValue } from "@lychee-tools/contract";
 /** A JSON Schema draft-07 object. Runtime validation determines validity and Codex support. */
 export type JsonSchema = JSONSchema7;
@@ -26,11 +24,12 @@ export interface LlmClient {
   search(request: LlmSearchRequest): Promise<LlmSearchResponse>;
 }
 
-/** Actual inputs and safe transport parameters; never a runtime/model/auth object. */
-export type LlmRequestRecord = LlmGenerateRequestRecord | LlmSearchRequestRecord;
-export type LlmResponseRecord = LlmGenerateResponseRecord | LlmSearchResponseRecord;
-export type LlmAuditEntry = Readonly<
-  | { event: "llm.request"; payload: LlmRequestRecord }
-  | { event: "llm.response"; payload: LlmResponseRecord }
->;
+/** Retained evidence is JSON, independent of programmatic request and result types. */
+export type LlmAuditEntry = AuditEntryOf<typeof llmAudits>;
+export type LlmRequestRecord = Extract<LlmAuditEntry, { event: "llm.request" }>["payload"];
+export type LlmResponseRecord = Extract<LlmAuditEntry, { event: "llm.response" }>["payload"];
+export type LlmGenerateRequestRecord = Extract<LlmRequestRecord, { operation: "generate" }>;
+export type LlmSearchRequestRecord = Extract<LlmRequestRecord, { operation: "search" }>;
+export type LlmGenerateResponseRecord = Extract<LlmResponseRecord, { operation: "generate" }>;
+export type LlmSearchResponseRecord = Extract<LlmResponseRecord, { operation: "search" }>;
 export type LlmClientOptions = { audit?: AuditCallback<LlmAuditEntry> };

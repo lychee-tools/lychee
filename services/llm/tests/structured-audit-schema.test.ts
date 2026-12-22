@@ -10,7 +10,8 @@ import { pdfInputSchema, generateRequestSchema, searchRequestSchema, searchSourc
   llmErrorSchema, tokenUsageSchema, webSearchUsageSchema, metadataSchema } from "../contracts.ts";
 import { structuredAuditCases, structuredOperations, auditId } from "./fixtures/structured-audit.ts";
 import { mockPiClient } from "./fixtures/pi.ts";
-import type { LlmGenerateRequest, LlmSearchRequest, LlmRequestRecord, LlmResponseRecord } from "../index.ts";
+import { createLlmService, type LlmGenerateRequest, type LlmSearchRequest, type LlmRequestRecord, type LlmResponseRecord } from "../index.ts";
+import { emptyCredentials } from "./fixtures/credentials.ts";
 import type { PiReply } from "../pi/types.ts";
 
 function frozen(value: unknown, seen = new Set<object>()) {
@@ -27,10 +28,13 @@ function validators(schema: TSchema) {
   };
 }
 
+const { audits } = createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 });
+
 for (const operation of structuredOperations) test(`${operation} audit schemas independently validate success, failures and historical JSON`, () => {
   const requestSchema = operation === "generate" ? generateRequestRecordSchema : searchRequestRecordSchema;
   const responseSchema = operation === "generate" ? generateResponseRecordSchema : searchResponseRecordSchema;
-  const checkRequest = validators(requestSchema), checkResponse = validators(responseSchema);
+  const checkRequest = validators(audits["llm.request"].payloadSchema), checkResponse = validators(audits["llm.response"].payloadSchema);
+  frozen(audits);
   const checkInput = validators(requestSchema.properties.request), checkResult = validators(responseSchema.properties.response);
   const cases = structuredAuditCases(operation);
   for (const request of cases.requests) { checkRequest(request, true); checkInput(request.request, true); }
@@ -63,8 +67,8 @@ test("PDF and source component schemas remain closed structural records, not cur
 });
 
 for (const operation of structuredOperations) test(`${operation} remote failures and invalid candidates retain audit structure and partial usage`, async () => {
-  const checkRequest = validators(operation === "generate" ? generateRequestRecordSchema : searchRequestRecordSchema);
-  const checkResponse = validators(operation === "generate" ? generateResponseRecordSchema : searchResponseRecordSchema);
+  const checkRequest = validators(audits["llm.request"].payloadSchema);
+  const checkResponse = validators(audits["llm.response"].payloadSchema);
   const outputSchema = { type: "object" as const, properties: { value: { type: "string" as const } }, required: ["value"], additionalProperties: false };
   for (const status of ["completed", "refused", "incomplete", "failed"] as const) {
     const events: string[] = [];

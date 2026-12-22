@@ -1,6 +1,7 @@
 /** Host-selected model routing and separate audit surfaces, through synthetic local transport. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Ajv } from "ajv";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { createLlmService, createChatService, type LlmModelConfig, type LlmAuditEntry, type LlmChatAuditEntry, type LlmRequestRecord, type LlmResponseRecord } from "../index.ts";
 import { loadCodexRuntime } from "../pi/runtime.ts";
@@ -32,8 +33,29 @@ test("concurrent auxiliary and native chat calls use their bound models, distinc
     return sse(...chatEvents([reasoningItem(), textItem()], false, terra));
   }, [luna, terra]);
   const before: LlmRequestRecord[] = [], after: LlmResponseRecord[] = [], audit: LlmChatAuditEntry[] = [];
-  const chat = await openChat(async entry => { audit.push(entry); }, http.credentials);
-  const auxiliary = await createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async ({event,payload}) => { if(event==="llm.request")before.push(payload);else after.push(payload); });
+  const options = { credentials: http.credentials, timeoutMs: 300_000 };
+  const chatService = createChatService({ ...options, model: { id: terra, thinking: "high" } });
+  const llmService = createLlmService({ ...options, model: { id: luna, thinking: "medium" } });
+  const ajv = new Ajv({ strict: true, ownProperties: true });
+  const validators = {
+    "chat.request": ajv.compile(chatService.audits["chat.request"].payloadSchema),
+    "chat.response": ajv.compile(chatService.audits["chat.response"].payloadSchema),
+    "llm.request": ajv.compile(llmService.audits["llm.request"].payloadSchema),
+    "llm.response": ajv.compile(llmService.audits["llm.response"].payloadSchema),
+  };
+  // Match the retention boundary: validate and reduce JSON, not in-memory adapter objects.
+  const retained = <E extends LlmAuditEntry | LlmChatAuditEntry>(entry: E): E => {
+    const saved: E = JSON.parse(JSON.stringify(entry));
+    const validate = validators[saved.event];
+    assert.ok(validate(saved.payload), JSON.stringify(validate.errors));
+    return saved;
+  };
+  await using chat = await chatService.createClient(async entry => { audit.push(retained(entry)); });
+  await using auxiliary = await llmService.createClient(async entry => {
+    const { event, payload } = retained(entry);
+    if (event === "llm.request") before.push(payload);
+    else after.push(payload);
+  });
   for (let round=0; round<2; round++) {
     const results=await Promise.all([chat.chat(chatRequest()),auxiliary.generate({instructions:"Synthetic",input:"fixture",outputSchema:schema}),
       auxiliary.search({query:"synthetic",outputSchema:schema})]);
@@ -43,6 +65,7 @@ test("concurrent auxiliary and native chat calls use their bound models, distinc
   assert.equal(http.requests.filter(body=>body.model===terra).length,2);
   for(const record of before) {
     const response=after.find(row=>row.callId===record.callId)!;
+    assert.equal(response.operation, record.operation);
     assert.equal(response.metadata.model,luna);assert.equal(response.metadata.provider,"openai-codex");
     assert.equal(record.model,luna);assert.equal(record.parameters.reasoningEffort,"medium");assert.equal(record.parameters.maxRetries,0);
   }
@@ -51,7 +74,18 @@ test("concurrent auxiliary and native chat calls use their bound models, distinc
     else assert.equal(row.payload.status,"completed");
   }
   assert.doesNotMatch(JSON.stringify(audit),/opaque-test-only|Synthetic question/);
-  await chat[Symbol.asyncDispose](); await auxiliary[Symbol.asyncDispose]();
+  const llmTotals = await llmService.summarizeAudit((async function* () {
+    for (const payload of before) yield { event: "llm.request", payload } as const;
+    for (const payload of after) yield { event: "llm.response", payload } as const;
+  })());
+  assert.deepEqual(llmTotals, {
+    tokenUsage: { requests: 4, incompleteRequests: 4, inputTokens: 30, outputTokens: 6, cacheReadTokens: 10, cacheWriteTokens: 0, reasoningTokens: 0 },
+    webSearchUsage: { searchCalls: 2, incompleteRequests: 0 },
+  });
+  assert.deepEqual(await chatService.summarizeAudit((async function* () { yield* audit; })()), {
+    tokenUsage: { requests: 2, incompleteRequests: 2, inputTokens: 34, outputTokens: 18, cacheReadTokens: 6, cacheWriteTokens: 0, reasoningTokens: 8 },
+    webSearchUsage: { searchCalls: 0, incompleteRequests: 0 },
+  });
 });
 
 test("the built-in Terra model preserves the Codex endpoint, limits and thinking policy offline", async t => {
