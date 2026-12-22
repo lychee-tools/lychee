@@ -22,6 +22,7 @@ From the repository root, run:
 npm run build
 npm run check:legal
 npm run check:peers
+npm run check:release
 npm test
 npm run typecheck
 npm run lint
@@ -32,7 +33,8 @@ npm run test:examples
 - `build` and `test` run the matching script in every workspace that defines it; add `--workspace <name>` to target one project, for example `npm test --workspace @lychee-tools/contract`.
 - `typecheck` checks workspace sources, tests, and the [examples](examples/README.md) through the root `tsconfig.json`. Each workspace's own `tsconfig.json` builds its sources only.
 - The root `LICENSE` and `NOTICE` are the only committed copies. Each publishable workspace copies them in `prepack` and removes them in `postpack` with `scripts/legal-files.mjs`; `check:legal` packs every publishable workspace and verifies that the tarball carries both files unchanged and that no copies remain. `node scripts/legal-files.mjs check <directory>` applies the tarball check to every `.tgz` under a directory; the release `pack` job runs it on the tarballs it will publish.
-- `check:peers` verifies that each workspace's peer dependency is also a devDependency, so tests run against it, and that the peer floor is the tested version: devDependency `1.2.3` requires peer range `^1.2.3`. A peer belongs to a shared protocol or host; TypeBox can be installed as an internal implementation dependency, not a peer.
+- `check:peers` verifies that each workspace declares its peers as devDependencies for testing. A ranged devDependency must match the peer range; an exact devDependency `1.2.3` requires peer range `^1.2.3`. This checks declarations, not which version npm installs. A peer belongs to a shared protocol or host; TypeBox can be installed as an internal implementation dependency, not a peer.
+- `check:release` runs the locked release tooling offline in temporary workspaces to verify the [internal dependency range policy](#internal-dependency-ranges).
 - `lint` runs ESLint on every TypeScript source. In `packages/runner` it also enforces that imports stay inside the package, npm packages, or Node built-ins, and that identities are named by kind (`runId`, not `id`).
 - `test:examples` builds and packs every publishable workspace and installs the tarballs in a fresh consumer project, including the native `fs-ext` build. It typechecks the examples and every published entry's declarations with strict TypeScript (`NodeNext`, `skipLibCheck: false`), verifies that no TypeBox declarations are needed and no packed package declares a TypeBox peer, then runs the examples and validates their records against Runner's packed JSON Schemas. See the [examples README](examples/README.md) for what the examples cover.
 - CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same commands on pushes to `main` and on pull requests.
@@ -66,11 +68,21 @@ Select the changed packages, choose the bump (`patch`, `minor`, or `major`, foll
 
 `npx changeset status` lists the pending changesets and the resulting bumps.
 
-A change that alters what consumers install, such as a new peer dependency or a higher peer range floor, is a `minor` or `major` change with migration notes in the changeset text. When a workspace bumps out of the range that another workspace lists as a peer or dependency, Changesets rewrites that range and gives the dependent a `patch` bump unless it has its own changeset.
+A change that adds a peer dependency or raises its floor is a `minor` or `major` change with migration notes in the changeset text.
+
+### Internal dependency ranges
+
+When workspaces release together, Changesets keeps internal peer ranges that still admit the new version. For other internal ranges (`dependencies`, `devDependencies`, and `optionalDependencies`), Changesets keeps the range for a compatible patch but can raise the floor on a minor or major release. An in-range dependency release doesn't by itself release the dependent.
+
+When the new version falls outside a declared range, Changesets rewrites it. By default, an out-of-range published dependency triggers a dependent patch if the dependent has no changeset; a dev-only dependency can update without publishing the dependent. When planning an internal release that will raise a peer floor, add a changeset for each affected dependent with the appropriate minor or major bump and migration notes rather than relying on that automatic patch.
+
+If a dependent starts requiring a higher minimum that is still inside its current peer range, release the dependency first. Then raise the dependent's peer and matching dev range explicitly, refresh `package-lock.json`, and add its changeset. This lets CI install the required version before it runs the version command.
+
+Keeping compatible peer ranges relies on an experimental Changesets option that may change even in a patch release. Run `npm run check:release` when upgrading Changesets and review the generated ranges: for example, an in-range minor can raise a matching dev range while leaving the peer unchanged, which `check:peers` will flag.
 
 ### How a release happens
 
-1. After a pull request with changesets merges into `main`, the workflow opens or updates a **Version Packages** pull request as the release bot account (see [Release token](#release-token)). It bumps each package version, bumps internal dependents of a bumped package, updates `CHANGELOG.md`, deletes the consumed changesets, and refreshes `package-lock.json` so it records the new versions. The workflow runs `npm run version`.
+1. After a pull request with changesets merges into `main`, the workflow opens or updates a **Version Packages** pull request as the release bot account (see [Release token](#release-token)). It applies the version bumps and [internal dependency range policy](#internal-dependency-ranges), updates `CHANGELOG.md`, deletes the consumed changesets, and refreshes `package-lock.json`. The workflow runs `npm run version`.
 2. Merging the Version Packages pull request into `main` (it needs the same approval and `verify` check as any pull request) makes the workflow build and pack the packages whose version is not yet on npm, verify that each tarball carries `LICENSE` and `NOTICE`, publish them publicly, push a `<name>@<version>` tag (for example `@lychee-tools/contract@0.1.1`), and create a GitHub Release for each.
 
 A package listed in `ignore` in [`.changeset/config.json`](.changeset/config.json) is neither versioned nor published; its dependency ranges on other workspaces still follow their bumps.
