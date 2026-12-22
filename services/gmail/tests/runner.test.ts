@@ -46,3 +46,40 @@ test("a Job reads the registered Gmail Service and Runner persists the paired au
     status: "completed", result: [{ messageId: "m1", threadId: "t1", subject: "" }],
   });
 });
+
+test("Runner persists the paired failure audit when a Gmail request times out", { timeout: 3_000 }, async t => {
+  const recordDirectory = await mkdtemp(join(tmpdir(), "lychee-service-gmail-"));
+  t.after(() => rm(recordDirectory, { recursive: true, force: true }));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const entered = Promise.withResolvers<void>();
+  const fetch = installFetch((url, init) => {
+    if (url.href === tokenUrl) return token();
+    const signal = init?.signal;
+    assert.ok(signal);
+    const reply = Promise.withResolvers<Response>();
+    signal.addEventListener("abort", () => reply.reject(signal.reason), { once: true });
+    entered.resolve();
+    return reply.promise;
+  });
+  const runner = createJobRunner({ recordDirectory, services: { mailbox: createGmailService({ credentials }) } });
+  const running = runner.run({
+    jobId: "read-mail",
+    async execute({ mailbox }) { await mailbox.thread({ threadId: "t1" }); },
+  });
+  await entered.promise;
+  t.mock.timers.tick(15_000);
+  const run = await running;
+  assert.equal(run.status, "failed");
+  assert.equal(fetch.mock.callCount(), 2);
+  const records = await Array.fromAsync(runner.subscribeRecords({ runId: run.runId, signal: AbortSignal.timeout(2_000) }));
+  const audits = records.filter(record => record.type === "service.audit");
+  assert.deepEqual(audits.map(({ service, event }) => [service, event]), [
+    ["mailbox", "gmail.request"], ["mailbox", "gmail.response"],
+  ]);
+  const [request, response] = audits;
+  assert.equal(response.payload.callId, request.payload.callId);
+  assert.ok(response.event === "gmail.response");
+  assert.deepEqual(response.payload.response, {
+    status: "failed", error: { code: "READ_FAILED", message: "The Gmail read failed or the complete message body could not be extracted." },
+  });
+});
