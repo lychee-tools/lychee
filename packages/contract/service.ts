@@ -4,7 +4,24 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | { [key:
 /** Awaited, identity-bound client audit capture, separate from application logging. */
 export type AuditEntry = Readonly<{ event: string; payload?: Record<string, unknown> }>;
 export type AuditCallback<TEntry extends AuditEntry = AuditEntry> = (this: void, entry: TEntry) => Promise<void>;
-/** Summarize the validated entries for one source. */
+/** A named audit fact, with a schema only when the entry carries a payload. */
+export interface AuditEvent {
+  readonly description: string;
+  readonly payloadSchema?: JsonSchemaObject;
+}
+export type AuditEvents = Readonly<Record<string, AuditEvent>>;
+
+type DeclaredEntry<K extends string, V extends AuditEvent> = V extends { readonly payloadSchema: infer S extends JsonSchemaObject }
+  ? [SchemaValue<S>] extends [Record<string, unknown>]
+    ? [SchemaValue<S>] extends [never] ? never : Readonly<{ event: K; payload: SchemaValue<S> }>
+    : never
+  : "payloadSchema" extends keyof V ? never : Readonly<{ event: K; payload?: never }>;
+/** Project a literal Service audit declaration to its union of entries, discriminated by event. */
+export type AuditEntryOf<A extends AuditEvents> = {
+  [K in keyof A & string]: DeclaredEntry<K, A[K]>;
+}[keyof A & string];
+
+/** Summarize the recorded entries for one source. */
 export type SummarizeAudit<TSummary extends JsonValue = JsonValue, TEntry extends AuditEntry = AuditEntry> =
   (this: void, entries: AsyncIterable<TEntry>) => Promise<TSummary>;
 /** An author-declared, single-object client operation. */
@@ -43,15 +60,23 @@ type CheckedOperations<C, O extends object> = {
     : never;
 };
 
-/** Check independently typed methods against their schemas; return the exact definition unchanged.
- * Infer the declaration when exposing operations. A partial explicit type argument list can only define a programmatic Service. */
+type CheckedAuditEvents<A extends AuditEvents> = string extends keyof A ? never : {
+  [K in keyof A]: K extends string
+    ? [DeclaredEntry<K, A[K]>] extends [never] ? never : A[K]
+    : never;
+};
+type ServiceEntry<A, E extends AuditEntry> = A extends AuditEvents ? AuditEntryOf<A> : E;
+
+/** Check declarations and return the exact definition unchanged. Infer generic arguments when declaring operations or audit events. */
 export function defineService<
   C extends object, E extends AuditEntry = AuditEntry,
   const O extends object = never, const D extends object = Record<never, never>,
+  const A extends AuditEvents | undefined = undefined,
 >(service: {
   readonly description: string;
-  readonly createClient: Service<C, E>["createClient"];
-  readonly summarizeAudit?: SummarizeAudit<JsonValue, NoInfer<E>>;
+  readonly audits?: A & CheckedAuditEvents<NoInfer<Extract<A, AuditEvents>>>;
+  readonly createClient: Service<C, ServiceEntry<NoInfer<A>, E>>["createClient"];
+  readonly summarizeAudit?: SummarizeAudit<JsonValue, NoInfer<ServiceEntry<A, E>>>;
   readonly operations?: O & CheckedOperations<NoInfer<C>, NoInfer<O>>;
-} & D): D & Omit<Service<C, E>, keyof D>;
+} & D & NoInfer<A extends AuditEvents ? { readonly audits: A } : unknown>): D & Omit<Service<C, ServiceEntry<A, E>>, keyof D>;
 export function defineService(service: unknown): unknown { return service; }

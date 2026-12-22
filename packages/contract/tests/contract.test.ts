@@ -136,6 +136,21 @@ const extended: ChatAuditEntry = { event: 'chat.request', payload: { callId: 'on
 void request; void cancelled; void completed; void failed; void missing; void extra; void extended;
 `]);
 
+typeTest("Service audit declarations drive the producer and reducer types", [], [resolve(import.meta.dirname, "audit-types.ts")]);
+
+test("defineService preserves audit declarations without runtime processing", async () => {
+  const { defineService } = await import("@lychee-tools/contract");
+  const audits = { closed: { description: "Client closed." } } as const;
+  const definition = {
+    description: "A scoped client.", audits,
+    async createClient() { throw new Error("defineService must not create a client"); },
+  };
+  const service = defineService(definition);
+  assert.equal(service, definition);
+  assert.equal(service.audits, audits);
+  assert.equal(Object.isFrozen(audits), false);
+});
+
 test("Service contract README links to the runnable counter Service", async () => {
   const markdown = await readFile(resolve(import.meta.dirname, "../README.md"), "utf8");
   const links = [...markdown.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map(([, href]) => href);
