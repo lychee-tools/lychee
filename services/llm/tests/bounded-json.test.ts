@@ -7,7 +7,7 @@ import { stringifyChatJson } from "../chat/json.ts";
 import { requestJsonLimits, responseJsonLimits } from "../limits.ts";
 import { captureRequest, captureSearchRequest } from "../schema.ts";
 import type { LlmGenerateRequest, LlmSearchRequest } from "../index.ts";
-import type { JsonSchema } from "../types.ts";
+import type { JsonSchema, JsonValue } from "../types.ts";
 import type { PiReply } from "../pi/types.ts";
 import { mockPiClient } from "./fixtures/pi.ts";
 
@@ -16,7 +16,7 @@ const generate = { instructions: "Return an object", input: "fixture", outputSch
 const search = { query: "Find a fixture", outputSchema: schema };
 const invalidRequest = { code: "INVALID_REQUEST" };
 
-function nest(depth: number, value: unknown = null) {
+function nest(depth: number, value: JsonValue = null): JsonValue {
   for (let i = 0; i < depth; i++) value = [value];
   return value;
 }
