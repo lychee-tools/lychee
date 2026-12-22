@@ -24,6 +24,32 @@ async function runDemo(dataDirectory: string, recordDirectory: string, occupiedD
     },
   });
   const result = await runner.run(tidyInbox);
+  const records = runner.subscribeRecords({ runId: result.runId, signal: AbortSignal.timeout(10_000) });
+  const expectedStatus = occupiedDestination ? "failed" : "completed";
+  if (result.status !== expectedStatus || (occupiedDestination && result.errorCode !== "JOB_FAILED")) {
+    const expected = occupiedDestination ? "failed (JOB_FAILED)" : "completed";
+    const diagnostics = [
+      `${result.jobId}: expected ${expected}; got status=${result.status}, ` +
+      `errorCode=${result.errorCode ?? "(none)"}, errorMessage=${result.errorMessage ?? "(none)"}`,
+    ];
+    try {
+      for await (const record of records) {
+        if (record.type === "job.log" && record.level !== "info") {
+          diagnostics.push(`${record.level}: ${record.event} ${JSON.stringify(record.payload ?? {})}`);
+        }
+        if (record.type === "service.audit" &&
+            ((record.service === "files" && record.event === "file-system.response") ||
+             (record.service === "pdf" && record.event === "pdf.response")) &&
+            record.payload.status === "failed") {
+          diagnostics.push(`${record.service}.${record.payload.operation}: ${record.payload.code}`);
+        }
+      }
+    } catch (error) {
+      diagnostics.push(`Could not read run records: ${error}`);
+    }
+    assert.fail(diagnostics.join("\n"));
+  }
+
   assert.deepEqual(result.summary, {
     files: { created: occupiedDestination ? 2 : 4, moved: occupiedDestination ? 0 : 2, trashed: 0, uncertain: 0 },
     pdf: { created: occupiedDestination ? 0 : 2, uncertain: 0 },
@@ -33,7 +59,7 @@ async function runDemo(dataDirectory: string, recordDirectory: string, occupiedD
   const published: string[] = [];
   let splitError: string | undefined;
   let archiveDate: string | undefined;
-  for await (const record of runner.subscribeRecords({ runId: result.runId, signal: AbortSignal.timeout(10_000) })) {
+  for await (const record of records) {
     // Use the Job's recorded date rather than sampling the clock again.
     if (record.type === "job.log" && record.event === "Archive prepared") {
       const date = record.payload?.localDate;
@@ -56,13 +82,10 @@ async function runDemo(dataDirectory: string, recordDirectory: string, occupiedD
   assert.ok(created.includes(archiveDirectory), `Expected write evidence for ${archiveDirectory}`);
   if (occupiedDestination) {
     assert.equal(splitError, "ALREADY_EXISTS");
-    assert.equal(result.status, "failed");
-    assert.equal(result.errorCode, "JOB_FAILED");
     assert.deepEqual(published, []);
     assert.ok((await readdir(join(dataDirectory, "inbox"))).includes("report.pdf"));
     console.log("Occupied split destination:", result.status, result.errorCode, splitError);
   } else {
-    assert.equal(result.status, "completed", result.errorMessage);
     assert.ok(created.includes("split/report.pdf"));
     assert.deepEqual(published, ["split/report.pdf/first.pdf", "split/report.pdf/remaining.pdf"]);
     assert.deepEqual((await readdir(join(dataDirectory, archiveDirectory))).sort(), ["report.pdf", "ticket.pdf"]);
