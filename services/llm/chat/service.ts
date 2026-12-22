@@ -17,6 +17,7 @@ import { sendChat } from "./send.ts";
 import { projectStrictParameters } from "../strict-schema.ts";
 import type { LlmChatAuditEntry, ChatOutputItem, ChatRequest, ChatResult } from "./types.ts";
 import { chatToolsSha256 } from "./tool-digest.ts";
+import { chatAudits } from "./audits.ts";
 
 function object(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
 function invalid(code: "INVALID_REQUEST" | "INVALID_OUTPUT"): never { throw new LlmCallError(code, "Invalid Responses chat data."); }
@@ -84,7 +85,7 @@ export class ChatAuditError extends Error {
 export function createChatService(options: LlmServiceOptions) {
   if (arguments.length !== 1) throw new TypeError("Chat Service requires one options object with credentials, model and timeoutMs.");
   const { credentials, settings, timeoutMs } = captureServiceOptions(options);
-  return Object.freeze(defineService({ description: "Execute an audited Responses model request with explicit tool declarations.", summarizeAudit: summarizeChatAudit, async createClient(audit: AuditCallback<LlmChatAuditEntry>) {
+  return Object.freeze(defineService({ description: "Execute an audited Responses model request with explicit tool declarations.", audits: chatAudits, summarizeAudit: summarizeChatAudit, async createClient(audit: AuditCallback<LlmChatAuditEntry>) {
     if (typeof audit !== "function" || isProxy(audit)) throw new TypeError("Chat Service requires an audit callback.");
     const { track, observe, dispose } = clientLifetime(cause => cause instanceof ChatAuditError);
     const client = new PiClient(credentials, settings, observe);

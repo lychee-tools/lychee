@@ -118,10 +118,10 @@ After admission and request audit acknowledgement, the Service waits at most `ti
 
 | Event | Contents |
 | --- | --- |
-| `llm.request` | `request` retains the full structured business input (which may include the original PDF in Base64); `parameters` retains the effective parameters prepared for submission, including the generation schema and reasoning level. Also includes `timeoutMs`, `provider`, and `model`. |
+| `llm.request` | `request` retains the full structured business input (which may include the original PDF in Base64); `parameters` retains the effective parameters prepared for submission, including the generation schema and reasoning level. Includes `timeoutMs` and, when available, the prepared `provider` and `model`. |
 | `llm.response` | `response` records the known business outcome. `metadata` records timing plus observed usage and source identities (`provider`, `model`, `responseId`). The optional `candidate` and `diagnostics` are evidence for inspection; success is determined by `response.status`. |
 
-Import the request and response record types from the [public entry](README.md#service-configuration). Use the [request contract](#requests) to determine whether a schema or PDF from a historical record meets current admission rules.
+Import the schema-derived request and response record types from the [public entry](README.md#service-configuration). They describe retained JSON: a saved `outputSchema` is a JSON object, not proof of a currently valid schema, and a saved candidate is not proof of valid business output. Use the [request contract](#requests) to determine whether a schema or PDF from a historical record meets current admission rules.
 
 `LlmAuditError` (`AUDIT_FAILED`) retains `phase`, `record`, and `cause`. In the `beforeRequest` phase, inspect the record prepared for submission. In the `afterResponse` phase, check `record.response` and `record.metadata` for the known outcome.
 

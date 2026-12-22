@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { Ajv } from "ajv";
 import formatsModule, { type FormatsPlugin } from "ajv-formats";
-import type { JsonSchema, LlmGenerateRequest, LlmSearchRequest } from "./types.ts";
+import type { JsonSchema, LlmGenerateRequest, LlmGenerateRequestRecord, LlmSearchRequest, LlmSearchRequestRecord } from "./types.ts";
 import { LlmCallError } from "./errors.ts";
 import { captureBoundedJson } from "./bounded-json.ts";
 import { maxPdfBase64Bytes, maxPdfBytes, requestJsonLimits } from "./limits.ts";
@@ -24,9 +24,9 @@ function validInput(input: LlmGenerateRequest["input"]): boolean {
     && bytes.toString("base64") === input.dataBase64;
 }
 
-export function captureRequest(value: LlmGenerateRequest): LlmGenerateRequest {
+export function captureRequest(value: LlmGenerateRequest): LlmGenerateRequest & LlmGenerateRequestRecord["request"] {
   try {
-    const request = captureBoundedJson(value, "INVALID_REQUEST", requestJsonLimits.generate) as unknown as LlmGenerateRequest;
+    const request = captureBoundedJson(value, "INVALID_REQUEST", requestJsonLimits.generate) as LlmGenerateRequest & LlmGenerateRequestRecord["request"];
     if (!request || typeof request !== "object" || Array.isArray(request)
       || Object.keys(request).some(key => !["instructions", "input", "outputSchema"].includes(key))
       || typeof request.instructions !== "string" || !request.instructions.trim()
@@ -34,9 +34,9 @@ export function captureRequest(value: LlmGenerateRequest): LlmGenerateRequest {
     return request;
   } catch { throw new LlmCallError("INVALID_REQUEST", "Invalid LLM request JSON."); }
 }
-export function captureSearchRequest(value: LlmSearchRequest): LlmSearchRequest {
+export function captureSearchRequest(value: LlmSearchRequest): LlmSearchRequest & LlmSearchRequestRecord["request"] {
   try {
-    const request = captureBoundedJson(value, "INVALID_REQUEST", requestJsonLimits.standard) as unknown as LlmSearchRequest;
+    const request = captureBoundedJson(value, "INVALID_REQUEST", requestJsonLimits.standard) as LlmSearchRequest & LlmSearchRequestRecord["request"];
     if (!request || typeof request !== "object" || Array.isArray(request)
       || Object.keys(request).some(key => !["query", "outputSchema"].includes(key))
       || typeof request.query !== "string" || !request.query.trim()

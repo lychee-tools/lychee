@@ -12,8 +12,16 @@ function freezeSchema<T extends object>(schema: T): T {
   }
   return Object.freeze(schema);
 }
-export const tokenUsageSchema = freezeSchema({ type: "object", required: ["inputTokens", "outputTokens"], properties: { inputTokens: count, outputTokens: count,
-  cacheReadTokens: count, cacheWriteTokens: count, reasoningTokens: count }, ...closed } as const);
+export const tokenUsageSchema = freezeSchema({
+  type: "object", description: "Observed token counts, possibly present on unsuccessful calls. Omission means unknown, not zero.",
+  required: ["inputTokens", "outputTokens"], properties: {
+    inputTokens: { ...count, description: "Total input tokens, including cache reads and writes." },
+    outputTokens: { ...count, description: "Total output tokens, including reasoning tokens." },
+    cacheReadTokens: { ...count, description: "Input tokens read from cache, if measured." },
+    cacheWriteTokens: { ...count, description: "Input tokens written to cache, if measured." },
+    reasoningTokens: { ...count, description: "Output reasoning tokens, if measured." },
+  }, ...closed,
+} as const);
 export type TokenUsage = SchemaValue<typeof tokenUsageSchema>;
 const tokenMetrics = Object.freeze(["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"] as const);
 

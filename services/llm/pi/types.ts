@@ -1,5 +1,5 @@
 /** Concrete Codex request preparation and parsed results, before public validation/auditing. */
-import type { JsonObject, LlmGenerateRequest, LlmGenerateResponse, LlmMetadata, LlmSearchRequest, LlmSearchResponse } from "../types.ts";
+import type { JsonObject, LlmGenerateRequest, LlmGenerateResponse, LlmMetadata, LlmRequestRecord, LlmSearchRequest, LlmSearchResponse } from "../types.ts";
 import type { ChatResult } from "../chat/types.ts";
 
 export type StructuredCall =
@@ -7,7 +7,7 @@ export type StructuredCall =
   | { operation: "search"; request: LlmSearchRequest };
 /** Preparation is synchronous; send starts SDK initialization only after the request audit. */
 export type PreparedRequest = {
-  record: { provider?: string; model?: string; parameters: JsonObject };
+  record: Pick<LlmRequestRecord, "provider" | "model" | "parameters">;
   send(options: { signal: AbortSignal; timeoutMs: number }): Promise<PiReply>;
   timeoutReply?: () => PiReply | undefined;
 };

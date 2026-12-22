@@ -9,7 +9,7 @@ import { captureBoundedJson } from "./bounded-json.ts";
 import { LlmCallError, LlmAuditError, errorDetails, publicError } from "./errors.ts";
 import { captureRequest, captureSearchRequest, compileOutputSchema } from "./schema.ts";
 import type { ValidatedGenerateResponse as LlmGenerateResponse, ValidatedSearchResponse as LlmSearchResponse } from "./contracts.ts";
-import type { JsonObject, LlmClientOptions, LlmGenerateRequest, LlmSearchRequest,
+import type { LlmClientOptions, LlmGenerateResponseRecord, LlmSearchResponseRecord, LlmGenerateRequest, LlmSearchRequest,
   LlmMetadata, LlmRequestRecord, LlmResponseRecord, LlmTokenUsage, LlmWebSearchUsage, LlmAuditEntry } from "./types.ts";
 import type { AuditCallback, JsonValue } from "@lychee-tools/contract";
 import type { PiReply, PreparedRequest } from "./pi/types.ts";
@@ -17,6 +17,7 @@ import type { PiReply, PreparedRequest } from "./pi/types.ts";
 const unrecordedCallId = "00000000-0000-4000-8000-000000000000";
 // Keep the public result's original JavaScript object semantics, including nested objects.
 const publicObjects = { plainObjects: true };
+type Outcome = Pick<LlmGenerateResponseRecord, "operation" | "response"> | Pick<LlmSearchResponseRecord, "operation" | "response">;
 
 function tokenUsage(value: LlmTokenUsage | undefined): LlmTokenUsage | undefined {
   if (value === undefined) return undefined;
@@ -101,19 +102,19 @@ export function createLlmClient(credentials: CredentialStore, settings: ModelSet
     const started = performance.now(), callId = audit ? randomUUID() : unrecordedCallId;
     const elapsed = () => Math.round(performance.now() - started);
     let observed: Omit<LlmMetadata, "elapsedMs"> = {};
-    let diagnostics: JsonObject | undefined;
+    let diagnostics: LlmResponseRecord["diagnostics"];
     let candidate: JsonValue | undefined;
-    let response: LlmGenerateResponse | LlmSearchResponse;
+    let outcome: Outcome;
     let prepared: PreparedRequest;
     let record: LlmRequestRecord;
     let validate: (value: unknown) => boolean;
-    const failure = (error: unknown): LlmGenerateResponse => ({ status: "failed", error: publicError(error instanceof LlmCallError ? error.code : "TRANSPORT") });
-    const finish = async (response: LlmGenerateResponse | LlmSearchResponse) => {
-      const auditRecord = { callId, operation, response, metadata: { ...observed, elapsedMs: elapsed() },
-        ...(candidate === undefined ? {} : { candidate }), ...(diagnostics ? { diagnostics } : {}) } as LlmResponseRecord;
+    const failure = (error: unknown) => ({ status: "failed" as const, error: publicError(error instanceof LlmCallError ? error.code : "TRANSPORT") });
+    const finish = async (outcome: Outcome) => {
+      const auditRecord: LlmResponseRecord = { callId, ...outcome, metadata: { ...observed, elapsedMs: elapsed() },
+        ...(candidate === undefined ? {} : { candidate }), ...(diagnostics ? { diagnostics } : {}) };
       try { await audit?.({ event: "llm.response", payload: structuredClone(auditRecord) }); }
       catch (cause) { throw new LlmAuditError("afterResponse", cause, auditRecord); }
-      return response;
+      return outcome.response;
     };
     try {
       if (argumentCount !== 1) throw new LlmCallError("INVALID_REQUEST", "Each method accepts only a request.");
@@ -130,13 +131,13 @@ export function createLlmClient(credentials: CredentialStore, settings: ModelSet
     } catch (error) {
       diagnostics = { error: errorDetails(error) };
       if (operation === "search") observed = { webSearchUsage: { searchCalls: 0, complete: true } };
-      return finish(failure(error));
+      return finish({ operation, response: failure(error) });
     }
     try { await audit?.({ event: "llm.request", payload: structuredClone(record) }); }
     catch (cause) { throw new LlmAuditError("beforeRequest", cause, record); }
     try {
       const reply = await send(prepared, timeoutMs, observe);
-      if (reply.diagnostics) diagnostics = captureBoundedJson(reply.diagnostics, "TRANSPORT", responseJsonLimits.diagnostics) as JsonObject;
+      if (reply.diagnostics) diagnostics = captureBoundedJson(reply.diagnostics, "TRANSPORT", responseJsonLimits.diagnostics) as NonNullable<LlmResponseRecord["diagnostics"]>;
       const observedResult = metadata(reply);
       observed = observedResult.value;
       if (observedResult.error) throw observedResult.error;
@@ -147,24 +148,24 @@ export function createLlmClient(credentials: CredentialStore, settings: ModelSet
           output = candidate;
           if (!validate(output)) throw new Error("Schema mismatch.");
         } catch {
-          return finish({ status: "failed", error: publicError("INVALID_OUTPUT") });
+          return finish({ operation, response: { status: "failed", error: publicError("INVALID_OUTPUT") } });
         }
         if (operation === "search") {
           const sources = captureBoundedJson(reply.sources, "TRANSPORT", responseJsonLimits.sources, publicObjects);
           if (!Array.isArray(sources) || sources.some(source => !source || typeof source !== "object" || Array.isArray(source)
             || Object.keys(source).some(key => !["title", "url"].includes(key)) || typeof source.title !== "string" || typeof source.url !== "string"
             || !URL.canParse(source.url) || !["http:", "https:"].includes(new URL(source.url).protocol))) throw new Error("Invalid search sources.");
-          response = { status: "completed", output, sources: sources as { title: string; url: string }[] };
-        } else response = { status: "completed", output };
+          outcome = { operation, response: { status: "completed", output, sources: sources as { title: string; url: string }[] } };
+        } else outcome = { operation, response: { status: "completed", output } };
       } else if (["refused", "incomplete", "failed"].includes(reply.status)) {
         const error = publicError(reply.status === "refused" ? "REFUSED" : reply.status === "incomplete" ? "INCOMPLETE" : reply.error.code);
-        response = { status: reply.status, error };
+        outcome = { operation, response: { status: reply.status, error } };
       } else throw new Error("Unknown Pi response status.");
     } catch (error) {
       diagnostics = { ...(diagnostics ?? {}), error: errorDetails(error) };
-      response = failure(error);
+      outcome = { operation, response: failure(error) };
     }
-    return finish(response);
+    return finish(outcome);
   }
   return {
     generate(input: LlmGenerateRequest) { return track(() => run("generate", input, arguments.length)); },

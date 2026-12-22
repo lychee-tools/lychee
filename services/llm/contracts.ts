@@ -1,7 +1,7 @@
 /** Structured generate/search contracts and shared model error and usage metadata. */
-import type { SchemaValue } from "@lychee-tools/contract";
+import type { AuditEvents, SchemaValue } from "@lychee-tools/contract";
 import { tokenUsageSchema } from "./usage.ts";
-import type { JsonObject, JsonSchema } from "./types.ts";
+import type { JsonSchema } from "./types.ts";
 export { tokenUsageSchema };
 
 const closed = { additionalProperties: false } as const;
@@ -17,16 +17,36 @@ export const llmErrorSchema = { type: "object", required: ["code", "message"], p
   "TIMEOUT", "TRANSPORT", "INVALID_OUTPUT", "REFUSED", "INCOMPLETE",
 ] }, message: nonempty }, ...closed } as const;
 const modelFailureSchema = { type: "object", required: ["status", "error"], properties: { status: { enum: ["refused", "incomplete", "failed"] }, error: llmErrorSchema }, ...closed } as const;
-export const webSearchUsageSchema = { type: "object", required: ["searchCalls", "complete"], properties: { searchCalls: natural, complete: { type: "boolean" } }, ...closed } as const;
-export const metadataSchema = { type: "object", required: ["elapsedMs"], properties: { elapsedMs: { type: "number", minimum: 0 }, tokenUsage: tokenUsageSchema,
-  webSearchUsage: webSearchUsageSchema, responseId: text, provider: text, model: text }, ...closed } as const;
+export const elapsedMsSchema = { type: "number", minimum: 0,
+  description: "Elapsed milliseconds including local preparation, request audit acknowledgement and any model work, excluding response audit persistence." } as const;
+export const webSearchUsageSchema = { type: "object", required: ["searchCalls", "complete"],
+  description: "Search-only observation. If omitted, no count was recorded. Local rejection of a search records a complete zero.",
+  properties: {
+    searchCalls: { ...natural, description: "Count of distinct native search actions; excludes page opens and in-page finds." },
+    complete: { type: "boolean", description: "False means the observed count is partial; true means the count is complete." },
+  }, ...closed } as const;
+export const metadataSchema = { type: "object", required: ["elapsedMs"], properties: {
+  elapsedMs: elapsedMsSchema, tokenUsage: tokenUsageSchema, webSearchUsage: webSearchUsageSchema,
+  responseId: { ...text, description: "Provider response identifier, when available; distinct from callId." },
+  provider: { ...text, description: "Provider identity reported by the adapter, when available." },
+  model: { ...text, description: "Model identity reported by the adapter, when available." },
+}, ...closed } as const;
 
 // Native producers emit UUIDs; the independently validated persisted envelope accepts historical nonempty IDs.
-const auditId = { type: "string", pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])" } as const;
-const modelRequestRecordFields = { callId: auditId, timeoutMs: natural, provider: text, model: text,
-  parameters: jsonObject };
-const modelResponseRecordFields = { callId: auditId, metadata: metadataSchema,
-  diagnostics: jsonObject, candidate: json };
+const auditIdSchema = { type: "string", description: "Service-generated call UUID shared by request and response; not a provider response or tool call ID.", pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])" } as const;
+export const auditTimeoutSchema = { ...natural,
+  description: "Configured model work deadline in milliseconds, excluding both audit acknowledgement waits. Live configurations use a positive timeout." } as const;
+const modelRequestRecordFields = {
+  callId: auditIdSchema,
+  timeoutMs: auditTimeoutSchema,
+  provider: { ...text, description: "Prepared provider identity, when available." },
+  model: { ...text, description: "Prepared model identity, when available." },
+  parameters: { ...jsonObject, description: "Effective adapter parameters prepared for submission, including the projected generation schema and reasoning level." },
+};
+const modelResponseRecordFields = { callId: auditIdSchema, metadata: metadataSchema,
+  diagnostics: { ...jsonObject, description: "Optional private adapter or local diagnostics; omission means none was recorded." },
+  candidate: { anyOf: [json], description: "Optional captured candidate; can be invalid against the business schema. JSON null is a candidate, not absence." },
+};
 
 // Audit shapes preserve historical JSON, not the current output-schema profile or PDF admission rules.
 export const pdfInputSchema = { type: "object", required: ["filename", "dataBase64"], properties: { filename: nonempty, dataBase64: nonempty }, ...closed } as const;
@@ -59,16 +79,21 @@ export type ValidatedSearchResponse = SchemaValue<typeof searchResponseSchema>;
 type BusinessResponse<T> = T extends { status: "completed" } ? Omit<T, "output"> & { output: unknown } : T;
 export type LlmGenerateResponse = BusinessResponse<ValidatedGenerateResponse>;
 export type LlmSearchResponse = BusinessResponse<ValidatedSearchResponse>;
-/** Hooks receive admitted actual requests; wire schemas also support broad historical outputSchema objects. */
-export type LlmGenerateRequestRecord = Omit<SchemaValue<typeof generateRequestRecordSchema>, "request" | "parameters"> & { request: LlmGenerateRequest; parameters: JsonObject };
-export type LlmGenerateResponseRecord = Omit<SchemaValue<typeof generateResponseRecordSchema>, "response" | "diagnostics"> & { response: LlmGenerateResponse; diagnostics?: JsonObject };
-export type LlmSearchRequestRecord = Omit<SchemaValue<typeof searchRequestRecordSchema>, "request" | "parameters"> & { request: LlmSearchRequest; parameters: JsonObject };
-export type LlmSearchResponseRecord = Omit<SchemaValue<typeof searchResponseRecordSchema>, "response" | "diagnostics"> & { response: LlmSearchResponse; diagnostics?: JsonObject };
+export const llmAudits = {
+  "llm.request": {
+    description: "An admitted generate or search call was prepared for model work. Includes full private request material; acknowledgement gates model work but does not establish submission or billing.",
+    payloadSchema: { anyOf: [generateRequestRecordSchema, searchRequestRecordSchema], $defs: definitions },
+  },
+  "llm.response": {
+    description: "The known business outcome and available private evidence for a generate or search call, including local rejection (which has no request fact). A missing response is not evidence of no effect.",
+    payloadSchema: { anyOf: [generateResponseRecordSchema, searchResponseRecordSchema], $defs: definitions },
+  },
+} as const satisfies AuditEvents;
 
-function freeze(value: object, seen = new Set<object>()): void {
+export function freezeAuditSchema(value: object, seen = new Set<object>()): void {
   if (seen.has(value)) return; seen.add(value);
-  for (const child of Object.values(value)) if (child && typeof child === "object") freeze(child, seen);
+  for (const child of Object.values(value)) if (child && typeof child === "object") freezeAuditSchema(child, seen);
   Object.freeze(value);
 }
 for (const schema of [llmErrorSchema, metadataSchema, tokenUsageSchema, webSearchUsageSchema, pdfInputSchema, generateRequestSchema, searchRequestSchema, searchSourceSchema, generateResponseSchema, searchResponseSchema,
-  generateRequestRecordSchema, searchRequestRecordSchema, generateResponseRecordSchema, searchResponseRecordSchema]) freeze(schema);
+  llmAudits]) freezeAuditSchema(schema);
