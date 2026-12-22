@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { tmpdir } from "node:os";
 import type { AuditEntry } from "@lychee-tools/contract";
-import { summarizeFileSystemAudit, type FileSystemAuditEntry, type FileSystemAuditSummary } from "@lychee-tools/service-file-system";
+import { createFileSystemService, summarizeFileSystemAudit, type FileSystemAuditEntry, type FileSystemAuditSummary } from "@lychee-tools/service-file-system";
+import { compileAuditSchemas } from "./audit-schema.ts";
 
 const ctime = "2026-01-01T00:00:00.000000000Z";
 
@@ -26,7 +28,7 @@ test("File System audit summary has all counts even with no entries", async () =
 });
 
 test("File System audit summary counts frozen write effects, including one-sided and unordered calls", async () => {
-  const result = await summarizeFileSystemAudit(stream(
+  const records: AuditEntry[] = [
     request({ callId: "mkdir", operation: "createDirectory", path: "a/b", parents: true }),
     response({ callId: "mkdir", operation: "createDirectory", status: "completed", effects: Object.freeze({ created: ["a", "a/b"], uncertain: [] }) }),
     { event: "file-system.response", payload: {
@@ -47,9 +49,24 @@ test("File System audit summary counts frozen write effects, including one-sided
     request({ callId: "missing-mkdir", operation: "createDirectory", path: "x/y/z", parents: true }),
     request({ callId: "list", operation: "list", path: "" }),
     response({ callId: "list-fault", operation: "list", status: "failed", code: "IO_FAILED" }),
-    { event: "file-system.other" },
-  ));
+  ];
+  const service = createFileSystemService(tmpdir());
+  assert.ok(records.every(compileAuditSchemas(service.audits)));
+  const result = await service.summarizeAudit(stream(...records, { event: "file-system.other" }));
   assert.deepEqual(result, { created: 3, moved: 1, trashed: 1, uncertain: 6 });
+});
+
+test("File System audit schemas require operation-specific evidence and reject unrelated fields", () => {
+  const conforms = compileAuditSchemas(createFileSystemService(tmpdir()).audits);
+  for (const entry of [
+    { event: "file-system.request", payload: { callId: "", operation: "list", path: "" } },
+    { event: "file-system.request", payload: { callId: "id", operation: "list", path: "", parents: true } },
+    { event: "file-system.request", payload: { callId: "id", operation: "move", path: "old", ctime } },
+    { event: "file-system.response", payload: { callId: "id", operation: "list", status: "completed", entryCount: -1 } },
+    { event: "file-system.response", payload: { callId: "id", operation: "move", status: "completed" } },
+    { event: "file-system.response", payload: { callId: "id", operation: "createDirectory", status: "failed", code: "IO_FAILED" } },
+    { event: "file-system.response", payload: { callId: "id", operation: "delete", status: "failed", code: "unknown" } },
+  ]) assert.equal(conforms(entry), false, JSON.stringify(entry));
 });
 
 test("File System audit summary rejects malformed native audit facts", async () => {

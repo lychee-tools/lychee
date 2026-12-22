@@ -67,6 +67,8 @@ Write responses include `effects: { created, uncertain }`. `effects.created` con
 
 Each validated request emits `pdf.request` before I/O and `pdf.response` afterwards, paired by `callId`. Both acknowledgements are awaited. Audit keeps relative requests, status, error codes, and compact metadata or write evidence, never absolute paths, raw platform errors, PDF contents, or base64. An unacknowledged response does not undo an already published output.
 
+The Service's `audits` exposes the request and response payload schemas for these records. The schemas describe what is recorded, separate from operation validation and acknowledgement; the exported summary also accepts raw audit streams.
+
 When effects are nonempty, the write Error's message includes a count for each nonempty category and, where space permits, the first relative output paths in evidence order. When outputs are uncertain, it directs callers to check them before retrying. The summary follows the audit privacy rules above and fits [Runner's tool exception message limit](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#tool-exception-serialization). With empty effects, the Error uses the usual message. Branch on the error code rather than the message text.
 
 ### Summary

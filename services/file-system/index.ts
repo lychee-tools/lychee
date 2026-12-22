@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { readdir, rename } from "node:fs/promises";
 import { posix } from "node:path";
-import { defineService, type AuditCallback } from "@lychee-tools/contract";
+import { defineService, type AuditCallback, type AuditEntryOf } from "@lychee-tools/contract";
+import { audits, type FileSystemAuditEntry } from "./audit.js";
 import { createDirectory } from "./create-directory.js";
 import { directory, fileSystemError, metadata, resolveDirectory, sameIdentity } from "./files.js";
 import { trashItem } from "./trash.js";
 import { captureRequest, FileSystemError, formatTime, operations, validSegment } from "./protocol.js";
-import type { DeleteRequest, FileSystemClient, FileSystemEffects, FileSystemEntry, FileSystemErrorCode, MoveRequest, OperationName } from "./protocol.js";
+import type { DeleteRequest, FileSystemClient, FileSystemEffects, FileSystemEntry, MoveRequest } from "./protocol.js";
 import { summarizeFileSystemAudit } from "./summarize-audit.js";
 
 export { FileSystemError } from "./protocol.js";
@@ -15,13 +16,16 @@ export { summarizeFileSystemAudit, type FileSystemAuditSummary } from "./summari
 export type { CreateDirectoryRequest, CreateDirectoryResult, DeleteRequest, DeleteResult,
   FileSystemClient, FileSystemEffects, FileSystemEntry, FileSystemErrorCode, ListRequest, MoveRequest } from "./protocol.js";
 
-type AuditIdentity = { callId: string; operation: OperationName };
-type AuditRequest = { path: string; ctime?: string; destination?: string; parents?: boolean };
-export type FileSystemAuditEntry =
-  | { event: "file-system.request"; payload: AuditIdentity & AuditRequest }
-  | { event: "file-system.response"; payload: AuditIdentity & { effects?: FileSystemEffects } & (
-    { status: "completed"; entryCount?: number; ctime?: string } | { status: "failed"; code: FileSystemErrorCode }
-  ) };
+export type { FileSystemAuditEntry } from "./audit.js";
+
+type Facts<P> = P extends { callId: string } ? Omit<P, "callId"> : never;
+type AuditRequest = Facts<Extract<FileSystemAuditEntry, { event: "file-system.request" }>["payload"]>;
+type AuditResponse = Extract<FileSystemAuditEntry, { event: "file-system.response" }>;
+type Completed = Facts<Extract<AuditResponse["payload"], { status: "completed" }>>;
+type CreateDirectoryAudit = Extract<AuditRequest, { operation: "createDirectory" }>;
+type AuditedCall =
+  | { request: Exclude<AuditRequest, CreateDirectoryAudit>; effects?: never }
+  | { request: CreateDirectoryAudit; effects: FileSystemEffects };
 
 function withEffects(error: FileSystemError, effects: FileSystemEffects | undefined) {
   if (effects) {
@@ -76,8 +80,16 @@ function entry(path: string, stat: BigIntStats): FileSystemEntry {
   return { path, type, size, mtime: formatTime(stat.mtimeNs), ctime: formatTime(stat.ctimeNs) };
 }
 
+type FileSystemService = {
+  readonly description: string;
+  readonly operations: typeof operations;
+  readonly audits: typeof audits;
+  readonly createClient: (audit: AuditCallback<FileSystemAuditEntry>) => Promise<FileSystemClient>;
+  readonly summarizeAudit: typeof summarizeFileSystemAudit;
+};
+
 /** Resolve a host-selected absolute directory once and bind a Lychee Service to it. */
-export function createFileSystemService(rootPath: string) {
+export function createFileSystemService(rootPath: string): FileSystemService {
   if (typeof rootPath !== "string" || !posix.isAbsolute(rootPath) || !rootPath.isWellFormed() || rootPath.includes("\0")) {
     throw new FileSystemError("INVALID_REQUEST");
   }
@@ -132,34 +144,36 @@ export function createFileSystemService(rootPath: string) {
   return defineService({
     description: "List file metadata, create directories, move items, and send items to the user Trash under a host-selected directory.",
     operations,
+    audits,
     summarizeAudit: summarizeFileSystemAudit,
-    async createClient(audit: AuditCallback<FileSystemAuditEntry>): Promise<FileSystemClient> {
-      async function run<T>(operation: OperationName, request: AuditRequest, work: () => Promise<T>,
-        project: (result: T) => { entryCount?: number; ctime?: string } = () => ({}), effects?: FileSystemEffects): Promise<T> {
-        const identity = { callId: randomUUID(), operation };
-        try { await audit({ event: "file-system.request", payload: { ...identity, ...request } }); }
-        catch { throw withEffects(new FileSystemError("AUDIT_REQUEST_FAILED"), effects); }
-        let response: FileSystemAuditEntry & { event: "file-system.response" };
+    async createClient(audit: AuditCallback<AuditEntryOf<typeof audits>>): Promise<FileSystemClient> {
+      async function run<T>(call: AuditedCall, work: () => Promise<T>, project: (result: T) => Completed): Promise<T> {
+        const callId = randomUUID();
+        try { await audit({ event: "file-system.request", payload: { callId, ...call.request } }); }
+        catch { throw withEffects(new FileSystemError("AUDIT_REQUEST_FAILED"), call.effects); }
+        let payload: AuditResponse["payload"];
         let outcome: { ok: true; result: T } | { ok: false; error: FileSystemError };
         try {
           const result = await work();
-          response = { event: "file-system.response", payload: { ...identity, status: "completed", ...project(result) } };
+          payload = { callId, ...project(result) };
           outcome = { ok: true, result };
         } catch (error) {
           const safe = fileSystemError(error);
-          response = { event: "file-system.response", payload: { ...identity, status: "failed", code: safe.code } };
+          payload = call.effects
+            ? { callId, operation: call.request.operation, status: "failed", code: safe.code, effects: call.effects }
+            : { callId, operation: call.request.operation, status: "failed", code: safe.code };
           outcome = { ok: false, error: safe };
         }
-        if (effects) response.payload.effects = structuredClone(effects);
-        try { await audit(response); }
-        catch { throw withEffects(new FileSystemError("AUDIT_RESPONSE_FAILED"), effects); }
-        if (!outcome.ok) throw withEffects(outcome.error, effects);
+        if ("effects" in payload) payload.effects = structuredClone(payload.effects);
+        try { await audit({ event: "file-system.response", payload }); }
+        catch { throw withEffects(new FileSystemError("AUDIT_RESPONSE_FAILED"), call.effects); }
+        if (!outcome.ok) throw withEffects(outcome.error, call.effects);
         return outcome.result;
       }
       return {
         async list(input) {
           const request = captureRequest("list", input);
-          return run("list", request, async () => {
+          return run({ request: { operation: "list", ...request } }, async () => {
             await checkRoot();
             const absolute = posix.join(root, request.path);
             const identity = await directory(absolute);
@@ -180,23 +194,25 @@ export function createFileSystemService(rootPath: string) {
             await checkRoot();
             if (!sameIdentity(identity, await directory(absolute))) throw new FileSystemError("REVALIDATE");
             return entries;
-          }, result => ({ entryCount: result.length }));
+          }, result => ({ operation: "list", status: "completed", entryCount: result.length }));
         },
         async delete(input) {
           const request = captureRequest("delete", input);
-          return run("delete", request, () => trash(request));
+          return run({ request: { operation: "delete", ...request } }, () => trash(request),
+            () => ({ operation: "delete", status: "completed" }));
         },
         async move(input) {
           const request = captureRequest("move", input);
-          return run("move", request, () => move(request), result => ({ ctime: result.ctime }));
+          return run({ request: { operation: "move", ...request } }, () => move(request),
+            ({ ctime }) => ({ operation: "move", status: "completed", ctime }));
         },
         async createDirectory(input) {
           const request = captureRequest("createDirectory", input);
           const effects: FileSystemEffects = { created: [], uncertain: [] };
-          return run("createDirectory", request, async () => {
+          return run({ request: { operation: "createDirectory", ...request }, effects }, async () => {
             await createDirectory(root, rootIdentity, request, effects);
             return { created: effects.created };
-          }, undefined, effects);
+          }, () => ({ operation: "createDirectory", status: "completed", effects }));
         },
       };
     },
