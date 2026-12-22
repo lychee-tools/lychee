@@ -2,7 +2,10 @@ import { defineService, type AuditCallback, type SchemaValue } from "@lychee-too
 function assert(ok: unknown): asserts ok {
   if (!ok) throw new Error("Service fixture must preserve definition and client identity.");
 }
-type Entry = { event: "read"; payload: { count: number } };
+const audits = { read: { description: "Observed read.", payloadSchema: {
+  type: "object", properties: { count: { type: "number" } }, required: ["count"],
+} } } as const;
+type Entry = import("@lychee-tools/contract").AuditEntryOf<typeof audits>;
 interface Client {
   read(request: { readonly id: string | number }): Promise<{ text: string; detail: number }>;
   write(request: { count: number }): boolean;
@@ -22,7 +25,7 @@ const input = { type: "object", required: ["id"], properties: { id: { type: "str
 // Open result: valid structural widening and the extra detail is JSON-valid.
 const output = { type: "object", required: ["text"], properties: { text: { type: "string" } } } as const;
 const valid = { kind:"read", description:"Read", inputSchema: input, outputSchema: output } as const;
-const def = { description: "Test", createClient };
+const def = { description: "Test", audits, createClient };
 const good = defineService({ ...def, summarizeAudit: async entries => { for await (const e of entries) { const only: "read" = e.event; void only; } return {count:1}; },
   operations: { read: valid,
     write: { kind:"write", description:"Write", inputSchema: { type: "object", required: ["count"], properties: {count:{ type: "number" }} } as const, outputSchema: { type: "boolean" } as const },
@@ -35,7 +38,6 @@ const scoped: Client = await good.createClient(async () => {});
 assert(scoped === client);
 assert(defineService(def) === def);
 assert(JSON.stringify(Reflect.ownKeys(defineService(def))) === JSON.stringify(Reflect.ownKeys(def)));
-assert(defineService({description:"Default audit", async createClient(audit) { await audit({event:"ok"}); return client; }}).description === "Default audit");
 void count; void typedInput;
 function checkAuditTypes() {
   // @ts-expect-error a default audit callback accepts an object payload, not an array
@@ -47,7 +49,7 @@ function checkAuditTypes() {
 }
 void checkAuditTypes;
 // No signature is supplied to the members of the returned object by the schemas.
-defineService({description:"No contextual client methods",
+defineService({description:"No contextual client methods", audits: {},
   async createClient() { return {
     // @ts-expect-error implicit any; annotate the client parameter independently
     read(x) { return {text:String(x)}; },
@@ -126,8 +128,8 @@ function negatives() {
 }
 // Specifying only the client type cannot erase the operation map's validation.
 function explicitClient() {
-  defineService<Client>({ description: "Programmatic client", async createClient() { return client; } });
-  const explicit = { description: "Explicit client", async createClient() { return client; } };
+  defineService<Client>({ description: "Programmatic client", audits: {}, async createClient() { return client; } });
+  const explicit = { description: "Explicit client", audits: {}, async createClient() { return client; } };
   defineService<Client>({ ...explicit,
     // @ts-expect-error an explicit partial generic list cannot supply an unchecked map
     operations: { reaad: valid },

@@ -11,5 +11,5 @@ export const receiptsClient = { create(_directory: string, _options: { audit?: A
   });
 } };
 export function createReceiptsReadService(directory: string) {
-  return { description: "Synthetic document lookup", async createClient(audit: AuditCallback) { return receiptsClient.create(directory, { audit }); } };
+  return { description: "Synthetic document lookup", audits: {}, async createClient(audit: AuditCallback) { return receiptsClient.create(directory, { audit }); } };
 }

@@ -1,5 +1,5 @@
 /** Shared Runner public types; execution capabilities live with their model. */
-import type { JsonValue, Operation, Service, SummarizeAudit } from "@lychee-tools/contract";
+import type { AuditCallback, AuditEvents, JsonValue, Operation, SummarizeAudit } from "@lychee-tools/contract";
 /** Job result root: an open Service-name mapping; each individual statistic remains any JSON value. */
 export type JobRunSummary = { [service: string]: JsonValue };
 export type LogLevel = "info" | "warning" | "error";
@@ -14,8 +14,11 @@ export interface Logger {
 export interface AuditSummaryService {
   readonly summarizeAudit?: SummarizeAudit<JsonValue, never>;
 }
-// The registry accepts narrower summary inputs; the definition itself retains its actual entry type.
-export type ServiceDefinitions = Readonly<Record<string, Pick<Service<object>, "description" | "createClient"> & AuditSummaryService & {
+// The registry erases entry types; each definition retains its actual declaration and callbacks.
+export type ServiceDefinitions = Readonly<Record<string, AuditSummaryService & {
+  readonly description: string;
+  readonly audits: AuditEvents;
+  readonly createClient: (this: void, audit: AuditCallback) => Promise<object & Partial<AsyncDisposable>>;
   readonly operations?: Readonly<Record<string, Operation | undefined>>;
 }>>;
 export type RunFailure = { errorCode: "JOB_FAILED" | "RECORDING_FAILED"; errorMessage: string };

@@ -57,10 +57,10 @@ typeTest("Operation inventory is authored separately from native wire declaratio
 import type { Operation, Service } from '@lychee-tools/contract';
 const op: Operation = { description: 'Read one', kind: 'read', inputSchema: { type: 'object' }, outputSchema: { type: 'integer' } };
 const service: Service<{ read(args: object): number; [Symbol.asyncDispose](): Promise<void> }> = {
-  description: 'One scoped client', operations: { read: op }, async createClient() { return { read: () => 1, async [Symbol.asyncDispose]() {} }; },
+  description: 'One scoped client', audits: {}, operations: { read: op }, async createClient() { return { read: () => 1, async [Symbol.asyncDispose]() {} }; },
 };
 // @ts-expect-error a Service must describe itself
-const unnamed: Service<{ [Symbol.asyncDispose](): Promise<void> }> = { async createClient() { return { async [Symbol.asyncDispose]() {} }; } };
+const unnamed: Service<{ [Symbol.asyncDispose](): Promise<void> }> = { audits: {}, async createClient() { return { async [Symbol.asyncDispose]() {} }; } };
 // @ts-expect-error operation names belong to the client and host registry
 const named: Operation = { ...op, name: 'read' };
 void service; void unnamed; void named;

@@ -20,7 +20,7 @@ for (const kind of ["ordinary", "labelled", "accessor", "proxy", "undefined"] as
     undefined,
   };
   const payload = { code: "MESSAGE_FAILED", triggers: ["business.payload"], nested: { type: "message.response", failure: { code: "MESSAGE_FAILED" } } };
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { service: { description: "Synthetic scoped test service.", createClient: async () => ({ [Symbol.asyncDispose](): Promise<void> { throw errors[kind]; } }) } } });
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { service: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ [Symbol.asyncDispose](): Promise<void> { throw errors[kind]; } }) } } });
   const result = jobResult(await runner.run({ jobId: "generic", async execute(_services, log) { await log.info("MESSAGE_FAILED", payload); } }));
   assert.equal(jobFailure(result).code, "JOB_FAILED"); assert.equal(reads, 0);
   assert.deepEqual(await runner.getRunResult(result.runId), result);
@@ -33,7 +33,7 @@ for (const kind of ["ordinary", "labelled", "accessor", "proxy", "undefined"] as
 
 test("public result, summary and record validation reject unsupported failure codes, and history has no compatibility reader", async t => {
   const f = await fixture(t);
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { other: { description: "Synthetic scoped test service.", createClient: async () => ({ async [Symbol.asyncDispose]() { throw new Error("cleanup"); } }) } } });
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { other: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ async [Symbol.asyncDispose]() { throw new Error("cleanup"); } }) } } });
   const result = jobResult(await runner.run({ jobId: "closed-failure", async execute() {} }));
   assert.equal(jobFailure(result).code, "JOB_FAILED"); assert.ok(checkRunResult(result));
   const [summary] = await runner.listJobs(); assert.ok(checkJobSummary(summary));

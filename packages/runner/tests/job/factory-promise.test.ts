@@ -1,5 +1,6 @@
 /** Promise-only factory admission: no implicit object/thenable/Proxy assimilation. */
 import assert from "node:assert/strict";
+import { event, payload as auditPayload, text } from "../fixtures/audit-events.ts";
 import test from "node:test";
 import { createJobRunner, RunnerError } from "../../index.ts";
 import type { AuditCallback, Service } from "@lychee-tools/contract";
@@ -17,7 +18,7 @@ for (const kind of ["empty-object", "client-object", "thenable", "then-getter", 
       "proxy-promise": new Proxy(Promise.resolve({ client }), { get() { traps++; throw new Error("trap"); } }),
       "promise-prototype": Object.create(Promise.prototype),
     };
-    const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", createClient: ((audit: AuditCallback) => {
+    const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", audits: {}, createClient: ((audit: AuditCallback) => {
       creates++; assert.equal(typeof audit, "function"); return values[kind];
     }) as Service<object>["createClient"] } } });
     assert.equal(creates, 0, "constructing a handle remains lazy");
@@ -33,7 +34,10 @@ test("a forwarding factory may return a pending native Promise without adding an
   const f = await fixture(t), gate = Promise.withResolvers<{ read(input: { key: string }): Promise<string>; [Symbol.asyncDispose](): Promise<void> }>();
   const entered = Promise.withResolvers<void>(); let calls = 0, executed = 0, disposed = 0, audit!: AuditCallback;
   const client = { async read(input: { key: string }) { await audit({ event: "client.response", payload: input }); return input.key; }, async [Symbol.asyncDispose]() { disposed++; await audit({ event: "client.closed" }); } };
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", createClient: value => {
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", audits: {
+    "client.response": event("Read a synthetic key.", auditPayload({ key: text }, ["key"])),
+    "client.closed": { description: "Disposed the client." },
+  }, createClient: value => {
     calls++; audit = value; entered.resolve(); return gate.promise;
   } } } });
   assert.equal(calls, 0);

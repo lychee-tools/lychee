@@ -1,5 +1,6 @@
 /** Test client with an observable disposal side effect. Real buffering semantics live in the Jobs integration tests. */
 import { randomUUID } from "node:crypto";
+import { event, payload as auditPayload, text } from "./audit-events.ts";
 import type { AuditCallback } from "@lychee-tools/contract";
 export type MessageBuffer<M extends string> = { add(message: M): Promise<void>; [Symbol.asyncDispose](): Promise<void> };
 export type MessageBus<M extends string> = { createMessageBuffer(options?: { audit?: AuditCallback }): MessageBuffer<M>; publish(client: MessageBuffer<M>): Promise<void> };
@@ -22,7 +23,11 @@ export function createMessageBus<const M extends string>({ handler }: { messageT
     publish(client) { return client[Symbol.asyncDispose](); },
   };
 }
+export const messageAudits = {
+  "message.request": event("Started buffering a message.", auditPayload({ callId: text, message: text }, ["callId", "message"])),
+  "message.response": event("Buffered a message.", auditPayload({ callId: text, message: text, outcome: { const: "buffered" } }, ["callId", "message", "outcome"])),
+};
 export function createMessageBufferService<M extends string>(bus: MessageBus<M>) {
-  return { description: "Synthetic disposal observer", async createClient(audit: AuditCallback) { return bus.createMessageBuffer({ audit }); } };
+  return { description: "Synthetic disposal observer", audits: messageAudits, async createClient(audit: AuditCallback) { return bus.createMessageBuffer({ audit }); } };
 }
 export function messageServices<M extends string>(bus: MessageBus<M>) { return { messageBuffer: createMessageBufferService(bus) }; }

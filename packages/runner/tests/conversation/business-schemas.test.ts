@@ -11,7 +11,7 @@ import { compileToolSchema } from "../../conversation/tools.ts";
 import { code } from "../fixtures.ts";
 
 function registry(parameters: unknown, resultSchema: JsonSchema = {}) {
-  return { ordinary: { description: "Inspect synthetic JSON objects using their business schema.",
+  return { ordinary: { description: "Inspect synthetic JSON objects using their business schema.", audits: {},
     operations: { inspect: { description: "Synthetic", kind: "read" as const, inputSchema: parameters, outputSchema: resultSchema } },
     async createClient() { throw new Error("Metadata cannot open the Service"); },
   } };

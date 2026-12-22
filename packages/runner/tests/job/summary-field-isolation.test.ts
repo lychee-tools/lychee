@@ -16,7 +16,7 @@ for (const outcome of ["completed", "failed"] as const) test(`summary envelope-l
     approval: { type: "approval.response", callIds: ["project-call"], data: { decision: "approve" } },
   };
   const original = structuredClone(summary);
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { capability: { description: "Synthetic scoped test service.", createClient: async () => {
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { capability: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => {
     factories++; return { async write() { writes++; }, async [Symbol.asyncDispose]() { disposed++; } };
   }, summarizeAudit: async records => {
     assert.deepEqual(await Array.fromAsync(records), []); summaries++; return summary;

@@ -1,5 +1,6 @@
 /** Generic audit persistence, registered summary sources and sticky recording faults. */
 import assert from "node:assert/strict";
+import { event, number, payload as auditPayload, text } from "../fixtures/audit-events.ts";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +22,10 @@ async function read<Row extends { type: string }>(history: ObservedJobs<Row>, ru
 test("audit readers accept JSON facts without a Service registration or business interpretation", async t => {
   const recordDirectory = await root(t);
   const payload = { callId: "synthetic", unexpected: { zero: -0 } };
-  const runner = createJobRunner({ recordDirectory, services: { llm: { description: "Synthetic scoped test service.", async createClient(audit) {
+  const runner = createJobRunner({ recordDirectory, services: { llm: { description: "Synthetic scoped test service.", audits: {
+    "storage.afterTransaction": event("Recorded a synthetic fact with a reused event name.",
+      auditPayload({ callId: text, unexpected: auditPayload({ zero: number }, ["zero"]) }, ["callId", "unexpected"])),
+  }, async createClient(audit) {
     return { async emit() { await audit({ event: "storage.afterTransaction", payload }); }, async [Symbol.asyncDispose]() {} };
   } } } });
   const result = await runner.run({ jobId: "opaque", async execute({ llm }) { await llm.emit(); } });

@@ -18,7 +18,7 @@ const toolCall = (callId: string, name: string, input: Record<string, JsonValue>
 for (const decision of ["approve", "reject", "stop"] as const) test(`generic external operation binds only after live ${decision} admission; receiver and cleanup`, async t => {
   const model = modelFixture(t);
   let creates = 0, calls = 0, disposals = 0;
-  const definition = defineService({ description: "Synthetic palette.", operations: { appendSwatches: save }, async createClient() {
+  const definition = defineService({ description: "Synthetic palette.", audits: {}, operations: { appendSwatches: save }, async createClient() {
     creates++;
     const receiver = {
       appendSwatches(input: { label: string; values: number[] }) {
@@ -49,8 +49,8 @@ for (const order of ["writer-first", "reader-first"] as const) test(`raw write/r
   let entered = 0, disposed = 0;
   const shared = (input: object) => { void input; return ++entered; };
   const make = async () => ({ read: shared, save: shared, async [Symbol.asyncDispose]() { disposed++; } });
-  const writer = defineService({ description: "Writer", operations: { save: { ...read, kind: "write" as const } }, createClient: make });
-  const reader = defineService({ description: "Reader", operations: { read }, createClient: make });
+  const writer = defineService({ description: "Writer", audits: {}, operations: { save: { ...read, kind: "write" as const } }, createClient: make });
+  const reader = defineService({ description: "Reader", audits: {}, operations: { read }, createClient: make });
   const services = order === "writer-first" ? { writer, reader } : { reader, writer };
   const f = await conversationFixture(t, { configureServices: () => services });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("read", "run_code", { title: "Synthetic read", code: "return await reader.read({});" })] } : answer();
@@ -64,7 +64,7 @@ for (const order of ["writer-first", "reader-first"] as const) test(`raw write/r
 test("CodeMode exposes neither writes nor undeclared methods", async t => {
   const model = modelFixture(t);
   let writes = 0, reads = 0;
-  const definition = defineService({ description: "Palette", operations: { inspect: read, save }, async createClient() {
+  const definition = defineService({ description: "Palette", audits: {}, operations: { inspect: read, save }, async createClient() {
     return { inspect(input: object) { void input; return ++reads; }, save(input: typeof args) { void input; writes++; return { caption: "x", count: 1 }; },
       spare() { throw new Error("must not run"); }, async [Symbol.asyncDispose]() {} };
   } });
@@ -82,7 +82,7 @@ for (const attack of ["no-approval", "wrong-operation", "wrong-owner", "wrong-ad
   test(`managed write rejects ${attack} without another attempt`, async () => {
     let executions = 0;
     const receiver = { save(input: typeof args) { void input; assert.equal(this, receiver); executions++; return { caption: "ok", count: 1 }; }, async [Symbol.asyncDispose]() {} };
-    const definition = defineService({ description: "Writer", operations: { save }, async createClient() { return receiver; } });
+    const definition = defineService({ description: "Writer", audits: {}, operations: { save }, async createClient() { return receiver; } });
     const native = () => capturedFixtureTools({ palette: definition }).tools[0];
     const tool = native(), otherTool = native();
     const binding = writeBindingFor(tool)!, other = writeBindingFor(otherTool)!;
@@ -112,7 +112,7 @@ for (const form of ["missing", "inherited", "getter", "proxy"] as const) test(`r
     if (form === "inherited") Object.setPrototypeOf(client, { save: trap });
     return client;
   };
-  const f = await conversationFixture(t, { configureServices: () => ({ palette: { description: "Malformed synthetic client", createClient: factory, operations: { save } } }) });
+  const f = await conversationFixture(t, { configureServices: () => ({ palette: { description: "Malformed synthetic client", audits: {}, createClient: factory, operations: { save } } }) });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("native", "palette_save", args)] } : answer();
   const { runId } = await send(f.runner, { text: "Try malformed client" });
   await until(f.runner, runId, v => !!v.pendingApprovals?.length);

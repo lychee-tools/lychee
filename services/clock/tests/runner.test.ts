@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import type { ChatAuditEntry, ChatModel, Service } from "@lychee-tools/contract";
+import { defineService, type ChatModel } from "@lychee-tools/contract";
 import { createConversationRunner, createJobRunner } from "@lychee-tools/runner";
 import { createClockService, type ClockSnapshot } from "@lychee-tools/service-clock";
 
@@ -37,9 +37,17 @@ test("ConversationRunner calls the registered Clock Service through run_code", a
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(utc) });
   const toolCallId = "read-clock";
   let calls = 0;
-  const chatService: Service<ChatModel, ChatAuditEntry> = {
+  const chatService = defineService({
     description: "Synthetic chat model for Clock Service integration",
-    async createClient(audit) {
+    audits: {
+      "chat.request": { description: "Started a scripted call.", payloadSchema: {
+        type: "object", properties: { callId: { type: "string" } }, required: ["callId"],
+      } },
+      "chat.response": { description: "Completed a scripted call.", payloadSchema: {
+        type: "object", properties: { callId: { type: "string" }, status: { const: "completed" } }, required: ["callId", "status"],
+      } },
+    },
+    async createClient(audit): Promise<ChatModel> {
       return {
         async chat(request) {
           const callId = `model-${++calls}`;
@@ -62,7 +70,7 @@ test("ConversationRunner calls the registered Clock Service through run_code", a
         },
       };
     },
-  };
+  });
 
   const runner = createConversationRunner({
     recordDirectory: await records(t), instructions: "Use the clock to check the reference time.",

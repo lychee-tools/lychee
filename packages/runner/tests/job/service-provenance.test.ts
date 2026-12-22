@@ -1,5 +1,6 @@
 /** Provenance is a factory-bound capability, independent of domain, client aliases and event text. */
 import { stage2Services } from "../conversation/fixtures.ts";
+import { event as declareEvent, payload as auditPayload, text } from "../fixtures/audit-events.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
@@ -22,10 +23,13 @@ function llmFact(event: LlmAuditEntry["event"], payload: LlmAuditEntry["payload"
 test("aliases share one view/disposal but audits keep the factory binding that emitted them", async t => {
   const f = await fixture(t); let original: { fire(): Promise<void>; [Symbol.asyncDispose](): Promise<void> } | undefined, disposed = 0;
   const runner = createJobRunner({ recordDirectory: f.directory, services: {
-    primary: { description: "Synthetic scoped test service.", summarizeAudit: collect, createClient: async (audit: AuditCallback) => original = {
+    primary: { description: "Synthetic scoped test service.", audits: {
+      opaque: declareEvent("Recorded identity-like business fields.", auditPayload({ service: text, type: text, callId: text }, ["service", "type", "callId"])),
+      closed: { description: "Disposed the primary client." },
+    }, summarizeAudit: collect, createClient: async (audit: AuditCallback) => original = {
       async fire() { await audit({ event: "opaque", payload: { service: "forged", type: "llm.response", callId: "business" } }); }, async [Symbol.asyncDispose]() { disposed++; await audit({ event: "closed" }); },
     } },
-    alias: { description: "Synthetic scoped test service.", summarizeAudit: collect, createClient: async audit => { await audit({ event: "alias.created" }); return original!; } },
+    alias: { description: "Synthetic scoped test service.", audits: { "alias.created": { description: "Created an alias binding." } }, summarizeAudit: collect, createClient: async audit => { await audit({ event: "alias.created" }); return original!; } },
   } });
   const run = await runner.run({ jobId: "alias", async execute({ primary, alias }) { assert.equal(primary, alias); await alias.fire(); } });
   assert.equal(disposed, 1); assert.deepEqual(run.summary, { primary: ["opaque", "closed"], alias: ["alias.created"] });
@@ -79,6 +83,6 @@ test("main and auxiliary model calls have separate channels even with identical 
 
 test("a registered statistic is called once even with no audit facts", async t => {
   const f = await fixture(t); let calls = 0;
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { first: { description: "Synthetic scoped test service.", createClient, summarizeAudit: async () => { calls++; return {}; } } } });
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { first: { description: "Synthetic scoped test service.", audits: {}, createClient, summarizeAudit: async () => { calls++; return {}; } } } });
   const result = await runner.run({ jobId: "none", async execute() {} }); assert.deepEqual(result.summary, { first: {} }); assert.equal(calls, 1);
 });

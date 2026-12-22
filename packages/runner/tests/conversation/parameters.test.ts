@@ -16,12 +16,12 @@ import type { JSONSchema7 } from "json-schema";
 import { noArguments } from "./fixtures.ts";
 
 const writeService = (parameters: unknown, resultSchema: unknown = {}) => ({
-  description: "Synthetic writer", async createClient() { throw new Error("no construction-time IO"); },
+  description: "Synthetic writer", audits: {}, async createClient() { throw new Error("no construction-time IO"); },
   operations: { save: { description: "Save prepared value", kind: "write" as const, inputSchema: parameters as JsonSchemaObject, outputSchema: resultSchema as JsonSchemaObject } },
 });
 const captureWriter = (parameters: unknown, resultSchema?: unknown) => capturedFixtureTools({ archive: writeService(parameters, resultSchema) });
 function operationCapture(parameters: unknown, resultSchema: unknown = {}, createClient = async () => { throw new Error("must not create a client during capture"); }) {
-  return captureOperationRegistry({ source: { description: "Synthetic operation", operations: { read: {
+  return captureOperationRegistry({ source: { description: "Synthetic operation", audits: {}, operations: { read: {
     description: "Read", kind: "read", inputSchema: parameters, outputSchema: resultSchema,
   } }, createClient } }).operationSources.source.methods[0];
 }

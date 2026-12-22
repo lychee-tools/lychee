@@ -4,7 +4,7 @@ import type { AuditEntry, SummarizeAudit, Service, JsonValue } from "@lychee-too
 import { createLlmService } from "../fixtures/llm.ts";
 import { summarizeLlmAudit, summarizeStorageAudit } from "../fixtures/usage.ts";
 import { createStorageService } from "../fixtures/storage.ts";
-import { createLedgerService, type LedgerAuditEntry, type LedgerClient } from "../fixtures/ledger.ts";
+import { createLedgerService, ledgerAudits, type LedgerClient } from "../fixtures/ledger.ts";
 import { createGmailService } from "../fixtures/gmail.ts";
 import { createReceiptsReadService } from "../fixtures/receipts.ts";
 import { createMessageBus, createMessageBufferService } from "../fixtures/messages.ts";
@@ -46,18 +46,17 @@ const summarize: SummarizeAudit<Project> = async records => {
   return { totals: { count }, sources: [] };
 };
 const services = {
-  custom: { description: "Synthetic scoped test service.", createClient: async () => ({ async read(input: { key: string }) { return input.key.length; }, async [Symbol.asyncDispose]() {} }), summarizeAudit: summarize },
+  custom: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ async read(input: { key: string }) { return input.key.length; }, async [Symbol.asyncDispose]() {} }), summarizeAudit: summarize },
   llm: createLlmService(), storage: createStorageService("/private/synthetic.yaml"), ledger: createLedgerService(),
   gmail: createGmailService("fixture@example.test"), receipts: createReceiptsReadService("/private/synthetic"),
   messages: createMessageBufferService(createMessageBus({ messageTypes: ["changed", "requested"], handler() {} })),
-  nullable: { description: "Synthetic scoped test service.", createClient: async () => ({ async [Symbol.asyncDispose]() {} }), summarizeAudit: async () => null },
+  nullable: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ async [Symbol.asyncDispose]() {} }), summarizeAudit: async () => null },
 } satisfies ServiceDefinitions;
-declare const narrowLedger: Service<LedgerClient, LedgerAuditEntry>, broadLedger: Service<LedgerClient>;
-// @ts-expect-error Narrow statistics cannot consume arbitrary entries.
-const widenedLedger: Service<LedgerClient> = narrowLedger;
-// @ts-expect-error A broad producer requires a callback that accepts every event.
-const narrowedLedger: Service<LedgerClient, LedgerAuditEntry> = broadLedger;
-void [widenedLedger, narrowedLedger];
+const typedLedger: Service<LedgerClient, typeof ledgerAudits> = services.ledger;
+typedLedger.audits["ledger.request"].payloadSchema.properties.callId.type satisfies "string";
+// @ts-expect-error an audited Service cannot be treated as silent
+const silentLedger: Service<LedgerClient> = typedLedger;
+void silentLedger;
 const runner = createJobRunner({ recordDirectory: "/private/synthetic", services });
 type Summary = { custom: Project; llm: Awaited<ReturnType<typeof summarizeLlmAudit>>; storage: Awaited<ReturnType<typeof summarizeStorageAudit>>; nullable: null };
 async function verify() {
@@ -122,11 +121,11 @@ const extra: Job<{ extra: { asyncMethod(): Promise<void>; [Symbol.asyncDispose](
 runner.run(extra);
 const receiver = async function(this: { count: number }, records: AsyncIterable<AuditEntry>) { void records; return this.count; };
 // @ts-expect-error statistics receive undefined, never a service receiver
-createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", createClient: services.custom.createClient, summarizeAudit: receiver } } });
+createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", audits: {}, createClient: services.custom.createClient, summarizeAudit: receiver } } });
 // @ts-expect-error statistics must return real Promise of JSON
-createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", createClient: services.custom.createClient, summarizeAudit: async () => ({ callback() {} }) } } });
+createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", audits: {}, createClient: services.custom.createClient, summarizeAudit: async () => ({ callback() {} }) } } });
 // @ts-expect-error bigint is not JSON
-createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", createClient: services.custom.createClient, summarizeAudit: async () => 1n } } });
+createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", audits: {}, createClient: services.custom.createClient, summarizeAudit: async () => 1n } } });
 rebuildJobResults({ recordDirectory: "/private/synthetic", services });
 rebuildJobResults({ recordDirectory: "/private/synthetic", services: { llm: { summarizeAudit: summarizeLlmAudit }, storage: { summarizeAudit: summarizeStorageAudit }, retired: {} } });
 rebuildJobResults({ recordDirectory: "/private/synthetic", services: {

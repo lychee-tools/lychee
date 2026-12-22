@@ -7,7 +7,7 @@ import { fixture, code } from "../fixtures.ts";
 
 for (const kind of ["getter", "proxy", "undefined", "nonfunction"] as const) test(`statistics member ${kind} rejects synchronously with zero caller callbacks`, async t => {
   const f = await fixture(t); let traps = 0;
-  const definition: Record<string, unknown> = { description: "Synthetic scoped test service.", createClient: async () => ({ async [Symbol.asyncDispose]() {} }) };
+  const definition: Record<string, unknown> = { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ async [Symbol.asyncDispose]() {} }) };
   const trap = () => { traps++; throw new Error("must not execute"); };
   if (kind === "getter") Object.defineProperty(definition, "summarizeAudit", { enumerable: true, get: trap });
   else definition.summarizeAudit = kind === "proxy" ? new Proxy(async () => null, { apply: trap, get: trap, ownKeys: trap }) : kind === "undefined" ? undefined : 3;
@@ -20,7 +20,7 @@ test("capabilities are captured once, with unread/unfrozen metadata and no maint
   const f = await fixture(t); let called = 0, traps = 0, created = 0;
   const trap = () => { traps++; throw new Error("unread metadata"); };
   const metadata = new Proxy({}, { get: trap, ownKeys: trap, getPrototypeOf: trap });
-  const definition = { description: "Synthetic scoped test service.", metadata, self: null as object | null,
+  const definition = { description: "Synthetic scoped test service.", audits: {}, metadata, self: null as object | null,
     createClient: async () => { created++; return { async [Symbol.asyncDispose]() {} }; },
     async summarizeAudit(this: void, records: AsyncIterable<AuditEntry>) { called++; assert.equal(this, undefined); assert.equal(arguments.length, 1); assert.deepEqual(await Array.fromAsync(records), []); return { original: -0 }; },
   };
@@ -46,10 +46,10 @@ test("statistics are sequential in registration order and cannot deliver facts a
   const f = await fixture(t), order: string[] = [];
   let firstInput: AsyncIterable<AuditEntry> | undefined, firstIterator: AsyncIterator<AuditEntry> | undefined;
   const runner = createJobRunner({ recordDirectory: f.directory, services: {
-    first: { description: "Synthetic scoped test service.", createClient: async () => ({ async [Symbol.asyncDispose]() {} }), async summarizeAudit(records) {
+    first: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ async [Symbol.asyncDispose]() {} }), async summarizeAudit(records) {
       firstInput = records; firstIterator = records[Symbol.asyncIterator](); order.push("first"); return 0;
     } },
-    second: { description: "Synthetic scoped test service.", createClient: async () => ({ async [Symbol.asyncDispose]() {} }), async summarizeAudit() {
+    second: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ async [Symbol.asyncDispose]() {} }), async summarizeAudit() {
       assert.throws(() => firstInput![Symbol.asyncIterator](), { code: "CONTEXT_CLOSED" });
       await assert.rejects(firstIterator!.next(), { code: "CONTEXT_CLOSED" }); order.push("second"); return false;
     } },

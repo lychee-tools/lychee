@@ -43,9 +43,9 @@ test("different resources, parameters and result types share approval; failure s
   const label = parametersFixture({ type: "object", properties: { label: { type: "string" } }, required: ["label"], additionalProperties: false });
   const count = parametersFixture({ type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false });
   const services = {
-    labelsAlias: { description: "Synthetic label", operations: { rename: operation("write", "Rename", label, { type: "string" }) },
+    labelsAlias: { description: "Synthetic label", audits: {}, operations: { rename: operation("write", "Rename", label, { type: "string" }) },
       async createClient() { return { rename(input: {label: string}) { binds++; return labels.rename(input); }, async [Symbol.asyncDispose]() {} }; } },
-    totalsAlias: { description: "Synthetic totals", operations: { fail: operation("write", "Fail", count, { type: "number" }), report: operation("write", "Report", count, { type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false }) },
+    totalsAlias: { description: "Synthetic totals", audits: {}, operations: { fail: operation("write", "Fail", count, { type: "number" }), report: operation("write", "Report", count, { type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false }) },
       async createClient() { return { fail(input: {count: number}) { binds++; return totals.fail(input); }, report(input: {count: number}) { binds++; return totals.report(input); }, async [Symbol.asyncDispose]() {} }; } },
   };
   const f = await conversationFixture(t, { ledgerFile: undefined, configureServices: () => services,

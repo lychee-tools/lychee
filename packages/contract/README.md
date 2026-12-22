@@ -19,7 +19,7 @@ An **Operation** describes one string-keyed client method offered for model use.
 
 Use ordinary or null-prototype objects, own enumerable data properties for definitions and string-keyed client methods, and an optional own data-property `[Symbol.asyncDispose]` (which need not be enumerable). The execution party captures an independent snapshot while preserving the original receiver at execution. Symbol lifecycle accessors and inherited disposers are invalid; other symbol client members are unsupported. `defineService` returns the supplied definition unchanged: it checks types, but does not open a client, capture or validate schemas, or add policy. Let `defineService` infer the definition when declaring operations or audit events. An operation is neither a provider wire tool nor an approval.
 
-A Service can describe its [audit events](#service-audit) independently of its operations.
+Every Service declares its [audit events](#declare-audit-events) independently of its operations.
 
 ### Operation schemas
 
@@ -94,7 +94,9 @@ const service = defineService({
 });
 ```
 
-Use `audits: {}` to declare explicitly that there are no events; the callback then accepts no entries. A Service can emit no audits and have no summary, or emit audits without defining `summarizeAudit`. The declaration is optional on Service definitions: omission makes no assertion about emissions and leaves the existing `AuditEntry` or explicitly typed Service audit contract in effect. The concrete definition retains its declaration; `Service<Client, Entry>` is the shared execution interface.
+The `audits` property is required; supply `audits: {}` only when the Service emits no events. Its callback then accepts no entries. A Service can emit audits without defining `summarizeAudit`.
+
+Prefer inference from `defineService`. When explicitly typing a definition, use `Service<Client, typeof audits>` to retain the declaration and derive both callback types from it. `Service<Client>` describes a Service with no events and still requires `audits: {}`.
 
 The declaration describes facts and enables structural type checking. It does not validate runtime values or historical records, change recording or acknowledgement policy, or authorize exposing audit data or descriptions to a model. Keep event and payload checks appropriate to the actual data source, especially when reading historical data. See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) for a read operation that waits for audit acknowledgement before returning.
 

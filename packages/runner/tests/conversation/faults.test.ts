@@ -1,4 +1,5 @@
 import { readArguments } from "./fixtures.ts";
+import { event, number, payload as auditPayload, text } from "../fixtures/audit-events.ts";
 import { outcomeFields } from "./fixture-fields.ts";
 import { jsonObject } from "../record-view.ts";
 import { isToolResult, createConversationRunner, send, stop, subscribe } from "./fixtures.ts";
@@ -137,9 +138,15 @@ for (const mode of ["logical", "write"] as const) test(`admitted service audit a
     });
   }
   const options = injectedOptions(f.options);
+  const faultPayload = auditPayload({ callId: text, value: number }, ["callId", "value"]);
   const runner = createRunner({ ...options, services: {
     chat: options.services.chat,
-    synthetic: { description: "Synthetic scoped test service.", operations: { perform: operation("read", "Perform", noArguments, { type: "number" }) }, async createClient(audit: AuditCallback) {
+    synthetic: { description: "Synthetic scoped test service.", audits: {
+      "fixture.request": event("Started a synthetic operation.", faultPayload),
+      "fixture.inject": event("Attempted the injected recorder fault.", faultPayload),
+      "fixture.marker": event("Reached the side-effect gate.", faultPayload),
+      "fixture.response": event("Finished the synthetic operation.", faultPayload),
+    }, operations: { perform: operation("read", "Perform", noArguments, { type: "number" }) }, async createClient(audit: AuditCallback) {
       async function record(event: string, value: number): Promise<string> {
         try { await audit({ event, payload: { callId: "admitted", value } }); return "ACK"; }
         catch (cause) { if (RunnerError.is(cause)) return cause.code; throw cause; }
@@ -233,7 +240,10 @@ for (const recordingFault of [false, true]) test(`managed write error with ${rec
   const model = modelFixture(t), message = "One output was written; verify the destination before retrying.";
   const callId = "write-one", effects = { created: ["output.txt"] };
   const f = await conversationFixture(t, {
-    configureServices: () => ({ writer: { description: "Synthetic writer", operations: { save: operation("write", "Save", noArguments, { type: "boolean" }) },
+    configureServices: () => ({ writer: { description: "Synthetic writer", audits: {
+      "writer.request": event("Admitted the synthetic write.", auditPayload({ callId: text }, ["callId"])),
+      "writer.response": event("Recorded the synthetic write outcome.", auditPayload({ callId: text, effects: number, count: number }, ["callId", "effects", "count"])),
+    }, operations: { save: operation("write", "Save", noArguments, { type: "boolean" }) },
       async createClient(audit: AuditCallback) {
         return { async save() {
           await audit({ event: "writer.request", payload: { callId } });
@@ -280,7 +290,7 @@ for (const mode of ["synchronous", "asynchronous"] as const) test(`${mode} auxil
   const model = modelFixture(t);
   let factories = 0;
   const f = await conversationFixture(t, {
-    configureServices: () => ({ broken: { description: "Synthetic unavailable service", operations: { lookup: operation("read", "Read", noArguments, { type: "number" }) },
+    configureServices: () => ({ broken: { description: "Synthetic unavailable service", audits: {}, operations: { lookup: operation("read", "Read", noArguments, { type: "number" }) },
       createClient() {
         factories++;
         const cause = new Error(factoryDetail, { cause: new Error("PRIVATE_NESTED_FACTORY_CAUSE") });
@@ -313,10 +323,10 @@ test("an approved write member with a failed factory drains acquired clients and
   let disposals = 0, factories = 0;
   const f = await conversationFixture(t, {
     configureServices: () => ({
-      earlier: { description: "Synthetic earlier service", async createClient(audit: AuditCallback) {
+      earlier: { description: "Synthetic earlier service", audits: { "fixture.disposed": { description: "Disposed the earlier client." } }, async createClient(audit: AuditCallback) {
         return { async [Symbol.asyncDispose]() { disposals++; await audit({ event: "fixture.disposed" }); } };
       } },
-      writer: { description: "Synthetic writer", operations: { save: operation("write", "Save", noArguments, { type: "boolean" }) },
+      writer: { description: "Synthetic writer", audits: {}, operations: { save: operation("write", "Save", noArguments, { type: "boolean" }) },
         async createClient() { factories++; throw new Error(factoryDetail); } },
     }),
   });
@@ -345,7 +355,7 @@ for (const mode of ["stop", "audit"] as const) test(`factory rejection does not 
   const f = await conversationFixture(t, {
     fixtureOperations: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "number" },
       invoke() { assert.fail("Tool must not execute"); } }],
-    configureServices: () => ({ broken: { description: "Synthetic unavailable service", async createClient(audit: AuditCallback) {
+    configureServices: () => ({ broken: { description: "Synthetic unavailable service", audits: { "fixture.request": event("Attempted construction.", auditPayload({ invalid: number }, ["invalid"])) }, async createClient(audit: AuditCallback) {
       entered.resolve(); await release.promise;
       if (mode === "audit") await assert.rejects(audit({ event: "fixture.request", payload: { invalid: Infinity } }), code("INVALID_ARGUMENT"));
       throw new Error(factoryDetail);
@@ -376,10 +386,10 @@ for (const mode of ["factory and cleanup", "validation and cleanup", "validation
     fixtureOperations: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "number" },
       invoke() { assert.fail("Tool must not execute"); } }],
     configureServices: () => ({
-      earlier: { description: "Synthetic acquired client", async createClient() {
+      earlier: { description: "Synthetic acquired client", audits: {}, async createClient() {
         return { async [Symbol.asyncDispose]() { disposals++; if (mode !== "validation only") throw new Error(cleanupDetail); } };
       } },
-      broken: { description: "Synthetic unavailable or invalid client", async createClient() {
+      broken: { description: "Synthetic unavailable or invalid client", audits: {}, async createClient() {
         if (mode === "factory and cleanup") throw new Error(factoryDetail);
         return new Date(0); // Creation succeeds; the returned client fails the plain-object check.
       } },

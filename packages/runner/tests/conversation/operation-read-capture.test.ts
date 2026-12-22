@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { event, number, payload as auditPayload } from "../fixtures/audit-events.ts";
 import { createHash } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { testGuardMs } from "../hang-guard.ts";
@@ -11,7 +12,7 @@ import { answer, conversationFixture, conversationRows, isToolResult, modelFixtu
 async function run(t: TestContext, lookup: (input: { n: number | string }) => unknown, js: string,
   inputSchema: JsonSchemaObject = noArguments, outputSchema: JsonSchemaObject = {}, another: Record<string, Operation> = {}) {
   const model = modelFixture(t);
-  const data = { description: "Synthetic data", operations: { lookup: { description: "Read synthetic data", kind: "read" as const, inputSchema, outputSchema }, ...another },
+  const data = { description: "Synthetic data", audits: {}, operations: { lookup: { description: "Read synthetic data", kind: "read" as const, inputSchema, outputSchema }, ...another },
     async createClient() { return { lookup, other: lookup, async [Symbol.asyncDispose]() {} }; } };
   const f = await conversationFixture(t, { ledgerFile: undefined, configureServices: () => ({ data }) });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "query", data: {
@@ -125,7 +126,10 @@ for (const mode of ["stop", "early return"] as const) test(`Runner-owned CodeMod
     });
   }
   const read = { description: "Synthetic read", kind: "read" as const, inputSchema: noArguments, outputSchema: { type: "integer" } } as const;
-  const data = { description: "Synthetic data", operations: { lookup: read, ready: read }, async createClient(audit: AuditCallback) {
+  const data = { description: "Synthetic data", audits: {
+    "fixture.request": event("Started lookup.", auditPayload({ id: number }, ["id"])),
+    "fixture.response": event("Finished lookup.", auditPayload({ id: number }, ["id"])),
+  }, operations: { lookup: read, ready: read }, async createClient(audit: AuditCallback) {
     return { async lookup() {
       await audit({ event: "fixture.request", payload: { id: 1 } }); entered.resolve();
       await release.promise; await audit({ event: "fixture.response", payload: { id: 1 } }); return 3;

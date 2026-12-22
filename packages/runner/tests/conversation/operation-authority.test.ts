@@ -20,7 +20,7 @@ for (const mismatch of ["none", "callId", "turnSequence", "method", "parameters"
   test(`derived write verifies the live call and rejects mismatched ${mismatch}`, async t => {
     modelFixture(t);
     let creates = 0, effects = 0, disposals = 0;
-    const definition = defineService({ description: "Synthetic writer", operations: { save: write }, async createClient() {
+    const definition = defineService({ description: "Synthetic writer", audits: {}, operations: { save: write }, async createClient() {
       creates++; const client = { save(input: typeof args) { assert.equal(this, client); assert.deepEqual(structuredClone(input), args); effects++; return true; }, async [Symbol.asyncDispose]() { disposals++; } };
       return client;
     } });
@@ -72,7 +72,7 @@ for (const which of ["wrong-binding", "wrong-fingerprint", "invalid-input", "met
   test(`a first ${which} attempt cannot be retried`, async () => {
     let effects = 0;
     const client = { save(input: typeof args) { void input; effects++; throw new Error("Synthetic write failure"); }, async [Symbol.asyncDispose]() {} };
-    const definition = defineService({ description: "Synthetic writer", operations: { save: write }, async createClient() { return client; } });
+    const definition = defineService({ description: "Synthetic writer", audits: {}, operations: { save: write }, async createClient() { return client; } });
     const native = () => capturedFixtureTools({ palette: definition }).tools[0];
     const tool = native(), other = native(), binding = writeBindingFor(tool)!;
     const scope = new WriteInvocation(binding, args, () => {}, async () => {}, async () => {}), context = {} as ToolContext;

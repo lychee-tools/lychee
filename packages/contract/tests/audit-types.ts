@@ -1,4 +1,4 @@
-import { defineService, type AuditCallback, type AuditEntry, type AuditEntryOf, type AuditEvents, type Service } from "@lychee-tools/contract";
+import { defineService, type AuditCallback, type AuditEntryOf, type AuditEvents, type Service } from "@lychee-tools/contract";
 
 const audits = {
   "meter.read": {
@@ -57,7 +57,33 @@ const service = defineService({
 });
 service.audits["meter.read"].payloadSchema.required satisfies readonly ["bytes"];
 service.operations.read.outputSchema.type satisfies "integer";
-service satisfies Service<{ read(request: object): Promise<number> }, MeterEntry>;
+const typed: Service<{ read(request: object): Promise<number> }, typeof audits> = service;
+typed.audits["meter.read"].payloadSchema.required satisfies readonly ["bytes"];
+defineService<object, typeof audits>({
+  description: "An explicitly typed Service.",
+  audits,
+  async createClient(audit) {
+    await audit({ event: "meter.closed" });
+    // @ts-expect-error explicit type arguments do not erase the declared payload
+    await audit({ event: "meter.read" });
+    return {};
+  },
+});
+const exactDefinition: Service<object, typeof audits> = {
+  description: "A structural Service with the same declaration.",
+  audits,
+  async createClient(audit) {
+    await audit({ event: "meter.read", payload: { bytes: 1 } });
+    // @ts-expect-error a Service factory cannot emit an undeclared event
+    await audit({ event: "meter.wrote" });
+    return {};
+  },
+  async summarizeAudit(entries) {
+    for await (const entry of entries) if (entry.event === "meter.read") entry.payload.bytes satisfies number;
+    return null;
+  },
+};
+defineService(exactDefinition);
 
 const silent = defineService({
   description: "A service with no audit events.",
@@ -127,13 +153,27 @@ defineService({
   },
 });
 
-const fromTypedDefinition: Service<object> = { description: "An existing definition", async createClient() { return {}; } };
-defineService(fromTypedDefinition);
-const unlisted = defineService({ description: "No inventory supplied", async createClient(audit) {
-  await audit({ event: "as.before" }); return {};
-}, async summarizeAudit(entries) { entries satisfies AsyncIterable<AuditEntry>; return 0; } });
-
 const programmatic = { description: "A test service", async createClient() { return {}; } };
+// @ts-expect-error a definition must supply an audit declaration
+defineService(programmatic);
+// @ts-expect-error the public Service type also requires an audit declaration
+const missing: Service<object> = programmatic;
+// @ts-expect-error undefined is not an audit declaration
+defineService({ ...programmatic, audits: undefined });
+// @ts-expect-error the public Service type also rejects undefined
+const absent: Service<object> = { ...programmatic, audits: undefined };
+// @ts-expect-error a nonempty declaration cannot be erased by the default Service type
+const erased: Service<object> = { ...programmatic, audits };
+const fromTypedDefinition: Service<object> = {
+  ...programmatic, audits: {},
+  async createClient(audit) {
+    // @ts-expect-error a typed silent Service cannot emit an event
+    await audit({ event: "unexpected" });
+    return {};
+  },
+};
+defineService(fromTypedDefinition);
+void [missing, absent, erased];
 defineService({ ...programmatic,
   // @ts-expect-error event entries need a description
   audits: { ready: { payloadSchema: { type: "object" } } },
@@ -156,6 +196,12 @@ defineService({ ...programmatic, audits: {
   [symbol]: { description: "Ready" },
 } });
 const widened: AuditEvents = audits;
+// @ts-expect-error a widened index signature cannot act as a checked Service declaration
+const open: Service<object, AuditEvents> = { ...programmatic, audits: widened };
+const optional: { ready?: { description: string } } = {};
+// @ts-expect-error the map cannot promise a callback event whose declaration may be missing
+defineService({ ...programmatic, audits: optional });
+void open;
 defineService({ ...programmatic,
   // @ts-expect-error preserve literal names and schemas rather than widening to AuditEvents
   audits: widened,
@@ -177,4 +223,4 @@ defineService({ ...programmatic, audits,
   async summarizeAudit(entries: AsyncIterable<Extract<MeterEntry, { event: "meter.read" }>>) { void entries; return 0; },
 });
 
-void silent; void unlisted;
+void silent;

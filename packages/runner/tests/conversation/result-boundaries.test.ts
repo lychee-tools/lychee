@@ -1,4 +1,5 @@
 import { recordsJsonl } from "../record-view.ts";
+import { event, number, payload as auditPayload, text } from "../fixtures/audit-events.ts";
 import { getSummary } from "./fixtures.ts";
 /** Strict derived format: invalid summaries fail without raw fallback or implicit repair; rebuild is explicit. */
 import assert from "node:assert/strict";
@@ -7,8 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { hangGuardMs } from "../hang-guard.ts";
-import { defineService, type AuditCallback, type ChatModel } from "@lychee-tools/contract";
-import type { FixtureChatAuditEntry } from "../fixtures/chat.ts";
+import { defineService, type AuditCallback, type AuditEntryOf, type ChatModel } from "@lychee-tools/contract";
+import { chatFailure, chatRequest, chatSuccess } from "../fixtures/chat.ts";
 import { summarizeChatAudit } from "../fixtures/usage.ts";
 import { createConversationReader, createConversationRunner, rebuildConversationResults, type ConversationRecord } from "../../index.ts";
 import { conversationTesting } from "../../conversation/runner.ts";
@@ -119,11 +120,22 @@ test("live invalid chat usage preserves completed raw turns and blocks subsequen
   const good = { inputTokens: 5, outputTokens: 2, cacheReadTokens: 1, cacheWriteTokens: 2, reasoningTokens: 2 };
   const bad = { ...good, cacheWriteTokens: 100 };
   const extension = { samples: [null, { text: "Offline", signed: -0 }] };
-  type Entry = FixtureChatAuditEntry & { payload: { extension: typeof extension } };
+  const extensionFields = { extension: auditPayload({ samples: { type: "array", items: { anyOf: [
+    { type: "null" }, auditPayload({ text, signed: number }, ["text", "signed"]),
+  ] } } }, ["samples"]) };
+  const boundaryAudits = {
+    "chat.request": event("Started a scripted call with extension evidence.",
+      auditPayload({ ...chatRequest.properties, ...extensionFields }, [...chatRequest.required, "extension"])),
+    "chat.response": event("Finished a scripted call with extension evidence.", { anyOf: [
+      auditPayload({ ...chatSuccess.properties, ...extensionFields }, [...chatSuccess.required, "extension"]),
+      auditPayload({ ...chatFailure.properties, ...extensionFields }, [...chatFailure.required, "extension"]),
+    ] }),
+  };
+  type Entry = AuditEntryOf<typeof boundaryAudits>;
   let attempts = 0;
   const reduced: string[] = [], rejected: unknown[] = [];
   const chat = defineService({
-    description: "Synthetic chat with one invalid provider report",
+    description: "Synthetic chat with one invalid provider report", audits: boundaryAudits,
     async summarizeAudit(entries: AsyncIterable<Entry>) {
       const native = await Array.fromAsync(entries);
       assert.equal(native.length, 2);

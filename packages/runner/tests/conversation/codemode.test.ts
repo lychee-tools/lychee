@@ -20,7 +20,7 @@ function context(clients: Record<string, object> = {}) {
   return { scope, controller, logs };
 }
 function service(lookup: (input: never) => unknown, input: JsonSchemaObject = noArguments, output: JsonSchemaObject = {}) {
-  return { description: "Synthetic data query", operations: { lookup: operation("read", "Read synthetic data", input, output) },
+  return { description: "Synthetic data query", audits: {}, operations: { lookup: operation("read", "Read synthetic data", input, output) },
     async createClient() { return { lookup, async [Symbol.asyncDispose]() {} }; } };
 }
 function setup(lookup: (input: never) => unknown, input?: JsonSchemaObject, output?: JsonSchemaObject) {

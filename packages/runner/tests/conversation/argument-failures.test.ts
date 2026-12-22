@@ -69,7 +69,7 @@ test("invalid native write and CodeMode script do not bind services or gain a pr
   const replace=t.mock.method(llmClient,"create",(...args:Parameters<typeof actual>)=>{auxiliaryFactories++;return Reflect.apply(actual,undefined,args);});
   const seen:unknown[]=[];
   const f=await conversationFixture(t,{ configureServices: services => ({ ...services, probe: {
-    description: "Synthetic probe", operations: { read: operation("read", "Read", noArguments, {type:"boolean"}) },
+    description: "Synthetic probe", audits: {}, operations: { read: operation("read", "Read", noArguments, {type:"boolean"}) },
     async createClient() { return { read() { bindings++; return true; }, async [Symbol.asyncDispose]() {} }; },
   } }), fixtureOperations:[write(input=>{seen.push(input);return true;})]});
   model.reply=()=>model.calls.length===1?{status:"completed",output:[call("invalid-write"),call("invalid-code",{code:1},"run_code")]}

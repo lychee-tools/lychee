@@ -321,14 +321,15 @@ test("Static inference fixes payloads by type and operation, including forbidden
   const file = resolve(import.meta.dirname, "__run_record_types__.ts");
   const code = `
 import { createJobRunner, type JobRecord, type ServiceDefinitions } from '../index.ts';
-import type { AuditCallback } from '@lychee-tools/contract';
+import type { AuditCallback, Service } from '@lychee-tools/contract';
 import type { ConversationRecord, conversationRecordSchema } from '../index.ts';
 import type { SchemaValue } from '@lychee-tools/contract';
 import type { jobRecordEnvelopeSchema } from '../job/record-schema.ts';
 import type { ChatAuditEntry } from '@lychee-tools/contract';
 type RunRecord = JobRecord | ConversationRecord;
 declare const entry: RunRecord;
-type Custom = { alias: { description: string; createClient(audit: AuditCallback<{event: 'count.read'}>): Promise<{[Symbol.asyncDispose](): Promise<void>}> } };
+type Custom = { alias: { description: string; audits: { 'count.read': { description: string } };
+  createClient(audit: AuditCallback<{event: 'count.read'}>): Promise<{[Symbol.asyncDispose](): Promise<void>}> } };
 declare const custom: JobRecord<Custom> | ConversationRecord<Custom>;
 if (custom.type === 'service.audit' && custom.service === 'alias') {
   custom.service satisfies 'alias'; custom.event satisfies 'count.read';
@@ -388,10 +389,14 @@ type ChatWire = { type: 'service.audit'; service: 'chat'; conversationId: string
 type EmptyConversationKeepsOnlyChat = Assert<EmptyConversationAudit extends ChatWire ? true : false>;
 type EmptyConversationKeepsAllChat = Assert<ChatWire extends EmptyConversationAudit ? true : false>;
 
-type LeftEntry = { event: 'left.call'; payload: { count: number } };
-type RightEntry = { event: 'right.call'; payload: { name: string } };
-declare const left: { description: string; createClient(audit: AuditCallback<LeftEntry>): Promise<{ [Symbol.asyncDispose](): Promise<void> }> };
-declare const right: { description: string; createClient(audit: AuditCallback<RightEntry>): Promise<{ [Symbol.asyncDispose](): Promise<void> }> };
+const leftAudits = { 'left.call': { description: 'Read the count.', payloadSchema: {
+  type: 'object', properties: { count: { type: 'number' } }, required: ['count'],
+} } } as const;
+const rightAudits = { 'right.call': { description: 'Read the name.', payloadSchema: {
+  type: 'object', properties: { name: { type: 'string' } }, required: ['name'],
+} } } as const;
+declare const left: Service<AsyncDisposable, typeof leftAudits>;
+declare const right: Service<AsyncDisposable, typeof rightAudits>;
 type Choices = { left: typeof left } | { right: typeof right };
 declare const choices: Choices;
 createJobRunner({ services: choices, recordDirectory: '/synthetic' });

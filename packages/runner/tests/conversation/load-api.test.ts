@@ -14,7 +14,7 @@ import { answer, conversationFixture, createConversationRunner, modelFixture, no
 const context = {} as ToolContext;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value));
 function service() {
-  return { description: "Inspect host-selected synthetic records; no persistence.", operations: {
+  return { description: "Inspect host-selected synthetic records; no persistence.", audits: {}, operations: {
     inspect: operation("read", "PRIVATE_DECLARATION_PURPOSE", {
       type: "object", properties: { node: { $ref: "#/$defs/node" } }, required: ["node"], additionalProperties: false,
       $defs: { node: { type: "object", description: "Complete recursive node purpose", properties: {
@@ -101,7 +101,7 @@ test("execution before load and restart use the fixed inventory; documentation i
   const model = modelFixture(t);
   let executions = 0, creates = 0;
   const ready = service().operations.ready;
-  const recordsAlias = { description: "Synthetic records", operations: { ready },
+  const recordsAlias = { description: "Synthetic records", audits: {}, operations: { ready },
     async createClient() { creates++; return { ready() { executions++; return 7; }, async [Symbol.asyncDispose]() {} }; } };
   const f = await conversationFixture(t, { configureServices: () => ({ recordsAlias }) });
   model.reply = () => {

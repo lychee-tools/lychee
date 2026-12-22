@@ -1,10 +1,19 @@
 /** Synthetic data boundary for Runner tests that need distinct read-only dependency scopes. */
 import { randomUUID } from "node:crypto";
-import type { AuditCallback, JsonValue } from "@lychee-tools/contract";
+import { event, payload as auditPayload, text } from "./audit-events.ts";
+import type { AuditCallback, AuditEntryOf } from "@lychee-tools/contract";
 import { fakeClient } from "./disposable.ts";
-export type LedgerAuditEntry = { event: "ledger.request" | "ledger.response"; payload: { callId: string; operation: string; request?: { arguments: JsonValue[] }; response?: { status: string; result: JsonValue } } };
+const request = auditPayload({ arguments: { type: "array", items: {} } }, ["arguments"]);
+const ledgerCall = { callId: text, operation: text, request };
+export const ledgerAudits = {
+  "ledger.request": event("Prepared a synthetic arithmetic call.", auditPayload(ledgerCall, ["callId", "operation", "request"])),
+  "ledger.response": event("Finished a synthetic arithmetic call.", auditPayload({
+    ...ledgerCall, response: auditPayload({ status: { const: "completed" }, result: text }, ["status", "result"]),
+  }, ["callId", "operation", "request", "response"])),
+};
+export type LedgerAuditEntry = AuditEntryOf<typeof ledgerAudits>;
 export function createLedgerService() {
-  return { description: "Synthetic arithmetic", operations: { sumAmounts: {
+  return { description: "Synthetic arithmetic", audits: ledgerAudits, operations: { sumAmounts: {
     kind: "read" as const, description: "Add a list of numbers", inputSchema: { type: "object", required: ["amounts"], properties: { amounts: { type: "array", items: { type: "number" } } }, additionalProperties: false } as const, outputSchema: { type: "string" } as const,
   } }, async createClient(audit: AuditCallback<LedgerAuditEntry>) {
     return fakeClient({ async sumAmounts({ amounts }: { amounts: number[] }) {
