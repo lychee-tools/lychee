@@ -1,7 +1,8 @@
 import { parametersFixture } from "./operation-fixtures.ts";
 import type { JSONSchema7 as ParametersSchema } from "json-schema";
 import { sandboxTool } from "./operation-fixtures.ts";
-import { capturedFixtureTools, createConversationRunner, send, submitDecision, answer, conversationFixture, modelFixture, until } from "./fixtures.ts";
+import { createConversationReader } from "../../index.ts";
+import { capturedFixtureTools, send, submitDecision, answer, conversationFixture, modelFixture, until } from "./fixtures.ts";
 /** Native tools and nested methods compile business schemas after safe capture. */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -132,11 +133,12 @@ test("TypeBox construction annotations remain safe while results retain full dom
 
 test("live calls reuse registration validators, with zero historical compilation or value checks", async t => {
   const model = modelFixture(t), compile = Ajv.prototype.compile;
-  let compilations = 0, argumentChecks = 0, resultChecks = 0, executions = 0;
+  let compilations = 0, checks = 0, argumentChecks = 0, resultChecks = 0, executions = 0;
   t.mock.method(Ajv.prototype, "compile", function(this: Ajv, schema: Parameters<typeof compile>[0]) {
     compilations++;
     const validate = Reflect.apply(compile, this, [schema]);
     return new Proxy(validate, { apply(target, receiver, args) {
+      checks++;
       if (typeof schema === "object" && schema !== null && "description" in schema) {
         if (schema.description === "argument counter") argumentChecks++;
         if (schema.description === "result counter") resultChecks++;
@@ -147,23 +149,24 @@ test("live calls reuse registration validators, with zero historical compilation
   const parameters = { ...noArguments, description: "argument counter" };
   const f = await conversationFixture(t, { configureServices: () => ({}), fixtureOperations: [{ name: "save", description: "Save", parameters,
     resultSchema: { type: "boolean", description: "result counter" }, kind: "write", invoke() { executions++; return true; } }] });
-  assert.equal(compilations, 4, "operation and model declaration validators compile only at registration");
+  assert.equal(compilations, 6, "operation, model tool and Chat audit validators compile only at registration");
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [
     { type: "tool.request", callId: "invalid", data: { name: "fixture_save", arguments: { extra: true } } },
     { type: "tool.request", callId: "valid-full", data: { name: "fixture_save", arguments: {} } },
   ] } : answer();
   const { runId } = await send(f.runner, { text: "Synthetic once-only validation" });
   await until(f.runner, runId, v => v.messages.some(m => m.type === "tool.response" && m.callId === "invalid"));
-  assert.equal(argumentChecks, 2); assert.equal(compilations, 4); assert.equal(executions, 0);
+  assert.equal(argumentChecks, 2); assert.equal(compilations, 6); assert.equal(executions, 0);
   await submitDecision(f.runner, runId, { callIds: ["valid-full"], decision: "approve" });
   await until(f.runner, runId, v => v.status === "idle");
-  assert.equal(executions, 1); assert.equal(argumentChecks, 3); assert.equal(resultChecks, 2); assert.equal(compilations, 4);
-  const reader = createConversationRunner({ ...f.options, fixtureOperations: [] });
+  assert.equal(executions, 1); assert.equal(argumentChecks, 3); assert.equal(resultChecks, 2); assert.equal(compilations, 6);
+  const checksBeforeReplay = checks;
+  const reader = createConversationReader({ recordDirectory: f.recordDirectory });
   const handle = await reader.getConversation({ conversationId: runId }); assert.ok(handle);
   const controller = new AbortController();
   try { for await (const row of handle.subscribeRecords({ signal: controller.signal })) if ((row.type === "turn.end" && row.status === "completed")) break; }
   finally { controller.abort(); }
-  assert.equal(argumentChecks, 3); assert.equal(resultChecks, 2); assert.equal(compilations, 4);
+  assert.equal(checks, checksBeforeReplay); assert.equal(compilations, 6);
 });
 
 test("every Code Tool requires title/code, while title length and emptiness remain generation guidance", () => {

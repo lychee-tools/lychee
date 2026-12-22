@@ -242,7 +242,7 @@ for (const recordingFault of [false, true]) test(`managed write error with ${rec
   const f = await conversationFixture(t, {
     configureServices: () => ({ writer: { description: "Synthetic writer", audits: {
       "writer.request": event("Admitted the synthetic write.", auditPayload({ callId: text }, ["callId"])),
-      "writer.response": event("Recorded the synthetic write outcome.", auditPayload({ callId: text, effects: number, count: number }, ["callId", "effects", "count"])),
+      "writer.response": event("Recorded the synthetic write outcome.", auditPayload({ callId: text, effects: auditPayload({ created: { type: "array", items: text } }, ["created"]), count: number }, ["callId", "effects", "count"])),
     }, operations: { save: operation("write", "Save", noArguments, { type: "boolean" }) },
       async createClient(audit: AuditCallback) {
         return { async save() {

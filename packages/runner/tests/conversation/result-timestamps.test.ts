@@ -14,7 +14,7 @@ import { readConversation } from "../../conversation/files.ts";
 import { conversationTesting } from "../../conversation/runner.ts";
 import { readConversationResults, replaceConversationResults, type ConversationResultLine } from "../../conversation/result-files.ts";
 import { code } from "../fixtures.ts";
-import { createConversationRunner, stage2Services, conversationFixture, modelFixture } from "./fixtures.ts";
+import { createConversationRunner, stage2AuditServices, stage2Services, conversationFixture, modelFixture } from "./fixtures.ts";
 
 const conversationId = "r00000001", milliseconds = "2026-01-01T00:00:00.000Z", seconds = "2026-01-01T00:00:00Z";
 const canonical = (at: string) => new Date(at).toISOString();
@@ -58,7 +58,7 @@ for (const [name, infoAt, startedAt, endedAt, outcome] of [
 ]) test(`public rebuild and strict queries normalize ${name} without changing any raw bytes`, async t => {
   const rows = source(infoAt, startedAt, endedAt, outcome), f = await saved(t, rows, name === "all seconds" ? '{"residual":' : "");
   if (name.startsWith("minimal")) assert.equal(rows.length, 4);
-  const scan = await readConversation(f.path, conversationId, { services: stage2Services }); assert.equal(scan.state.sequence, rows.length); assert.equal(scan.firstTurnSummaryFault, undefined);
+  const scan = await readConversation(f.path, conversationId, { services: stage2AuditServices }); assert.equal(scan.state.sequence, rows.length); assert.equal(scan.firstTurnSummaryFault, undefined);
   assert.equal(scan.state.createdAt, infoAt); // State/source facts retain their own representation.
   await f.runner.rebuildConversationResults();
   const published = await readConversationResults(f.root, conversationId), header = published[0], result = published[1];
@@ -144,7 +144,7 @@ test("replacement rejects invalid derived schema/identity/order/statistics witho
 for (const corruption of ["schema", "identity", "order", "statistics"] as const) test(`public rebuild rejects illegal derived ${corruption} before publication`, async t => {
   const f = await twoResults(t), observe = ConversationState.prototype.observe;
   const services = corruption === "statistics"
-    ? { ...stage2Services, llm: { async summarizeAudit() { return Infinity; } } }
+    ? { ...stage2Services, llm: { ...stage2Services.llm, async summarizeAudit() { return Infinity; } } }
     : stage2Services;
   if (corruption !== "statistics") t.mock.method(ConversationState.prototype, "observe", function (this: ConversationState, ...args: Parameters<typeof observe>) {
     const turn = observe.apply(this, args);

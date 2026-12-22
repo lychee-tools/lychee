@@ -34,10 +34,10 @@ test("capabilities are captured once, with unread/unfrozen metadata and no maint
   assert.equal(called, 1); assert.equal(created, 1); assert.equal(traps, 0); assert.equal(Object.isFrozen(definition), false);
   const factoryProxy = new Proxy(async () => { throw new Error("never called"); }, { get: trap, getPrototypeOf: trap, apply: trap });
   await rebuildJobResults({ recordDirectory: f.directory, services: {
-    custom: { description: "Synthetic scoped test service.", createClient: factoryProxy, summarizeAudit: captured, metadata },
-    retired: { description: "Synthetic scoped test service.", metadata, get createClient(): unknown { return trap(); } },
-    opaque: { description: "Synthetic scoped test service.", createClient: metadata, otherMetadata: metadata },
-    declared: { metadata },
+    custom: { audits: {}, description: "Synthetic scoped test service.", createClient: factoryProxy, summarizeAudit: captured, metadata },
+    retired: { audits: {}, description: "Synthetic scoped test service.", metadata, get createClient(): unknown { return trap(); } },
+    opaque: { audits: {}, description: "Synthetic scoped test service.", createClient: metadata, otherMetadata: metadata },
+    declared: { audits: {}, metadata },
   } });
   assert.equal(called, 2); assert.equal(created, 1); assert.equal(traps, 0); assert.deepEqual(await runner.getRunResult(run.runId), run);
 });

@@ -1,6 +1,5 @@
 /** Capture and validate explicit tool contracts for conversation and nested code calls. */
-import Ajv from "ajv";
-import addFormats from "ajv-formats";
+import { compileBusinessSchema } from "../business-schema.ts";
 import { schemaToType, type CodemodeJsonSchema } from "@earendil-works/pi-codemode";
 import { compileSchema } from "../compile-schema.ts";
 import { chatParameterLimits, type ChatFunctionTool } from "@lychee-tools/contract";
@@ -12,8 +11,6 @@ import { argument } from "../value.ts";
 import { conversationJson, freezeJson } from "./json.ts";
 export { freezeJson } from "./json.ts";
 import { writeBindingFor } from "./write-binding.ts";
-import { jsonEquality } from "./schema-equality.ts";
-import { assertBusinessReferences } from "./business-schema.ts";
 import type { DerivedTool } from "./tool-types.ts";
 import type { ConversationToolResult } from "./contracts.ts";
 
@@ -52,11 +49,7 @@ function matchingBranch(schema: JsonSchema, value: unknown, schemaPath: string, 
 type ToolSchemaValidator = ((value: unknown) => boolean) & { issue(value: unknown): string | undefined };
 export function compileToolSchema(schema: JsonSchema, businessParameters = false): ToolSchemaValidator {
   try {
-    if (Object.hasOwn(schema, "$async")) throw new Error("Async schema");
-    const ajv = new Ajv({ strict: true, ownProperties: true, coerceTypes: false, useDefaults: false, removeAdditional: false });
-    addFormats(ajv); jsonEquality(ajv);
-    if (businessParameters) assertBusinessReferences(schema, ajv);
-    const validate = ajv.compile(schema);
+    const validate = compileBusinessSchema(schema, businessParameters);
     return Object.assign((value: unknown) => validate(value) === true, {
       issue(value: unknown): string | undefined {
         if (validate(value) === true) return undefined;

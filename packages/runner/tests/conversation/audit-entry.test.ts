@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ConversationExecution } from "../../conversation/execute.ts";
 import { RunnerError } from "../../index.ts";
+import { event } from "../fixtures/audit-events.ts";
 import { jsonObject } from "../record-view.ts";
 import { conversationFixture, conversationRows, modelFixture, until } from "./fixtures.ts";
 
@@ -38,7 +39,7 @@ const auxiliaryPayloads = [
   ["nested object", { payload: { callId: "aux", nested: [null, { answer: -0 }] } }],
 ] as const;
 
-for (const [name, fields] of auxiliaryPayloads) test(`Conversation records an optional object payload (${name})`, async t => {
+for (const [name, fields] of auxiliaryPayloads) test(`Conversation records a declared event with or without a payload (${name})`, async t => {
   modelFixture(t);
   const forward = ConversationExecution.prototype.audit;
   t.mock.method(ConversationExecution.prototype, "audit", async function (this: ConversationExecution, ...args: Parameters<typeof forward>) {
@@ -47,14 +48,18 @@ for (const [name, fields] of auxiliaryPayloads) test(`Conversation records an op
     }
     return Reflect.apply(forward, this, args);
   });
-  const { runner, recordDirectory } = await conversationFixture(t);
+  const payload = "payload" in fields ? fields.payload : undefined;
+  const { runner, recordDirectory } = await conversationFixture(t, { configureServices: () => ({ receipts: {
+    description: "Synthetic evidence source",
+    audits: { "fixture.response": payload === undefined ? { description: "Recorded a marker." } : event("Recorded test data.", { const: payload }) },
+    async createClient() { return {}; },
+  } }) });
   const handle = await runner.createConversation();
   await handle.sendMessage({ text: "synthetic message" });
   await until(runner, handle.conversationId, state => state.status === "idle");
   const rows = await conversationRows(recordDirectory, handle.conversationId);
   const auxiliary = rows.filter(row => row.type === "service.audit").filter(row => row.service !== "chat"), terminal = rows.at(-1);
   assert.equal(auxiliary.length, 1); assert.equal(auxiliary[0].event, "fixture.response");
-  const payload = "payload" in fields ? fields.payload : undefined;
   assert.equal(Object.hasOwn(auxiliary[0], "payload"), payload !== undefined);
   assert.deepEqual(auxiliary[0].payload, payload);
   assert.ok(terminal?.type === "turn.end" && terminal.status === "completed");

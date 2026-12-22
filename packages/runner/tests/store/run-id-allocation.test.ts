@@ -9,7 +9,7 @@ import { conversationTesting } from "../../conversation/runner.ts";
 import { io } from "../../store/files.ts";
 import { runIdEntropy, RUN_ID_ALPHABET, RUN_ID_ATTEMPTS } from "../../store/ids.ts";
 import { code, fixture, job, rawRecords, saveRun } from "../fixtures.ts";
-import { createConversationRunner, stage2Services } from "../conversation/fixtures.ts";
+import { createConversationRunner, stage2AuditServices } from "../conversation/fixtures.ts";
 import { ConversationFile } from "../../conversation/files.ts";
 import { Writer } from "../../job/writer.ts";
 
@@ -100,7 +100,7 @@ test("Conversation publication refuses a final name that already exists and leav
   const root = await realpath(await mkdtemp(join(tmpdir(), "run-id-conversation-"))); t.after(() => rm(root, { recursive: true, force: true }));
   const folder = join(root, "conversations"), foreign = join(folder, "r11111111.jsonl");
   await mkdir(folder, { mode: 0o700 }); await writeFile(foreign, "FOREIGN\n", { mode: 0o600 });
-  await assert.rejects(ConversationFile.create(root, "r11111111", async () => {}, stage2Services), code("IO_FAILED"));
+  await assert.rejects(ConversationFile.create(root, "r11111111", async () => {}, stage2AuditServices), code("IO_FAILED"));
   assert.equal(await readFile(foreign, "utf8"), "FOREIGN\n");
   assert.deepEqual(await readdir(folder), ["r11111111.jsonl"]);
 });

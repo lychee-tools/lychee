@@ -14,6 +14,7 @@ import { checkCapturedJobRecordEnvelope, type JobRecord } from "./record-schema.
 import type { AuditEntry, JsonValue } from "@lychee-tools/contract";
 import type { LogPayload } from "../types.ts";
 import { captureAuditEntry } from "../audit.ts";
+import { validateAudit, type AuditValidator } from "../audit-definitions.ts";
 
 type Payload<Entry = JobRecord> = Entry extends JobRecord ? Omit<Entry, "runId" | "sequence" | "at"> : never;
 
@@ -49,14 +50,17 @@ export class Writer {
     } catch (cause) { throw RunnerError.is(cause) ? cause : error("IO_FAILED", "identity", cause); }
   }
   async verifySource(): Promise<void> { await this.verifyFile(this.published); }
-  private encode(payload: unknown): Buffer {
+  private encode(payload: unknown, validate?: AuditValidator): Buffer {
     const captured = copyJson(properties(payload, ["type", "jobId", "status", "errorCode", "errorMessage", "level", "event", "payload", "service"]));
     argument(object(captured));
     const sequence = this.sequence + 1;
     const record: unknown = Object.assign(Object.create(null), captured, { runId: this.runId, sequence, at: clock.now() });
     argument(checkCapturedJobRecordEnvelope(record));
     argument(!this.ended && (sequence === 1 ? record.type === "job.start" : record.type !== "job.start"));
-    if (record.type === "service.audit" && this.recordingFailure && !this.facts.hasCall(record)) throw this.recordingFailure;
+    if (record.type === "service.audit") {
+      validateAudit(validate, record, "INVALID_ARGUMENT");
+      if (this.recordingFailure && !this.facts.hasCall(record)) throw this.recordingFailure;
+    }
     const bytes = Buffer.from(`${stringifyJson(record)}\n`);
     argument(bytes.length <= 100_000_001);
     if (record.type === "service.audit") this.facts.observe(record);
@@ -150,14 +154,13 @@ export class Writer {
     }
   }
   /** Full library records, including their callId and nested type fields, remain in payload. */
-  audit(service: string, entry: AuditEntry): Promise<void> {
-    argument(typeof service === "string" && service.isWellFormed() && arguments.length === 2);
-    return this.write({ type: "service.audit", service, ...captureAuditEntry(entry) });
+  audit(service: string, entry: AuditEntry, validate: AuditValidator): Promise<void> {
+    return this.write({ type: "service.audit", service, ...captureAuditEntry(entry) }, validate);
   }
   /** Internal lifecycle writes remain available after closing the job context. */
   append(payload: Payload): Promise<void> { return this.write(payload); }
-  private write(payload: unknown): Promise<void> {
-    const bytes = this.encode(payload);
+  private write(payload: unknown, validate?: AuditValidator): Promise<void> {
+    const bytes = this.encode(payload, validate);
     const promise = this.tail.then(async () => {
       if (this.ioFailure) throw this.ioFailure;
       try {

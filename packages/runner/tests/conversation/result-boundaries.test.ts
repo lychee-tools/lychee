@@ -219,7 +219,7 @@ test("live invalid chat usage preserves completed raw turns and blocks subsequen
     assert.deepEqual(payload.extension, extension);
   }
   assert.equal((await cold.getSummary()).runCount, 1);
-  await assert.rejects(rebuildConversationResults({ recordDirectory, services: { chat: { summarizeAudit: summarizeChatAudit } } }),
+  await assert.rejects(rebuildConversationResults({ recordDirectory, services: { chat: { audits: boundaryAudits, summarizeAudit: summarizeChatAudit } } }),
     { code: "INVALID_DATA", phase: "conversation.summary_usage" });
   assert.deepEqual(await readFile(rawPath), raw);
   assert.deepEqual(await readFile(publishedPath), published);

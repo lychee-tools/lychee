@@ -14,6 +14,7 @@ import { stringifyJson } from "../json.ts";
 import { ConversationState, type ConversationPayload, type ToolArgumentAdmission } from "./state.ts";
 import { captureSignal, isAborted } from "../signal.ts";
 import { appendConversationResults, conversationResultHeader, resultDiagnostic, type ConversationResultLine } from "./result-files.ts";
+import { validateAudit } from "../audit-definitions.ts";
 import { summarizeTurn, type TurnSummaryInput } from "./turn-summary.ts";
 import type { CapturedAuditServices } from "../service-definitions.ts";
 import type { ConversationRunResult } from "./types.ts";
@@ -74,8 +75,8 @@ export async function readConversation(path: string, conversationId: string,
       try { value = conversationJson(JSON.parse(line.text), maxRecordLineBytes, "INVALID_DATA", recordTree); }
       catch (cause) { throw error("INVALID_DATA", "conversation.records", cause); }
       if (!checkCapturedConversationRecord(value)) throw error("INVALID_DATA", "conversation.records");
-      if (collectResults && value.type === "service.audit" && !Object.hasOwn(services, value.service)) {
-        throw error("INVALID_DATA", "conversation.records");
+      if (collectResults && value.type === "service.audit") {
+        validateAudit(Object.hasOwn(services, value.service) ? services[value.service].validateAudit : undefined, value, "INVALID_DATA");
       }
       const completed = state.observe(value); bytes = line.endOffset;
       if (collectResults && state.sequence === 1) results.push(conversationResultHeader(conversationId, state.createdAt));
@@ -224,6 +225,9 @@ export class ConversationFile {
           { conversationId: next.conversationId, sequence: next.sequence + 1, at: clock.now() });
         checkEnvelopeNodes(value);
         if (!checkCapturedConversationRecord(value)) throw error("INVALID_ARGUMENT", "conversation.append");
+        if (value.type === "service.audit") {
+          validateAudit(Object.hasOwn(this.services, value.service) ? this.services[value.service].validateAudit : undefined, value, "INVALID_ARGUMENT");
+        }
         if (value.type === "tool.request") proposed.add(value.callId);
         serialized.push(serializeRecord(value)); rows.push(value);
         const turn = next.observe(value, { live: true, toolAdmissions });

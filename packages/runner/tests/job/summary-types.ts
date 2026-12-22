@@ -127,13 +127,15 @@ createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { desc
 // @ts-expect-error bigint is not JSON
 createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", audits: {}, createClient: services.custom.createClient, summarizeAudit: async () => 1n } } });
 rebuildJobResults({ recordDirectory: "/private/synthetic", services });
-rebuildJobResults({ recordDirectory: "/private/synthetic", services: { llm: { summarizeAudit: summarizeLlmAudit }, storage: { summarizeAudit: summarizeStorageAudit }, retired: {} } });
+// @ts-expect-error a standalone source must declare its events even without a reducer
+rebuildJobResults({ recordDirectory: "/private/synthetic", services: { retired: {} } });
+rebuildJobResults({ recordDirectory: "/private/synthetic", services: { llm: { audits: services.llm.audits, summarizeAudit: summarizeLlmAudit }, storage: { audits: services.storage.audits, summarizeAudit: summarizeStorageAudit }, retired: { audits: {} } } });
 rebuildJobResults({ recordDirectory: "/private/synthetic", services: {
-  retired: { description: "Synthetic scoped test service.", metadata: new Proxy({}, {}), get createClient(): unknown { throw new Error("unread"); } },
-  opaque: { metadata: 3 },
-  counted: { description: "Synthetic scoped test service.", createClient: 42, async summarizeAudit(records: AsyncIterable<AuditEntry>) { for await (const fact of records) fact.event satisfies string; return 0; } },
+  retired: { audits: {}, description: "Synthetic scoped test service.", metadata: new Proxy({}, {}), get createClient(): unknown { throw new Error("unread"); } },
+  opaque: { audits: {}, metadata: 3 },
+  counted: { audits: {}, description: "Synthetic scoped test service.", createClient: 42, async summarizeAudit(records: AsyncIterable<AuditEntry>) { for await (const fact of records) fact.event satisfies string; return 0; } },
 } });
 // @ts-expect-error maintenance ignores createClient but still type-checks present statistics
-rebuildJobResults({ recordDirectory: "/private/synthetic", services: { malformed: { description: "Synthetic scoped test service.", createClient: 42, summarizeAudit: 3 } } });
+rebuildJobResults({ recordDirectory: "/private/synthetic", services: { malformed: { description: "Synthetic scoped test service.", audits: {}, createClient: 42, summarizeAudit: 3 } } });
 // @ts-expect-error maintenance statistics cannot require a receiver even beside arbitrary metadata
-rebuildJobResults({ recordDirectory: "/private/synthetic", services: { malformed: { description: "Synthetic scoped test service.", createClient: 42, summarizeAudit: receiver } } });
+rebuildJobResults({ recordDirectory: "/private/synthetic", services: { malformed: { description: "Synthetic scoped test service.", audits: {}, createClient: 42, summarizeAudit: receiver } } });

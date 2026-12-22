@@ -5,10 +5,7 @@ import type { JsonValue, SummarizeAudit } from "@lychee-tools/contract";
 /** Runtime clients own disposal; dependency keys remain project-defined. */
 export type JobClients = Readonly<Record<string, object>>;
 /** Maintenance definitions may contain arbitrary unread metadata, including createClient. */
-export type AuditSummaryServices = Readonly<Record<string, object | undefined>>;
-type AuditSummaryMembers<T extends AuditSummaryServices> = {
-  readonly [K in keyof T]: "summarizeAudit" extends keyof NonNullable<T[K]> ? AuditSummaryService : unknown;
-};
+export type AuditSummaryServices = Readonly<Record<string, AuditSummaryService | undefined>>;
 export type ClientsOf<T extends ServiceDefinitions> = { readonly [K in keyof T]: Awaited<ReturnType<NonNullable<T[K]>["createClient"]>> };
 export type SummaryOf<T extends AuditSummaryServices> = [string, ServiceDefinitions] extends [keyof T, T] ? JobRunSummary : {
   readonly [K in keyof T as NonNullable<T[K]> extends { readonly summarizeAudit: SummarizeAudit<JsonValue, never> } ? K : never]:
@@ -19,10 +16,10 @@ export interface Job<TClients extends JobClients = Record<never, never>> {
   // Function property deliberately enforces contravariance (method parameters are bivariant).
   readonly execute: (this: void, services: Readonly<TClients>, logger: Logger) => Promise<void>;
 }
-/** Only pure audit statistics are captured; client factories are ignored. */
+/** Only audit declarations and pure statistics are captured; client factories are ignored. */
 export type RebuildJobResultsInput<TServices extends AuditSummaryServices = AuditSummaryServices> = {
   recordDirectory: string;
-  services: TServices & AuditSummaryMembers<TServices> & Readonly<Record<string, AuditSummaryService | object | undefined>>;
+  services: TServices;
 };
 
 export interface TimeRange { from?: string; to?: string }

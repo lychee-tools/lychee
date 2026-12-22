@@ -82,7 +82,7 @@ test("Job and Conversation readers allow a full UTF-8 summary budget and stop re
 
 const jsonl = (...rows: unknown[]) => rows.map(row => JSON.stringify(row) + "\n").join("");
 const fullSummary = { meter: "界".repeat(333_329) + "x" };
-const auditServices = { meter: { summarizeAudit: async () => fullSummary.meter } };
+const auditServices = { meter: { audits: {}, summarizeAudit: async () => fullSummary.meter } };
 const recordTime = "2026-01-01T00:00:00Z";
 
 async function fingerprint(path: string): Promise<string> {

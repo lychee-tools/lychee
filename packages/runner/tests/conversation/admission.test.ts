@@ -17,7 +17,7 @@ import { checkConversationRecord,type ConversationRecord,type ToolDecision } fro
 import { summarizeTurn } from "../../conversation/turn-summary.ts";
 
 import { code } from "../fixtures.ts";
-import { stage2Services, answer,conversationFixture,injectedOptions,modelFixture,send,until } from "./fixtures.ts";
+import { stage2AuditServices, answer,conversationFixture,injectedOptions,modelFixture,send,until } from "./fixtures.ts";
 
 const conversationId="fixture",at="2026-01-01T00:00:00.000Z";
 const request:ConversationPayload={type:"tool.request",callId:"call-raw",itemId:"fc_separate",name:"write",arguments:{count:"bad"},kind:"write"};
@@ -35,7 +35,7 @@ function row(state:ConversationState,payload:ConversationPayload):ConversationRe
   const fact={...payload,conversationId,at,sequence:state.sequence+1};assert(checkConversationRecord(fact));return fact;
 }
 function stateFixture(){
-  const state=new ConversationState(conversationId, stage2Services);
+  const state=new ConversationState(conversationId, stage2AuditServices);
   const observe=(payload:ConversationPayload,options?:ConversationObservation)=>state.observe(row(state,payload),options);
   for(const entry of [{type:"conversation.info"} as const,...start,...nativeAudit])observe(entry);
   return {state,observe};
@@ -51,7 +51,7 @@ test("history retains an unusual captured object without recompiling or lending 
   assert.throws(()=>state.fork().observe(row(state,{type:"tool.start",callId:"call-raw"}),{live:true}),code("INVALID_DATA"));
   observe(response);const turn=observe(end);assert(turn);
   assert.equal(state.active,undefined);
-  assert.deepEqual(fixtureMetrics((await summarizeTurn(stage2Services,turn)).summary).chat.tokenUsage,{requests:1,incompleteRequests:0,inputTokens:7,outputTokens:2,
+  assert.deepEqual(fixtureMetrics((await summarizeTurn(stage2AuditServices,turn)).summary).chat.tokenUsage,{requests:1,incompleteRequests:0,inputTokens:7,outputTokens:2,
     cacheReadTokens:0,cacheWriteTokens:0,reasoningTokens:0});
   assert.equal(state.lastInstructions,"Synthetic");
 });
@@ -71,7 +71,7 @@ test("capture owns its admission value across queue forks; serialized proposal c
 
 test("a live response must carry an exact admission map; failures cannot publish an accepted prefix",async t=>{
   const root=await realpath(await mkdtemp(join(tmpdir(),"admission-fixture-")));t.after(()=>rm(root,{recursive:true,force:true}));
-  const file=await ConversationFile.create(root,conversationId,async () => {}, stage2Services);
+  const file=await ConversationFile.create(root,conversationId,async () => {}, stage2AuditServices);
   await file.update(()=>file.append([...start,...nativeAudit]));
   const before=await readFile(file.path),prev=file.state;
   const valid={status:"valid" as const};
@@ -90,7 +90,7 @@ test("a service ownership check waits for an in-flight decision append to publis
   let guardCalls = 0, pauseAt = -1;
   const file = await ConversationFile.create(await realpath(f.parent), conversationId, async () => {
     if (++guardCalls === pauseAt) { entered.resolve(); await finish.promise; }
-  }, stage2Services);
+  }, stage2AuditServices);
   await file.update(() => file.append([...start, ...nativeAudit, request], new Map([["call-raw", { status: "valid" }]])));
   const execution = new ConversationExecution(file, config);
   pauseAt = guardCalls + 2; // The second guard in append runs after the raw bytes are written, before ACK.

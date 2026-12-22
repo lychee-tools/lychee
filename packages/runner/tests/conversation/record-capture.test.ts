@@ -1,5 +1,5 @@
 /** Dedicated IO/capture optimization checks. Synthetic records only; no execution/services. */
-import { createConversationRunner, stage2Services } from "./fixtures.ts";
+import { createConversationRunner, stage2AuditServices } from "./fixtures.ts";
 import assert from "node:assert/strict";
 import { appendFile, lstat, mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -93,7 +93,7 @@ test("untrusted check retains getter/proxy/prototype, Unicode, nonfinite and tre
 });
 
 test("append captures once, serializes full envelope once and passes live admission evidence", async t => {
-  const directory = await root(t), file = await ConversationFile.create(directory, conversationId, async () => {}, stage2Services);
+  const directory = await root(t), file = await ConversationFile.create(directory, conversationId, async () => {}, stage2AuditServices);
   await file.update(() => file.append(input.slice(1)));
   const original = JSON.stringify, sizes: string[] = [], observe = ConversationState.prototype.observe;
   let payloadSerializations = 0, envelopeSerializations = 0;
@@ -123,7 +123,7 @@ test("append captures once, serializes full envelope once and passes live admiss
 });
 
 test("payload capture and precise post-metadata byte caps both reject before any group write", async t => {
-  const directory = await root(t), file = await ConversationFile.create(directory, conversationId, async () => {}, stage2Services);
+  const directory = await root(t), file = await ConversationFile.create(directory, conversationId, async () => {}, stage2AuditServices);
   await file.update(() => file.append(input.slice(1)));
   const before = await readFile(file.path), state = file.state, byteLength = Buffer.byteLength;
   for (const stage of ["payload", "metadata"] as const) {
@@ -149,11 +149,11 @@ test("scan captures every decoded tree once; summaries default to [] and rebuild
     if (value.type === "runner.log") captured = value;
     return observe.call(this, value, options);
   });
-  const scan = await readConversation(f.path, conversationId, { services: stage2Services });
+  const scan = await readConversation(f.path, conversationId, { services: stage2AuditServices });
   assert.equal(count(), 1); assert(captured?.type === "runner.log"); assertProbe(captured.payload);
   assert.deepEqual(scan.results, []); assert.equal(scan.partial, true); assert.equal(scan.firstTurnSummaryFault, undefined);
   assert.equal(scan.bytes, Buffer.byteLength(f.bytes.slice(0, f.bytes.lastIndexOf("\n") + 1)));
-  const collected = await readConversation(f.path, conversationId, { services: stage2Services, collectResults: true });
+  const collected = await readConversation(f.path, conversationId, { services: stage2AuditServices, collectResults: true });
   assert.deepEqual(collected.results.map(row => row.type), ["conversation.info", "run.result"]);
   const runner = createConversationRunner({ recordDirectory: f.root, instructions: "Synthetic system", ledgerFile: join(f.root, "unused.yaml") });
   await runner.rebuildConversationResults();
@@ -185,13 +185,13 @@ test("scan yields a macrotask between blocks of a large partial line and abort c
   const f = await saved(t, [input[0]], '{"unfinished":"' + "x".repeat(200_000));
   const memory = await memoryReads(t, f), controller = new AbortController();
   memory.afterRead(() => { setImmediate(() => controller.abort()); });
-  await assert.rejects(readConversation(f.path, conversationId, { services: stage2Services, signal: controller.signal }), cause => {
+  await assert.rejects(readConversation(f.path, conversationId, { services: stage2AuditServices, signal: controller.signal }), cause => {
     assert(cause instanceof DOMException); assert.equal(cause.name, "AbortError"); assert.equal(publicRunner.RunnerError.is(cause), false); return true;
   });
   assert.deepEqual(memory.counts(), { reads: 1, closes: 1 });
   // Cancellation neither rewrites the file nor poisons later independent loads.
   memory.afterRead(() => {});
-  assert.equal((await readConversation(f.path, conversationId, { services: stage2Services })).partial, true);
+  assert.equal((await readConversation(f.path, conversationId, { services: stage2AuditServices })).partial, true);
 });
 
 test("scan cancels between buffered records before parsing the next one", async t => {
@@ -200,7 +200,7 @@ test("scan cancels between buffered records before parsing the next one", async 
   t.mock.method(ConversationState.prototype, "observe", function(this: ConversationState, value: ConversationRecord, options?: ConversationObservation) {
     observed++; setImmediate(() => controller.abort()); return observe.call(this, value, options);
   });
-  await assert.rejects(readConversation(f.path, conversationId, { services: stage2Services, signal: controller.signal }), { name: "AbortError" });
+  await assert.rejects(readConversation(f.path, conversationId, { services: stage2AuditServices, signal: controller.signal }), { name: "AbortError" });
   assert.equal(observed, 1); assert.deepEqual(memory.counts(), { reads: 1, closes: 1 });
 });
 
@@ -217,15 +217,15 @@ for (const changed of ["size", "mtime", "ctime"] as const) test(`scan retains it
     if (closed && String(args[0]) === f.path) { assert(typeof value.ctimeMs === "number"); value.ctimeMs += 1; }
     return value;
   });
-  await assert.rejects(readConversation(f.path, conversationId, { services: stage2Services }), code("IO_FAILED")); assert(closed);
+  await assert.rejects(readConversation(f.path, conversationId, { services: stage2AuditServices }), code("IO_FAILED")); assert(closed);
 });
 
 test("scan rechecks file identity across a macrotask yield, and pre-aborted load does no IO", async t => {
   const f = await saved(t), memory = await memoryReads(t, f), controller = new AbortController();
-  controller.abort(); await assert.rejects(readConversation(f.path, conversationId, { services: stage2Services, signal: controller.signal }), { name: "AbortError" });
+  controller.abort(); await assert.rejects(readConversation(f.path, conversationId, { services: stage2AuditServices, signal: controller.signal }), { name: "AbortError" });
   assert.deepEqual(memory.counts(), { reads: 0, closes: 0 });
   memory.afterRead(() => { setImmediate(() => memory.replace()); });
-  await assert.rejects(readConversation(f.path, conversationId, { services: stage2Services }), code("IO_FAILED"));
+  await assert.rejects(readConversation(f.path, conversationId, { services: stage2AuditServices }), code("IO_FAILED"));
   assert.equal(memory.counts().closes, 1);
 });
 
