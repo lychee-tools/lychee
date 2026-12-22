@@ -41,6 +41,12 @@ The host supplies `{ clientId, clientSecret, refreshToken }` for one Google acco
 
 Both operations take a single closed data object. The client checks that strings are well-formed Unicode and that queries, identities, and bodies are nonblank, while preserving the query and IDs as supplied. The JSON Schemas for the request and result shapes are available on `service.operations` and at the package's public entry.
 
+### Time limits
+
+Each Gmail REST or Google OAuth HTTP request has a fixed **15-second** limit covering response headers and body retrieval. A `search` also has a fixed **120-second** budget starting after the request audit is acknowledged. It includes all pages, thread details, token waits, and any retry after HTTP 401. Audit acknowledgements are outside these limits.
+
+If either limit is exceeded, the whole operation fails with `READ_FAILED` and a failed `gmail.response` audit. The service cancels the timed-out HTTP request; an expired search stops waiting for any shared token refresh without cancelling it for other reads. A narrower Gmail query can help a search that exceeds its budget.
+
 ### Complete search
 
 The service reads all pages of the mailbox's Gmail thread list serially, requesting up to 50 threads per page, and fetches the fields needed for each summary. Results are deduplicated by thread ID in first-seen order; `messageCount` is the largest observed count for that thread. Only a completed search with no results returns `[]`; a failure returns no partial results. Use summaries to locate material, not as a substitute for the message text.
@@ -70,9 +76,9 @@ A failed acknowledgement throws `GmailAuditError` (`AUDIT_FAILED`) with its phas
 
 ## Client lifecycle
 
-Clients from the same Service share an in-memory access token and coalesce concurrent token refreshes. The service obtains a token on the first valid read and refreshes it near expiration. If a Gmail request receives HTTP 401, the service refreshes the token (or reuses one already refreshed by another call) and retries that request once. There are no other automatic retries, deadlines, or cancellation APIs; the caller controls batch concurrency.
+Clients from the same Service share an in-memory access token and coalesce concurrent token refreshes. The service obtains a token on the first valid read and refreshes it near expiration. If a Gmail request receives HTTP 401, the service refreshes the token (or reuses one already refreshed by another call) and retries that request once. There are no other automatic retries or caller-facing cancellation APIs; the caller controls batch concurrency.
 
-`[Symbol.asyncDispose]()` stops admission of new calls (`CONTEXT_CLOSED`), waits for accepted reads and their audit callbacks, and reports audit failures in an `AggregateError`. Disposal does not cancel Google requests or impose a time limit.
+`[Symbol.asyncDispose]()` stops admission of new calls (`CONTEXT_CLOSED`), waits for accepted reads and their audit callbacks, and reports audit failures in an `AggregateError`. Disposal does not cancel work or impose a separate time limit.
 
 ## Verify
 

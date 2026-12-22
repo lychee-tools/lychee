@@ -1,5 +1,6 @@
 /** Gmail REST transport and in-memory OAuth session, shared by a Service's clients. */
-import { fail } from "./errors.js";
+import { startDeadline, type Deadline } from "./deadline.js";
+import { GmailError, fail } from "./errors.js";
 import type { GmailCredentials } from "./types.js";
 import { list, nonempty, record } from "./values.js";
 
@@ -8,21 +9,34 @@ const tokenUrl = "https://oauth2.googleapis.com/token";
 // Gmail partial responses can select header fields, not filter header rows by name.
 const summaryFields = "id,messages(id,threadId,snippet,payload(headers(name,value)))";
 const requestOptions = { redirect: "error", cache: "no-store" } as const;
+const requestTimeoutMs = 15_000;
 
 export interface MailTransport {
-  searchPage(query: string, cursor?: string): Promise<unknown>;
+  searchPage(query: string, cursor: string | undefined, budget: Deadline): Promise<unknown>;
   getThread(id: string): Promise<unknown>;
 }
 
 type Token = { value: string; refreshAt: number };
 
-async function send(url: string | URL, init: RequestInit): Promise<Response> {
-  try { return await fetch(url, { ...requestOptions, ...init }); }
-  catch { return fail("READ_FAILED"); }
-}
-
-async function discard(response: Response) {
-  try { await response.body?.cancel(); } catch { /* An error body is never used. */ }
+async function send(url: string | URL, init: RequestInit, budget?: Deadline) {
+  budget?.check();
+  const attempt = startDeadline(requestTimeoutMs);
+  const signal = budget ? AbortSignal.any([attempt.signal, budget.signal]) : attempt.signal;
+  try {
+    const response = await fetch(url, { ...requestOptions, ...init, signal });
+    attempt.check();
+    budget?.check();
+    if (!response.ok) {
+      // Cancel unread error bodies without letting cleanup delay a retry or failure.
+      void response.body?.cancel().catch(() => {});
+      return { status: response.status };
+    }
+    const text = await response.text();
+    attempt.check();
+    budget?.check();
+    return { status: response.status, text };
+  } catch { return fail("READ_FAILED"); }
+  finally { attempt.stop(); }
 }
 
 export function createTransport(credentials: GmailCredentials): MailTransport {
@@ -34,8 +48,8 @@ export function createTransport(credentials: GmailCredentials): MailTransport {
         grant_type: "refresh_token", client_id: credentials.clientId,
         client_secret: credentials.clientSecret, refresh_token: credentials.refreshToken,
       }) });
-      if (!response.ok) { await discard(response); return fail("READ_FAILED"); }
-      const fields = record(await response.json()), value = nonempty(fields.access_token), lifetime = fields.expires_in;
+      if (response.text === undefined) return fail("READ_FAILED");
+      const fields = record(JSON.parse(response.text)), value = nonempty(fields.access_token), lifetime = fields.expires_in;
       if (!/^[A-Za-z0-9._~+/-]+=*$/.test(value) || typeof lifetime !== "number" || !Number.isSafeInteger(lifetime)
         || lifetime <= 0 || lifetime > Number.MAX_SAFE_INTEGER / 1000) fail("READ_FAILED");
       const milliseconds = lifetime * 1000;
@@ -48,41 +62,50 @@ export function createTransport(credentials: GmailCredentials): MailTransport {
     refreshing = exchange().then(fresh => token = fresh).finally(() => { refreshing = undefined; });
     return refreshing;
   }
-  async function get(url: URL): Promise<unknown> {
-    const sendWith = (access: Token) => send(url, { headers: { Authorization: `Bearer ${access.value}` } });
-    let access = await accessToken(), response = await sendWith(access);
+  async function waitForAccess(budget?: Deadline): Promise<Token> {
+    if (!budget) return accessToken();
+    budget.check();
+    // A search can abandon its wait without aborting the Service's shared exchange.
+    const expired = Promise.withResolvers<never>();
+    const abort = () => expired.reject(new GmailError("READ_FAILED"));
+    budget.signal.addEventListener("abort", abort, { once: true });
+    try {
+      const fresh = await Promise.race([accessToken(), expired.promise]);
+      budget.check();
+      return fresh;
+    } finally { budget.signal.removeEventListener("abort", abort); }
+  }
+  async function get(url: URL, budget?: Deadline): Promise<unknown> {
+    const sendWith = (access: Token) => send(url, { headers: { Authorization: `Bearer ${access.value}` } }, budget);
+    let access = await waitForAccess(budget), response = await sendWith(access);
     if (response.status === 401) {
       // A late 401 must not invalidate a fresher token obtained by another read.
       if (token === access) token = undefined;
-      await discard(response);
-      access = await accessToken();
+      access = await waitForAccess(budget);
       response = await sendWith(access);
     }
-    if (!response.ok) {
+    if (response.text === undefined) {
       if (response.status === 401 && token === access) token = undefined;
-      await discard(response);
       return fail("READ_FAILED");
     }
     // A broken stream is a read failure; a complete non-JSON result is an invalid response.
-    let json: string;
-    try { json = await response.text(); } catch { return fail("READ_FAILED"); }
-    try { return JSON.parse(json) as unknown; } catch { return fail("INVALID_RESPONSE"); }
+    try { return JSON.parse(response.text) as unknown; } catch { return fail("INVALID_RESPONSE"); }
   }
-  function getThread(id: string, fields?: string) {
+  function getThread(id: string, fields?: string, budget?: Deadline) {
     // WHATWG URLs normalize dot segments even when percent-encoded.
     if (id === "." || id === "..") fail("INVALID_REQUEST");
     const url = new URL(`${threadsUrl}/${encodeURIComponent(id)}`);
     url.searchParams.set("format", "full");
     if (fields) url.searchParams.set("fields", fields);
-    return get(url);
+    return get(url, budget);
   }
   return {
-    async searchPage(query, cursor) {
+    async searchPage(query, cursor, budget) {
       const url = new URL(threadsUrl);
       url.searchParams.set("q", query);
       url.searchParams.set("maxResults", "50");
       if (cursor !== undefined) url.searchParams.set("pageToken", cursor);
-      const source = record(await get(url));
+      const source = record(await get(url, budget));
       const ids = list(source.threads === undefined ? [] : source.threads).map(value => {
         const id = nonempty(record(value).id);
         if (id === "." || id === "..") fail("INVALID_RESPONSE");
@@ -90,7 +113,7 @@ export function createTransport(credentials: GmailCredentials): MailTransport {
       });
       const threads: unknown[] = [];
       for (const id of ids) {
-        const detail = record(await getThread(id, summaryFields));
+        const detail = record(await getThread(id, summaryFields, budget));
         if (detail.id !== id) fail("INVALID_RESPONSE");
         threads.push(detail);
       }
