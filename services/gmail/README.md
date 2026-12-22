@@ -43,9 +43,15 @@ Both operations take a single closed data object. The client checks that strings
 
 ### Time limits
 
-Each Gmail REST or Google OAuth HTTP request has a fixed **15-second** limit covering response headers and body retrieval. A `search` also has a fixed **120-second** budget starting after the request audit is acknowledged. It includes all pages, thread details, token waits, and any retry after HTTP 401. Audit acknowledgements are outside these limits.
+Each Gmail REST or Google OAuth HTTP request has a fixed **15-second** limit covering response headers and body retrieval. A `search` also has a fixed **120-second** budget starting after the request audit is acknowledged. It includes all pages, thread details, token waits, and all retry attempts and backoff waits. Audit acknowledgements are outside these limits.
 
 If either limit is exceeded, the whole operation fails with `READ_FAILED` and a failed `gmail.response` audit. The service cancels the timed-out HTTP request; an expired search stops waiting for any shared token refresh without cancelling it for other reads. A narrower Gmail query can help a search that exceeds its budget.
+
+### Read retries
+
+The service retries the failed Gmail REST GET, not the entire search. It retries HTTP 429, 500, 502, 503, and 504, and HTTP 403 only when the error body explicitly reports `rateLimitExceeded` or `userRateLimitExceeded`. It classifies only complete 403 error bodies up to 8 KiB, within the same HTTP deadline. Network failures, timeouts, invalid successful responses, other HTTP errors (apart from the separate 401 recovery below), and OAuth token requests do not get transient retries.
+
+Each GET allows at most two transient retries with jittered exponential backoff starting at roughly one second and doubling. All GETs in one operation share a five-second backoff allowance. A valid `Retry-After` (delta seconds or an HTTP date) sets a minimum wait. If the wait does not fit the remaining backoff allowance or search budget, or retries are exhausted, the whole operation fails with `READ_FAILED`. Attempts and waits produce no separate audit records.
 
 ### Complete search
 
@@ -76,7 +82,7 @@ A failed acknowledgement throws `GmailAuditError` (`AUDIT_FAILED`) with its phas
 
 ## Client lifecycle
 
-Clients from the same Service share an in-memory access token and coalesce concurrent token refreshes. The service obtains a token on the first valid read and refreshes it near expiration. If a Gmail request receives HTTP 401, the service refreshes the token (or reuses one already refreshed by another call) and retries that request once. There are no other automatic retries or caller-facing cancellation APIs; the caller controls batch concurrency.
+Clients from the same Service share an in-memory access token and coalesce concurrent token refreshes. The service obtains a token on the first valid read and refreshes it near expiration. If a Gmail request receives HTTP 401, the service refreshes the token (or reuses one already refreshed by another call) and retries that request once. This recovery is independent of transient retries and neither resets the other's retry count. The caller controls batch concurrency; there is no caller-facing cancellation API.
 
 `[Symbol.asyncDispose]()` stops admission of new calls (`CONTEXT_CLOSED`), waits for accepted reads and their audit callbacks, and reports audit failures in an `AggregateError`. Disposal does not cancel work or impose a separate time limit.
 

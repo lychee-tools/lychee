@@ -3,6 +3,7 @@ import { fail } from "./errors.js";
 export interface Deadline {
   readonly signal: AbortSignal;
   check(): void;
+  remainingMs(): number;
   stop(): void;
 }
 
@@ -17,6 +18,7 @@ export function startDeadline(milliseconds: number): Deadline {
       if (performance.now() >= expiresAt) controller.abort();
       if (controller.signal.aborted) fail("READ_FAILED");
     },
+    remainingMs() { return Math.max(0, expiresAt - performance.now()); },
     stop() { clearTimeout(timer); },
   };
 }
