@@ -9,6 +9,7 @@ import { setTimeout } from "node:timers/promises";
 import { Compile } from "typebox/compile";
 import { createFileSystemService, FileSystemError, type FileSystemAuditEntry, type FileSystemErrorCode } from "@lychee-tools/service-file-system";
 import { createDirectoryIo } from "../dist/create-directory.js";
+import { compileAuditSchemas } from "./audit-schema.ts";
 
 const supported = process.platform === "darwin" || process.platform === "linux";
 const posix = { skip: !supported };
@@ -26,7 +27,8 @@ async function temp(t: TestContext) {
 async function fixture(t: TestContext) {
   const root = await temp(t);
   const service = createFileSystemService(root);
-  const client = await service.createClient(async () => {});
+  const conforms = compileAuditSchemas(service.audits);
+  const client = await service.createClient(async entry => { assert.ok(conforms(entry), JSON.stringify(entry)); });
   return { root, service, client };
 }
 function parseNanos(time: string) {
@@ -349,6 +351,7 @@ test("waits for audit before touching files and before reporting results; audits
   assert.ok(!serialized.includes(root));
   assert.ok(!serialized.includes("private file contents"));
   assert.deepEqual(records, JSON.parse(serialized));
+  assert.ok(records.every(compileAuditSchemas(service.audits)));
 });
 
 test("fails closed on a request audit rejection and does not replay a write after a response audit rejection", posix, async t => {
@@ -477,6 +480,7 @@ for (const code of ["EACCES", "EIO"]) test(`createDirectory reports partial fail
     { event: "file-system.request", payload: { callId, operation: "createDirectory", path, parents: true } },
     { event: "file-system.response", payload: { callId, operation: "createDirectory", status: "failed", code: "IO_FAILED", effects: expected } },
   ]);
+  assert.ok(entries.every(compileAuditSchemas(service.audits)));
 });
 
 test("createDirectory keeps large outcome messages within the Runner limit", posix, async t => {
@@ -512,7 +516,7 @@ test("createDirectory audit acknowledgements gate the write and preserve confirm
   const responses = await service.createClient(async entry => {
     entries.push(entry);
     if (entry.event === "file-system.response") {
-      entry.payload.effects?.created.push("not-ours");
+      if (entry.payload.operation === "createDirectory") entry.payload.effects.created.push("not-ours");
       throw new Error("response audit unavailable");
     }
   });

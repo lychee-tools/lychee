@@ -16,6 +16,7 @@ const messages = {
 } as const;
 
 export type PdfErrorCode = keyof typeof messages;
+export const errorCode = { type: "string", enum: Object.keys(messages) as PdfErrorCode[] } as const;
 export function isPdfErrorCode(value: unknown): value is PdfErrorCode {
   return typeof value === "string" && Object.hasOwn(messages, value);
 }
@@ -30,12 +31,12 @@ export class PdfError extends Error {
 }
 
 export const limits = { fileBytes: 50_000_000, totalBytes: 100_000_000, pages: 512, items: 16, timeoutMs: 10_000 } as const;
-const closed = { additionalProperties: false } as const;
+export const closed = { additionalProperties: false } as const;
 const segment = String.raw`(?!\.{1,2}(?:/|(?![\s\S])))[^/\u0000-\u001f\u007f-\u009f]{1,255}`;
 const path = { type: "string", pattern: String.raw`^${segment}(?:/${segment})*(?![\s\S])`, description: "Root-relative POSIX file path." } as const;
 const timestampPattern = String.raw`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z(?![\s\S])`;
 const timestampCheck = new RegExp(timestampPattern, "u");
-const ctime = { type: "string", pattern: timestampPattern, description: "POSIX status-change time in UTC with nine fractional digits." } as const;
+export const ctime = { type: "string", pattern: timestampPattern, description: "POSIX status-change time in UTC with nine fractional digits." } as const;
 const pages = { type: "string", pattern: String.raw`^[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*(?![\s\S])`, description: "Ascending, non-overlapping 1-based pages or increasing ranges, e.g. 1-3,5,9." } as const;
 const source = { type: "object", required: ["path", "ctime"], properties: { path, ctime }, ...closed } as const;
 const part = { type: "object", required: ["destination", "pages"], properties: { destination: path, pages }, ...closed } as const;
@@ -70,7 +71,20 @@ export const operations = {
 } as const;
 
 export type PdfPath = SchemaValue<typeof source>;
-export type PdfEffects = { created: PdfPath[]; uncertain: string[] };
+export const effectsSchema = {
+  type: "object", required: ["created", "uncertain"], ...closed,
+  properties: {
+    created: {
+      type: "array", items: source, maxItems: limits.items,
+      description: "Confirmed published output references in publication order, with each output's post-publication ctime.",
+    },
+    uncertain: {
+      type: "array", items: path, maxItems: 1,
+      description: "Relative output path with an unconfirmed publication attempt. Empty if no such attempt was observed.",
+    },
+  },
+} as const;
+export type PdfEffects = SchemaValue<typeof effectsSchema>;
 export type PdfRequest<K extends keyof typeof inputs> = SchemaValue<(typeof inputs)[K]>;
 export interface PdfClient {
   countPages(request: PdfRequest<"countPages">): Promise<{ totalPages: number; ctime: string }>;

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { tmpdir } from "node:os";
 import type { AuditEntry } from "@lychee-tools/contract";
-import { summarizePdfAudit, type PdfAuditEntry, type PdfAuditSummary } from "@lychee-tools/service-pdf";
+import { createPdfService, summarizePdfAudit, type PdfAuditEntry, type PdfAuditSummary } from "@lychee-tools/service-pdf";
+import { compileAuditSchemas } from "./audit-schema.ts";
 
 const ctime = "2026-01-01T00:00:00.000000000Z";
 const source = { path: "source.pdf", ctime };
@@ -28,7 +30,7 @@ test("PDF audit summary has all counts even with no entries", async () => {
 });
 
 test("PDF audit summary counts frozen write effects and unmatched destinations in one pass", async () => {
-  const result = await summarizePdfAudit(stream(
+  const records: AuditEntry[] = [
     { event: "pdf.response", payload: {
       callId: "partial", operation: "split", status: "failed", code: "IO_FAILED",
       effects: Object.freeze({
@@ -45,9 +47,23 @@ test("PDF audit summary counts frozen write effects and unmatched destinations i
     request({ callId: "missing-merge", operation: "merge", request: { sources: [source, { path: "other.pdf", ctime }], destination: "combined.pdf" } }),
     request({ callId: "read", operation: "read", request: { path: source.path } }),
     response({ callId: "count", operation: "countPages", status: "failed", code: "IO_FAILED" }),
-    { event: "pdf.other" },
-  ));
+  ];
+  const service = createPdfService(tmpdir());
+  assert.ok(records.every(compileAuditSchemas(service.audits)));
+  const result = await service.summarizeAudit(stream(...records, { event: "pdf.other" }));
   assert.deepEqual(result, { created: 2, uncertain: 6 });
+});
+
+test("PDF audit schemas require operation-specific evidence and reject unrelated fields", () => {
+  const conforms = compileAuditSchemas(createPdfService(tmpdir()).audits);
+  for (const entry of [
+    { event: "pdf.request", payload: { callId: "id", operation: "split", request: { path: source.path } } },
+    { event: "pdf.response", payload: { callId: "id", operation: "countPages", status: "completed", ctime } },
+    { event: "pdf.response", payload: { callId: "id", operation: "read", status: "completed", ctime, data: "YQ==" } },
+    { event: "pdf.response", payload: { callId: "id", operation: "merge", status: "completed", effects: { created: [], uncertain: [] } } },
+    { event: "pdf.response", payload: { callId: "id", operation: "extract", status: "failed", code: "IO_FAILED" } },
+    { event: "pdf.response", payload: { callId: "id", operation: "read", status: "failed", code: "unknown" } },
+  ]) assert.equal(conforms(entry), false, JSON.stringify(entry));
 });
 
 test("PDF audit summary rejects malformed native audit facts", async () => {

@@ -1,4 +1,5 @@
 import { isProxy } from "node:util/types";
+import type { SchemaValue } from "@lychee-tools/contract";
 
 const messages = {
   INVALID_REQUEST: "Invalid file-system request, path, directory, or entry type. Symlinks are not allowed on this path.",
@@ -12,6 +13,7 @@ const messages = {
 } as const;
 
 export type FileSystemErrorCode = keyof typeof messages;
+export const errorCode = { type: "string", enum: Object.keys(messages) as FileSystemErrorCode[] } as const;
 export function isFileSystemErrorCode(value: unknown): value is FileSystemErrorCode {
   return typeof value === "string" && Object.hasOwn(messages, value);
 }
@@ -30,7 +32,7 @@ export interface DeleteRequest { path: string; ctime: string }
 export interface MoveRequest extends DeleteRequest { destination: string }
 export interface CreateDirectoryRequest { path: string; parents?: boolean }
 export type CreateDirectoryResult = { created: string[] };
-export type FileSystemEffects = { created: string[]; uncertain: string[] };
+export type FileSystemEffects = SchemaValue<typeof effectsSchema>;
 export interface FileSystemEntry {
   path: string;
   type: "file" | "directory" | "symlink" | "other";
@@ -46,14 +48,27 @@ export interface FileSystemClient {
   createDirectory(request: CreateDirectoryRequest): Promise<CreateDirectoryResult>;
 }
 
-const closed = { additionalProperties: false } as const;
+export const closed = { additionalProperties: false } as const;
 const segment = String.raw`(?!\.{1,2}(?:/|(?![\s\S])))[^/\u0000-\u001f\u007f-\u009f]{1,255}`;
 const relative = String.raw`${segment}(?:/${segment})*`;
 const path = { type: "string", pattern: String.raw`^${relative}(?![\s\S])`, description: "Root-relative POSIX path; at most 255 UTF-8 bytes per segment." } as const;
 const listPath = { ...path, pattern: String.raw`^(?:${relative})?(?![\s\S])`, description: "Root-relative POSIX directory path, or an empty string for the root." } as const;
 const timestampPattern = String.raw`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z(?![\s\S])`;
-const timestamp = { type: "string", pattern: timestampPattern, description: "RFC 3339 UTC timestamp with exactly nine fractional digits." } as const;
+export const timestamp = { type: "string", pattern: timestampPattern, description: "RFC 3339 UTC timestamp with exactly nine fractional digits." } as const;
 const timestampCheck = new RegExp(timestampPattern, "u");
+const createdPaths = { type: "array", items: path } as const;
+export const effectsSchema = {
+  type: "object", required: ["created", "uncertain"], ...closed,
+  properties: {
+    created: {
+      ...createdPaths, description: "Confirmed relative directory paths in creation order. Empty if no creation was confirmed.",
+    },
+    uncertain: {
+      type: "array", items: path, maxItems: 1,
+      description: "Attempted directory path whose creation could not be confirmed or ruled out. Empty if no such attempt was observed.",
+    },
+  },
+} as const;
 const listRequest = { type: "object", required: ["path"], properties: { path: listPath }, ...closed } as const;
 const deleteRequest = { type: "object", required: ["path", "ctime"], properties: { path, ctime: timestamp }, ...closed } as const;
 const moveRequest = { type: "object", required: ["path", "ctime", "destination"], properties: { path, ctime: timestamp, destination: path }, ...closed } as const;
@@ -88,7 +103,7 @@ export const operations = {
     kind: "write",
     description: "Create a directory under the root. Set parents to true to create missing ancestors or reuse an existing directory. Place this call before a dependent write (such as a move or another Service's output) in the same response for one group approval; failed creation skips the later call.",
     inputSchema: { type: "object", required: ["path"], properties: { path, parents: { type: "boolean" } }, ...closed } as const,
-    outputSchema: { type: "object", required: ["created"], properties: { created: { type: "array", items: path } }, ...closed } as const,
+    outputSchema: { type: "object", required: ["created"], properties: { created: createdPaths }, ...closed } as const,
   },
 } as const;
 
