@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createGmailService, GmailAuditError, type GmailAuditEntry } from "@lychee-tools/service-gmail";
+import { assertGmailAuditPayloads } from "./audit-schema.ts";
 import { code, credentials, summary, thread } from "./fixtures.ts";
 import { installFetch, json, threadPath, token, tokenUrl } from "./fetch-fixture.ts";
 
@@ -28,6 +29,7 @@ async function clientWithAudit(audit: GmailAuditEntry[] = []) {
 
 function assertAudit(audit: GmailAuditEntry[], status: "completed" | "failed") {
   assert.deepEqual(audit.map(entry => entry.event), ["gmail.request", "gmail.response"]);
+  assertGmailAuditPayloads(audit);
   const [request, response] = audit;
   assert.equal(request.payload.callId, response.payload.callId);
   assert.deepEqual(Object.keys(response.payload).sort(), ["callId", "metadata", "operation", "response"]);
@@ -57,6 +59,8 @@ for (const [status, body] of [
   assert.equal((await read)[0].text, "Full fixture body");
   assert.equal(reads, 2);
   assertAudit(audit, "completed");
+  assert.equal(audit[1].event, "gmail.response");
+  assert.equal(audit[1].payload.metadata.elapsedMs, 1000, "includes retry backoff");
 });
 
 for (const [status, body] of [

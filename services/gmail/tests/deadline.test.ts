@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createGmailService, type GmailAuditEntry } from "@lychee-tools/service-gmail";
+import { assertGmailAuditPayloads } from "./audit-schema.ts";
 import { code, credentials, summary, thread } from "./fixtures.ts";
 import { installFetch, json, threadPath, token, tokenUrl } from "./fetch-fixture.ts";
 
@@ -38,6 +39,7 @@ function stall(phase: "headers" | "body") {
 
 function assertFailedAudit(audit: GmailAuditEntry[]) {
   assert.deepEqual(audit.map(entry => entry.event), ["gmail.request", "gmail.response"]);
+  assertGmailAuditPayloads(audit);
   const [request, response] = audit;
   assert.equal(response.payload.callId, request.payload.callId);
   assert.equal(response.event, "gmail.response");
@@ -197,6 +199,8 @@ test("search budgets exclude audit waits; disposal drains a timed-out search and
   await auditingFailure.promise;
   assertFailedAudit(audit);
   tick(121_000);
+  assert.equal(audit[1].event, "gmail.response");
+  assert.equal(audit[1].payload.metadata.elapsedMs, 136_000, "includes request ACK and read, excludes response ACK");
   await assert.rejects(client.search({ query: "late" }), { code: "CONTEXT_CLOSED" });
   assert.equal(closed, false);
   assert.equal(settled, false);
