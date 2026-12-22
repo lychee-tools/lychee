@@ -19,7 +19,7 @@ test("public client binds one mailbox and returns plain arrays without transport
 import { createGmailService, GmailError, GmailAuditError } from '@lychee-tools/service-gmail';
 import type { GmailAuditEntry, GmailClient, GmailMessage, GmailThreadSummary, GmailErrorCode,
   GmailFailure, GmailThreadReference, GmailMessageReference } from '@lychee-tools/service-gmail';
-import type { AuditCallback } from '@lychee-tools/contract';
+import type { AuditCallback, AuditEntryOf } from '@lychee-tools/contract';
 const audit: AuditCallback<GmailAuditEntry> = async entry => {
   const { event, payload: record } = entry;
   if (event === 'gmail.request') {
@@ -57,7 +57,19 @@ const audit: AuditCallback<GmailAuditEntry> = async entry => {
 };
 const credentials = { clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' };
 const service = createGmailService({ credentials });
+type DeclaredEntry = AuditEntryOf<typeof service.audits>;
+type ClientAuditEntry = Parameters<Parameters<typeof service.createClient>[0]>[0];
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+true satisfies Same<GmailAuditEntry, DeclaredEntry>;
+true satisfies Same<GmailAuditEntry, ClientAuditEntry>;
 const client: GmailClient = await service.createClient(audit);
+await service.createClient(async callbackEntry => {
+  if (callbackEntry.event === 'gmail.request' && callbackEntry.payload.operation === 'search') {
+    callbackEntry.payload.request.query.toUpperCase();
+    // @ts-expect-error Request records have no response.
+    callbackEntry.payload.response;
+  }
+});
 const threads: GmailThreadSummary[] = await client.search({ query: 'query' });
 const messages: GmailMessage[] = await client.thread({ threadId: 'id' });
 const fake: GmailClient = { search: async ({ query }) => [], thread: async ({ threadId }) => [], async [Symbol.asyncDispose]() {} };

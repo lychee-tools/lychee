@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { bindClient as bindUnauditedClient } from "../dist/client.js";
+import { assertGmailAuditPayloads } from "./audit-schema.ts";
 import { fetchClient as bindClient } from "./fetch-fixture.ts";
 import { GmailAuditError, GmailError } from "@lychee-tools/service-gmail";
 import type { GmailAuditEntry, GmailClientOptions, GmailRequestRecord, GmailResponseRecord } from "@lychee-tools/service-gmail";
@@ -39,6 +40,7 @@ test("one logical paginated search produces one paired audit and preserves all r
   } });
   const result = await client.search({ query: '"literal query"' });
   assert.equal(pages, 2); assert.equal(requests.length, 1); assert.equal(responses.length, 1);
+  assertGmailAuditPayloads([{ event: "gmail.request", payload: requests[0] }, { event: "gmail.response", payload: responses[0] }]);
   assert.deepEqual(requests[0], { callId: responses[0].callId, operation: "search", request: { query: '"literal query"' } });
   assert.ok(responses[0].response.status === "completed");
   assert.deepEqual(responses[0].response.result, ["t1", "t2"].map(threadId => ({ threadId, messageCount: 1, subjects: ["Subject 0"] })));
@@ -49,7 +51,9 @@ test("one logical paginated search produces one paired audit and preserves all r
 
 test("request/response hooks receive isolated copies", async () => {
   let query = "";
+  const seen: GmailAuditEntry[] = [];
   const options: GmailClientOptions = { audit: async (entry) => {
+    seen.push(structuredClone(entry));
     const { event, payload: record } = entry;
     if (event === "gmail.request") {
       if (record.operation === "search")
@@ -66,7 +70,11 @@ test("request/response hooks receive isolated copies", async () => {
   const client = await bindClient(account, async () => service({ searchThreads: async (_account, input) => { query = input; return { threads: [] }; } }), options);
   options.audit = () => { throw new Error("replaced hook"); };
   options.audit = undefined;
-  await client.search({ query: "original" }); assert.equal(query, "original");
+  assert.deepEqual(await client.search({ query: "original" }), []); assert.equal(query, "original");
+  assert.deepEqual(seen.map(({ event }) => event), ["gmail.request", "gmail.response"]);
+  assert.equal(seen[1].event, "gmail.response");
+  assert.deepEqual(seen[1].payload.response, { status: "completed", result: [] });
+  assertGmailAuditPayloads(seen);
   const result = await client.thread({ threadId: "t1" });
   assert.equal(result[0].text, "Full fixture body"); assert.equal(result[0].subject, ""); assert.equal(result[0].messageId, "m1");
 });
@@ -174,6 +182,7 @@ test("invalid request produces only a failure audit, without accessing input get
   await assert.rejects(client.search({ get query() { getters++; return "secret"; } }), code("INVALID_REQUEST"));
   await assert.rejects(client.thread({ threadId: "" }), code("INVALID_REQUEST"));
   assert.equal(before, 0); assert.equal(getters, 0);
+  assertGmailAuditPayloads(records.map(payload => ({ event: "gmail.response", payload })));
   assert.equal(new Set(records.map(record => record.callId)).size, 2);
   assert.ok(records.every(record => record.response.status === "failed" && record.response.error.code === "INVALID_REQUEST"));
 });

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createJobRunner } from "@lychee-tools/runner";
 import { createGmailService } from "@lychee-tools/service-gmail";
+import { assertGmailAuditPayloads } from "./audit-schema.ts";
 import { installFetch, json, threadPath, token, tokenUrl } from "./fetch-fixture.ts";
 import { credentials, message, part, thread } from "./fixtures.ts";
 
@@ -38,6 +39,7 @@ test("a Job reads the registered Gmail Service and Runner persists the paired au
   assert.deepEqual(audits.map(({ service, event }) => [service, event]), [
     ["mailbox", "gmail.request"], ["mailbox", "gmail.response"],
   ]);
+  assertGmailAuditPayloads(audits);
   const [request, response] = audits;
   assert.equal(request.payload.callId, response.payload.callId);
   assert.deepEqual(request.payload, { callId: request.payload.callId, operation: "thread", request: { threadId: "t1" } });
@@ -76,6 +78,7 @@ test("Runner persists the paired failure audit when a Gmail request times out", 
   assert.deepEqual(audits.map(({ service, event }) => [service, event]), [
     ["mailbox", "gmail.request"], ["mailbox", "gmail.response"],
   ]);
+  assertGmailAuditPayloads(audits);
   const [request, response] = audits;
   assert.equal(response.payload.callId, request.payload.callId);
   assert.ok(response.event === "gmail.response");

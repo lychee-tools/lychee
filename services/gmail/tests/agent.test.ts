@@ -4,13 +4,14 @@ import { Compile } from "typebox/compile";
 import Ajv from "ajv";
 import { createGmailService, gmailSearchRequestSchema, gmailThreadRequestSchema,
   gmailSearchResponseSchema, gmailThreadResponseSchema, gmailRequestRecordSchema, gmailResponseRecordSchema } from "@lychee-tools/service-gmail";
+import { assertGmailAuditPayloads } from "./audit-schema.ts";
 import { fetchClient as bindClient } from "./fetch-fixture.ts";
 import { account, code, credentials, message, part, service, summary, thread } from "./fixtures.ts";
 
 test("pure Agent declarations share the full public business schemas and only expose read methods", async () => {
   const module = createGmailService({ credentials });
   assert.equal(createGmailService({ credentials }).operations, module.operations);
-  assert.deepEqual(Object.keys(module), ["description", "createClient", "operations"]);
+  assert.deepEqual(Object.keys(module), ["description", "createClient", "operations", "audits"]);
   assert.ok(module.description.trim() && module.description.isWellFormed());
   assert.match(module.description, /host-bound mailbox/);
   assert.ok(Object.isFrozen(module));
@@ -105,10 +106,20 @@ test("business schemas describe shape; Gmail checks Unicode and nonblank values 
 });
 
 test("public audit schemas retain non-UUID IDs and existing constraints, not business bodies", () => {
+  const { audits } = createGmailService({ credentials });
+  assert.deepEqual(Object.keys(audits).sort(), ["gmail.request", "gmail.response"]);
+  assert.equal(audits["gmail.request"].payloadSchema, gmailRequestRecordSchema);
+  assert.equal(audits["gmail.response"].payloadSchema, gmailResponseRecordSchema);
+  assert.ok(Object.isFrozen(audits));
+  for (const event of Object.values(audits)) {
+    assert.ok(event.description.trim() && event.description.isWellFormed());
+    assert.ok(Object.isFrozen(event));
+  }
+
   const request = { callId: "mail-old", operation: "search", request: { query: " q " } };
-  const response = { callId: "mail-old", operation: "thread", metadata: { elapsedMs: 0.5 },
+  const response = { callId: "mail-old-thread", operation: "thread", metadata: { elapsedMs: 0.5 },
     response: { status: "completed", result: [{ messageId: " id ", threadId: " thread ", subject: "" }] } };
-  assert.ok(Compile(gmailRequestRecordSchema).Check(request)); assert.ok(Compile(gmailResponseRecordSchema).Check(response));
+  assertGmailAuditPayloads([{ event: "gmail.request", payload: request }, { event: "gmail.response", payload: response }]);
   assert.equal(Compile(gmailResponseRecordSchema).Check({ ...response, response: { ...response.response,
     result: [{ ...response.response.result[0], text: "PRIVATE" }] } }), false);
 });

@@ -5,6 +5,7 @@ import type {
   gmailSearchResponseSchema, gmailThreadResponseSchema,
   gmailRequestRecordSchema, gmailResponseRecordSchema, gmailFailureSchema, gmailThreadReferenceSchema, gmailMessageReferenceSchema,
 } from "./contracts.js";
+import type { gmailAudits } from "./audit-events.js";
 
 export type GmailSearchRequest = SchemaValue<typeof gmailSearchRequestSchema>;
 export type GmailThreadRequest = SchemaValue<typeof gmailThreadRequestSchema>;
@@ -26,8 +27,9 @@ export type GmailRequestRecord = SchemaValue<typeof gmailRequestRecordSchema>;
 export type GmailThreadReference = SchemaValue<typeof gmailThreadReferenceSchema>;
 export type GmailMessageReference = SchemaValue<typeof gmailMessageReferenceSchema>;
 export type GmailResponseRecord = SchemaValue<typeof gmailResponseRecordSchema>;
-export type GmailAuditEntry = Readonly<
-  | { event: "gmail.request"; payload: GmailRequestRecord }
-  | { event: "gmail.response"; payload: GmailResponseRecord }
->;
+// Use SchemaValue so consumers' declarations work with the supported Contract peer floor.
+type GmailAudits = typeof gmailAudits;
+export type GmailAuditEntry = {
+  [Event in keyof GmailAudits]: Readonly<{ event: Event; payload: SchemaValue<GmailAudits[Event]["payloadSchema"]> }>;
+}[keyof GmailAudits];
 export type GmailClientOptions = { audit?: AuditCallback<GmailAuditEntry> };

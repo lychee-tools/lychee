@@ -74,11 +74,27 @@ If a thread read returns fewer messages than the search's `messageCount`, the re
 
 Invalid construction arguments throw synchronously. Operation errors reject the call with a safe diagnostic rather than exposing upstream exceptions or private data.
 
-For direct use, call `await service.createClient(audit)` and dispose of the client when done. With [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources), Runner supplies the callback and manages disposal. The service waits for acknowledgement of `gmail.request` before exchanging tokens or reading mail. It then waits for acknowledgement of `gmail.response` before delivering the outcome. The records share a `callId`; invalid arguments can produce a response record alone.
+### Audit events
 
-The exported `gmailRequestRecordSchema` and `gmailResponseRecordSchema` describe the payloads. Responses record references (IDs, subjects, and search message counts) or safe errors. Records omit credentials and account identity and do not copy body, address, or snippet fields. Treat queries and references as private data.
+For direct use, call `await service.createClient(audit)` and dispose of the client when done. With [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources), Runner supplies the callback and manages disposal.
 
-A failed acknowledgement throws `GmailAuditError` (`AUDIT_FAILED`) with its phase, a copy of the original payload, and the callback's cause. A failed response acknowledgement does not mean the mailbox was not read, and it does not trigger a second read.
+The events are declared on `service.audits` using the exported `gmailRequestRecordSchema` and `gmailResponseRecordSchema`. The declaration describes the existing records; it does not validate records or add a summary.
+
+| Event | Recorded fact |
+| --- | --- |
+| `gmail.request` | The call accepted valid input. The `operation` is `search` or `thread`, and `request` holds the literal `query` or `threadId` respectively. The service waits for acknowledgement before exchanging tokens or reading mail for this call. |
+| `gmail.response` | The call finished with `response.status` of `completed` or `failed`. The service waits for acknowledgement before delivering the outcome. |
+
+Within a Service source, pair records by `callId`; the paired records have the same `operation`. An admitted call with invalid input produces only an `INVALID_REQUEST` response, without copying the rejected input. A request without a response does not establish whether the read took place.
+
+- A completed search has a `result` array of thread references in search result order: `threadId`, `messageCount` (the largest observed message count for that thread), and `subjects` (distinct subject header values from the first observation, in first-seen order). An empty array means the search completed with no matches.
+- A completed thread read has a nonempty `result` array of message references in Gmail's order: `messageId`, `threadId`, and `subject`. For both operations, a missing subject header is represented as an empty string, indistinguishable from an empty header value.
+- A failed response has only a safe `error.code` and `error.message` in place of the result. No partial results or upstream diagnostics are recorded; `READ_FAILED` does not distinguish deadlines, exhausted retries, or other read failures.
+- `metadata.elapsedMs` is elapsed time in milliseconds, rounded by the producer, from the start of the call to capturing the outcome. It includes any request acknowledgement, OAuth, and retry waits but excludes response acknowledgement. Retries and token refreshes do not create separate events or counts; their absence in the record is not evidence that none occurred.
+
+Records omit credentials and the bound account identity and do not copy body, address, date, or snippet fields. Treat queries and references as private data.
+
+A failed acknowledgement throws `GmailAuditError` (`AUDIT_FAILED`) with its phase, a copy of the original payload, and the callback's cause; it is not a `response.error` code. A failed response acknowledgement does not mean the mailbox was not read, and it does not trigger a second read.
 
 ## Client lifecycle
 
