@@ -1,0 +1,6 @@
+{"type":"job.start","jobId":"sync-stock","runId":"r7zykta6f","sequence":1,"at":"2026-12-22T05:49:56.811Z"}
+{"type":"service.audit","service":"source","event":"stock.read","payload":{"sku":"pencil","quantity":-1},"runId":"r7zykta6f","sequence":2,"at":"2026-12-22T05:49:57.300Z"}
+{"type":"job.log","level":"info","event":"Stock read","payload":{"sku":"pencil","quantity":-1},"runId":"r7zykta6f","sequence":3,"at":"2026-12-22T05:49:57.308Z"}
+{"type":"job.log","level":"error","event":"Negative stock","payload":{"sku":"pencil","quantity":-1},"runId":"r7zykta6f","sequence":4,"at":"2026-12-22T05:49:57.315Z"}
+{"type":"runner.log","level":"error","event":"job.execution_failed","payload":{"name":"Error","message":"Cannot sync negative stock","stack":"Error: Cannot sync negative stock\n    at execute (examples/realistic/run.ts:19:15)\n    at async execute (packages/runner/dist/job/execute.js:56:13)\n    at async runExample (examples/realistic/run.ts:40:18)\n    at async examples/realistic/run.ts:62:3"},"runId":"r7zykta6f","sequence":5,"at":"2026-12-22T05:49:57.324Z"}
+{"type":"job.end","status":"failed","errorCode":"JOB_FAILED","errorMessage":"The job failed.","runId":"r7zykta6f","sequence":6,"at":"2026-12-22T05:49:57.330Z"}

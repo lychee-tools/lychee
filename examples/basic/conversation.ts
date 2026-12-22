@@ -1,13 +1,30 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { defineService, type AuditCallback, type ChatAuditEntry, type ChatModel, type ChatOutputItem } from "@lychee-tools/contract";
+import { defineService, type AuditEvents, type ChatModel, type ChatOutputItem } from "@lychee-tools/contract";
 import { createConversationRunner } from "@lychee-tools/runner";
+
+const callIdSchema = { type: "string", minLength: 1, description: "Call ID unique within the turn; joins the request and response." } as const;
+const chatAudits = {
+  "chat.request": {
+    description: "The scripted model accepted a call; acknowledgement precedes producing its output.",
+    payloadSchema: { type: "object", properties: { callId: callIdSchema }, required: ["callId"], additionalProperties: false },
+  },
+  "chat.response": {
+    description: "The scripted model produced a completed response and records its status before returning it. A missing response means completion was not recorded; the audit does not carry model output.",
+    payloadSchema: {
+      type: "object",
+      properties: { callId: callIdSchema, status: { const: "completed", description: "The scripted model completed the call." } },
+      required: ["callId", "status"], additionalProperties: false,
+    },
+  },
+} as const satisfies AuditEvents;
 
 /** Offline example: the TypeScript types describe shape; Runner enforces bounds. */
 export async function checkOperations(recordDirectory: string) {
   const invoked: number[] = [];
   const meter = defineService({
     description: "Double a small integer.",
+    audits: {},
     async createClient() {
       return { double({ value }: { value: number }) { invoked.push(value); return { doubled: 2 * value }; } };
     },
@@ -28,7 +45,8 @@ export async function checkOperations(recordDirectory: string) {
   let sent = false;
   const chat = defineService({
     description: "Scripted offline model.",
-    async createClient(audit: AuditCallback<ChatAuditEntry>): Promise<ChatModel> {
+    audits: chatAudits,
+    async createClient(audit): Promise<ChatModel> {
       return { async chat() {
         const callId = randomUUID();
         await audit({ event: "chat.request", payload: { callId } });
@@ -45,7 +63,12 @@ export async function checkOperations(recordDirectory: string) {
   const conversation = await runner.createConversation();
   await conversation.sendMessage({ text: "Run the schema example." });
   let checked = false;
+  const audits: { event: string; payload: Record<string, unknown> | undefined }[] = [];
   for await (const record of conversation.subscribeRecords({ signal: AbortSignal.timeout(15_000) })) {
+    if (record.type === "service.audit") {
+      assert.equal(record.service, "chat"); // meter has no audit events.
+      audits.push({ event: record.event, payload: structuredClone(record.payload) });
+    }
     if (record.type === "tool.response" && record.callId === "query") {
       assert.equal(record.status, "completed");
       const envelope = record.result;
@@ -63,6 +86,17 @@ export async function checkOperations(recordDirectory: string) {
     }
   }
   assert(checked);
+  assert.equal(audits.length, 4);
+  const [first, , second] = audits;
+  assert.notEqual(first?.payload?.callId, second?.payload?.callId);
+  for (const offset of [0, 2]) {
+    const callId = audits[offset]?.payload?.callId;
+    assert.equal(typeof callId, "string");
+    assert.deepEqual(audits.slice(offset, offset + 2), [
+      { event: "chat.request", payload: { callId } },
+      { event: "chat.response", payload: { callId, status: "completed" } },
+    ]);
+  }
   assert.deepEqual(invoked, [2, 4]); // The invalid input never invokes the Service.
   console.log("Plain JSON Schema operation: valid result accepted, invalid input and result rejected");
 }

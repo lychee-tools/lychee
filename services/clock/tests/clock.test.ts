@@ -12,6 +12,8 @@ test("now is fresh and the local date changes at local midnight, not at the UTC 
   const midnight = "2026-07-02T07:00:00.000Z";
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(beforeUtcMidnight) });
   const service = createClockService({ timeZone: "America/Los_Angeles" });
+  assert.deepEqual(service.audits, {});
+  assert.equal(service.summarizeAudit, undefined);
   const client = await service.createClient(noAudit);
   const output = Compile(service.operations.now.outputSchema);
 

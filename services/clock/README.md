@@ -43,7 +43,7 @@ The single read operation `now({})` accepts a closed, empty object and samples t
 
 All six fields are strings. The JSON Schemas are available on `operations.now`.
 
-The operation has no network, file, or write effects. It emits no Service audit records or summary: reading the clock leaves no external effects to account for.
+The operation has no network, file, or write effects. The Service declares `audits: {}` because it emits no audit records. It provides no summary.
 
 ## Verify
 
