@@ -3,6 +3,7 @@ import { bodyText, headers } from "./body.js";
 import { captureAudit, notify } from "./audit.js";
 import { startDeadline } from "./deadline.js";
 import { GmailError, GmailAuditError, fail } from "./errors.js";
+import { createRetryBudget } from "./retry.js";
 import type { MailTransport } from "./transport.js";
 import type { GmailClient, GmailClientOptions, GmailMessage, GmailThreadSummary, GmailRequestRecord, GmailResponseRecord } from "./types.js";
 import { requestArgument, list, nonempty, optionalText, record } from "./values.js";
@@ -92,13 +93,13 @@ export function bindClient(transport: MailTransport, options: GmailClientOptions
     })();
   }
   async function search(query: string): Promise<GmailThreadSummary[]> {
-    const budget = startDeadline(searchTimeoutMs);
+    const budget = startDeadline(searchTimeoutMs), backoff = createRetryBudget();
     try {
       const found = new Map<string, GmailThreadSummary>(), cursors = new Set<string>();
       let cursor: string | undefined;
       do {
         budget.check();
-        const reply = await transport.searchPage(query, cursor, budget);
+        const reply = await transport.searchPage(query, cursor, budget, backoff);
         budget.check();
         const next = parse(() => page(reply));
         for (const thread of next.threads) {

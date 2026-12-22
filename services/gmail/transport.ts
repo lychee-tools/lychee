@@ -1,6 +1,7 @@
 /** Gmail REST transport and in-memory OAuth session, shared by a Service's clients. */
 import { startDeadline, type Deadline } from "./deadline.js";
 import { GmailError, fail } from "./errors.js";
+import { createRetryBudget, maxTransientRetries, retryHint, type RetryBudget } from "./retry.js";
 import type { GmailCredentials } from "./types.js";
 import { list, nonempty, record } from "./values.js";
 
@@ -12,7 +13,7 @@ const requestOptions = { redirect: "error", cache: "no-store" } as const;
 const requestTimeoutMs = 15_000;
 
 export interface MailTransport {
-  searchPage(query: string, cursor: string | undefined, budget: Deadline): Promise<unknown>;
+  searchPage(query: string, cursor: string | undefined, budget: Deadline, backoff: RetryBudget): Promise<unknown>;
   getThread(id: string): Promise<unknown>;
 }
 
@@ -22,18 +23,17 @@ async function send(url: string | URL, init: RequestInit, budget?: Deadline) {
   budget?.check();
   const attempt = startDeadline(requestTimeoutMs);
   const signal = budget ? AbortSignal.any([attempt.signal, budget.signal]) : attempt.signal;
+  const check = () => { attempt.check(); budget?.check(); };
   try {
     const response = await fetch(url, { ...requestOptions, ...init, signal });
-    attempt.check();
-    budget?.check();
+    check();
     if (!response.ok) {
-      // Cancel unread error bodies without letting cleanup delay a retry or failure.
-      void response.body?.cancel().catch(() => {});
-      return { status: response.status };
+      const retryAfterMs = await retryHint(response, init.method === "GET", check);
+      check();
+      return { status: response.status, retryAfterMs };
     }
     const text = await response.text();
-    attempt.check();
-    budget?.check();
+    check();
     return { status: response.status, text };
   } catch { return fail("READ_FAILED"); }
   finally { attempt.stop(); }
@@ -75,37 +75,41 @@ export function createTransport(credentials: GmailCredentials): MailTransport {
       return fresh;
     } finally { budget.signal.removeEventListener("abort", abort); }
   }
-  async function get(url: URL, budget?: Deadline): Promise<unknown> {
-    const sendWith = (access: Token) => send(url, { headers: { Authorization: `Bearer ${access.value}` } }, budget);
-    let access = await waitForAccess(budget), response = await sendWith(access);
-    if (response.status === 401) {
-      // A late 401 must not invalidate a fresher token obtained by another read.
-      if (token === access) token = undefined;
-      access = await waitForAccess(budget);
-      response = await sendWith(access);
+  async function get(url: URL, backoff: RetryBudget, budget?: Deadline): Promise<unknown> {
+    let refreshed = false, retries = 0;
+    for (;;) {
+      const access = await waitForAccess(budget);
+      const response = await send(url, { method: "GET", headers: { Authorization: `Bearer ${access.value}` } }, budget);
+      if (response.text !== undefined) {
+        // A broken stream is a read failure; a complete non-JSON result is an invalid response.
+        try { return JSON.parse(response.text) as unknown; } catch { return fail("INVALID_RESPONSE"); }
+      }
+      if (response.status === 401) {
+        // A late 401 must not invalidate a fresher token obtained by another read.
+        if (token === access) token = undefined;
+        if (refreshed) return fail("READ_FAILED");
+        refreshed = true;
+      } else {
+        if (response.retryAfterMs === undefined || retries >= maxTransientRetries) return fail("READ_FAILED");
+        await backoff(retries++, response.retryAfterMs, budget);
+      }
     }
-    if (response.text === undefined) {
-      if (response.status === 401 && token === access) token = undefined;
-      return fail("READ_FAILED");
-    }
-    // A broken stream is a read failure; a complete non-JSON result is an invalid response.
-    try { return JSON.parse(response.text) as unknown; } catch { return fail("INVALID_RESPONSE"); }
   }
-  function getThread(id: string, fields?: string, budget?: Deadline) {
+  function getThread(id: string, backoff: RetryBudget, fields?: string, budget?: Deadline) {
     // WHATWG URLs normalize dot segments even when percent-encoded.
     if (id === "." || id === "..") fail("INVALID_REQUEST");
     const url = new URL(`${threadsUrl}/${encodeURIComponent(id)}`);
     url.searchParams.set("format", "full");
     if (fields) url.searchParams.set("fields", fields);
-    return get(url, budget);
+    return get(url, backoff, budget);
   }
   return {
-    async searchPage(query, cursor, budget) {
+    async searchPage(query, cursor, budget, backoff) {
       const url = new URL(threadsUrl);
       url.searchParams.set("q", query);
       url.searchParams.set("maxResults", "50");
       if (cursor !== undefined) url.searchParams.set("pageToken", cursor);
-      const source = record(await get(url, budget));
+      const source = record(await get(url, backoff, budget));
       const ids = list(source.threads === undefined ? [] : source.threads).map(value => {
         const id = nonempty(record(value).id);
         if (id === "." || id === "..") fail("INVALID_RESPONSE");
@@ -113,12 +117,12 @@ export function createTransport(credentials: GmailCredentials): MailTransport {
       });
       const threads: unknown[] = [];
       for (const id of ids) {
-        const detail = record(await getThread(id, summaryFields, budget));
+        const detail = record(await getThread(id, backoff, summaryFields, budget));
         if (detail.id !== id) fail("INVALID_RESPONSE");
         threads.push(detail);
       }
       return { threads, nextPageToken: source.nextPageToken };
     },
-    getThread: id => getThread(id),
+    getThread: id => getThread(id, createRetryBudget()),
   };
 }
