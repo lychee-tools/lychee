@@ -15,9 +15,12 @@ import { stringifyJson } from "../json.ts";
 import { readConversation } from "../conversation/files.ts";
 import { ConversationExecution } from "../conversation/execute.ts";
 import type { AuditCallback } from "@lychee-tools/contract";
+import { audits as llmFacts } from "./fixtures.ts";
+import { event, payload as objectPayload, text } from "./fixtures/audit-events.ts";
+import { captureServices } from "../service-definitions.ts";
 import { llmResponseAudit } from "./fixtures/llm.ts";
 import { summarizeLlmAudit } from "./fixtures/usage.ts";
-import { stage2Services, answer, conversationFixture, createConversationRunner, modelFixture, requestCode, until } from "./conversation/fixtures.ts";
+import { stage2AuditServices, stage2Services, answer, conversationFixture, createConversationRunner, modelFixture, requestCode, until } from "./conversation/fixtures.ts";
 
 const at = "2026-01-01T00:00:00.000Z";
 const envelope = { sequence: 2, at };
@@ -44,8 +47,8 @@ for (const owner of [{ runId: "r1" }, { conversationId: "c1" }]) test(`service.a
   assert(checkRunRecord({ ...native, payload: { ...native.payload, metadata: { elapsedMs: 1, tokenUsage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 2 } } } }));
 });
 
-function stateWithInput() {
-  const state = new ConversationState("c1", stage2Services);
+function stateWithInput(services = stage2AuditServices) {
+  const state = new ConversationState("c1", services);
   const push = (value: object) => state.observe(checked({ ...("type" in value && value.type === "service.audit" ? { service: "llm" } : {}), ...value, conversationId: "c1", sequence: state.sequence + 1, at }));
   push({ type: "conversation.info" }); push({ type: "turn.user", message: "synthetic input" });
   push({ type: "turn.start", turnSequence: 2, instructions: "synthetic system" });
@@ -53,11 +56,14 @@ function stateWithInput() {
 }
 
 test("audit event names and auxiliary LLM responses cannot project messages, decide approvals or finish a Conversation", async () => {
-  const { state, push } = stateWithInput(), context = structuredClone(state.context);
-  for (const event of ["job.end", "runner.log", "tool.request", "tool.decision", "tool.start", "tool.response", "turn.assistant", "turn.end",
-    "approval.request", "approval.response", "processing.end"]) {
-    push({ type: "service.audit", event, payload: material });
-  }
+  const names = ["job.end", "runner.log", "tool.request", "tool.decision", "tool.start", "tool.response", "turn.assistant", "turn.end",
+    "approval.request", "approval.response", "processing.end"];
+  const opaque = event("Recorded an opaque test fact.", objectPayload({ type: text, callId: text, nested: { const: material.nested } }, ["type", "callId", "nested"]));
+  const services = captureServices({ ...stage2Services, llm: { ...stage2Services.llm,
+    audits: { ...stage2Services.llm.audits, ...Object.fromEntries(names.map(name => [name, opaque])) },
+  } }, false);
+  const { state, push } = stateWithInput(services), context = structuredClone(state.context);
+  for (const event of names) push({ type: "service.audit", event, payload: material });
   push({ type: "service.audit", event: "llm.response", payload: { callId: "auxiliary", operation: "generate",
     response: { status: "completed", output: { type: "assistant.message", message: "not a model source" } }, metadata: { elapsedMs: 1 } } });
   assert.deepEqual(state.context, context); assert.deepEqual(state.active?.context,[{role:"user",content:"synthetic input"}]);
@@ -71,7 +77,7 @@ test("audit event names and auxiliary LLM responses cannot project messages, dec
   } }), "Auxiliary chat-shaped payload does not become the main chat protocol");
   const turn = push({ type:"turn.end",turnSequence:2,status:"failed",errorCode:"INTERRUPTED",errorMessage:"synthetic interruption" });
   assert(turn);
-  const result = await summarizeTurn(stage2Services, turn);
+  const result = await summarizeTurn(services, turn);
   assert.equal(result.status, "failed"); assert.equal(fixtureMetrics(result.summary).llm.tokenUsage.requests, 1);
   assert.equal(fixtureMetrics(result.summary).storage.writeStats.commits, 0);
 });
@@ -102,7 +108,7 @@ test("real Conversation auxiliary writer, raw replay and result rebuild share se
     replay.push(row); if (replay.length === rows.length) break;
   } } finally { controller.abort(); }
   assert.deepEqual(replay, rows);
-  const scan = await readConversation(path, handle.conversationId, { services: stage2Services, collectResults: true });
+  const scan = await readConversation(path, handle.conversationId, { services: stage2AuditServices, collectResults: true });
   const resultRow = scan.results.at(-1);
   assert(resultRow?.type === "run.result");
   const usage = fixtureMetrics(resultRow.summary);
@@ -142,16 +148,16 @@ function meteringTurn(conversationId: string, ...auxiliary: object[]) {
 
 for (const [name, payload] of Object.entries({
   "cache exceeds local input": contradictory,
-  "non-number cache count": { ...metering, metadata: { tokenUsage: { ...tokens(8), cacheReadTokens: "1" } } },
-  "negative input count": { ...metering, metadata: { tokenUsage: { ...tokens(8), inputTokens: -1 } } },
+  "non-number cache count": { ...metering, metadata: { ...metering.metadata, tokenUsage: { ...tokens(8), cacheReadTokens: "1" } } },
+  "negative input count": { ...metering, metadata: { ...metering.metadata, tokenUsage: { ...tokens(8), inputTokens: -1 } } },
   "generate claims search": { ...metering, metadata: { ...metering.metadata, webSearchUsage: { searchCalls: 3, complete: true } } },
-  "fractional output count": { ...metering, metadata: { tokenUsage: { ...tokens(8), outputTokens: 1.5 } } },
+  "fractional output count": { ...metering, metadata: { ...metering.metadata, tokenUsage: { ...tokens(8), outputTokens: 1.5 } } },
 })) test(`${name} replays unchanged but cannot publish Job or Conversation usage`, async t => {
   const f = await conversationFixture(t), conversationId = "synthetic", folder = join(f.recordDirectory, "conversations");
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const source = join(folder, `${conversationId}.jsonl`), output = join(f.recordDirectory, "results", "conversations", `${conversationId}.jsonl`);
   // Response-first and cross-stage operation disagreement keep the existing auxiliary metering semantics.
-  const before = { type: "service.audit", service: "llm", event: "llm.request", payload: { callId: metering.callId, operation: "search" } };
+  const before = { type: "service.audit", service: "llm", event: "llm.request", payload: llmFacts(metering.callId, undefined, "search").before };
   const save = async (...facts: object[]) => {
     const rows = meteringTurn(conversationId, ...facts), bytes = rows.map(row => stringifyJson(row) + "\n").join("");
     await writeFile(source, bytes, { mode: 0o600 }); return { rows, bytes };
@@ -163,14 +169,17 @@ for (const [name, payload] of Object.entries({
   assert.equal(publishedTotals(good).tokenUsage.requests, 3); assert.equal(publishedTotals(good).tokenUsage.inputTokens, 21); assert.equal(publishedTotals(good).tokenUsage.cacheReadTokens, 1);
   assert.deepEqual(publishedTotals(good).webSearchUsage, { searchCalls: 0, incompleteRequests: 0 });
   const previous = await readFile(output), bad = await save(auditResponse(payload));
-  const scan = await readConversation(source, conversationId, { services: stage2Services });
+  const scan = await readConversation(source, conversationId, { services: stage2AuditServices });
   assert.equal(scan.state.sequence, bad.rows.length); assert.equal(scan.state.active, undefined); assert(scan.firstTurnSummaryFault);
   const replay: ConversationRecord[] = [];
   for await (const row of handle.subscribeRecords({ signal: AbortSignal.timeout(hangGuardMs) })) {
     replay.push(row); if (replay.length === bad.rows.length) break;
   }
   assert.deepEqual(replay, bad.rows); // terminal as well as the invalid metering JSON
-  await assert.rejects(rebuildConversationResults({ recordDirectory: f.recordDirectory, services: stage2Services }), { code: "INVALID_DATA", phase: "conversation.summary_usage", conversationId: conversationId, turnSequence: 2 });
+  const badShape = name === "non-number cache count";
+  await assert.rejects(rebuildConversationResults({ recordDirectory: f.recordDirectory, services: stage2Services }), badShape
+    ? { code: "INVALID_DATA", phase: "conversation.read", conversationId, turnSequence: 2 }
+    : { code: "INVALID_DATA", phase: "conversation.summary_usage", conversationId, turnSequence: 2 });
   assert.deepEqual(await readFile(output), previous); assert.deepEqual(await handle.getSummary(), good);
   assert.equal(await readFile(source, "utf8"), bad.bytes);
 
@@ -179,8 +188,18 @@ for (const [name, payload] of Object.entries({
   const goodJob = await job.run({ jobId: "metering", async execute({ llm }) { await llm.emit({ event: "llm.response", payload: metering }); } });
   const jobSummary = join(f.recordDirectory, "results", "jobs", "metering.jsonl"), earlier = await readFile(jobSummary);
   let failedRunId: string | undefined;
+  if (badShape) {
+    const failed = await job.run({ jobId: "metering", async execute({ llm }) {
+      await assert.rejects(llm.emit({ event: "llm.response", payload }), { code: "INVALID_ARGUMENT", phase: "audit.entry" });
+    } });
+    assert.equal(failed.status, "failed"); assert.equal(failed.errorCode, "RECORDING_FAILED");
+    const rows = await Array.fromAsync(job.subscribeRecords({ runId: failed.runId, signal: AbortSignal.timeout(hangGuardMs) }));
+    assert(!rows.some(row => row.type === "service.audit"));
+    assert.deepEqual(await job.getRunResult(goodJob.runId), goodJob);
+    return;
+  }
   await assert.rejects(job.run({ jobId: "metering", async execute({ llm }) {
-    await llm.emit({ event: "llm.response", payload: { ...metering, callId: "good", metadata: { tokenUsage: tokens(20) } } });
+    await llm.emit({ event: "llm.response", payload: { ...metering, callId: "good", metadata: { elapsedMs: 0, tokenUsage: tokens(20) } } });
     await llm.emit({ event: "llm.response", payload });
   } }), cause => {
     assert(RunnerError.is(cause)); assert.equal(cause.code, "IO_FAILED"); assert.equal(cause.phase, "summarize_run");
@@ -234,13 +253,13 @@ test("Conversation compares complete auxiliary LLM repeats before metering", asy
   const write = (...entries: object[]) => writeFile(source, meteringTurn(conversationId, ...entries).map(row => stringifyJson(row) + "\n").join(""), { mode: 0o600 });
   await write(first, first);
   await rebuildConversationResults({ recordDirectory: f.recordDirectory, services: stage2Services });
-  const last = (await readConversation(source, conversationId, { services: stage2Services, collectResults: true })).results.at(-1);
+  const last = (await readConversation(source, conversationId, { services: stage2AuditServices, collectResults: true })).results.at(-1);
   assert(last?.type === "run.result");
   const usage = fixtureMetrics(last.summary);
   assert.equal(usage?.chat.tokenUsage.requests,2);assert.equal(usage?.llm.tokenUsage.requests,1);
   const saved = await readFile(summary);
   await write(first, conflict);
-  await assert.rejects(readConversation(source, conversationId, { services: stage2Services }), { code: "INVALID_DATA" });
+  await assert.rejects(readConversation(source, conversationId, { services: stage2AuditServices }), { code: "INVALID_DATA" });
   await assert.rejects(rebuildConversationResults({ recordDirectory: f.recordDirectory, services: stage2Services }), { code: "INVALID_DATA" });
   assert.deepEqual(await readFile(summary), saved);
 });
@@ -268,7 +287,7 @@ test("live Conversation saves the terminal and warns once without advancing the 
   }
   const rows = (await readFile(raw, "utf8")).trim().split("\n").map(line => checked(JSON.parse(line)));
   assert.deepEqual(rows.filter(row=>row.type==="turn.end").map(row=>row.status),["completed","completed"]);
-  const replay=await readConversation(raw,conversationId, { services: stage2Services });
+  const replay=await readConversation(raw,conversationId, { services: stage2AuditServices });
   assert.equal(replay.state.sequence, rows.length);
   assert(replay.firstTurnSummaryFault);
   await conversationTesting.releaseOwner(root);

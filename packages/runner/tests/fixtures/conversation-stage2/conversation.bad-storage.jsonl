@@ -5,5 +5,5 @@
 {"type":"tool.request","callId":"write-a","name":"fixture_write","arguments":{},"kind":"write","conversationId":"r00000002","sequence":5,"at":"2026-10-10T12:00:00.000Z"}
 {"type":"tool.request","callId":"write-b","name":"fixture_write","arguments":{},"kind":"write","conversationId":"r00000002","sequence":6,"at":"2026-10-10T12:00:00.000Z"}
 {"type":"tool.decision","callIds":["write-a","write-b"],"decision":"approve","reason":"synthetic","conversationId":"r00000002","sequence":7,"at":"2026-10-10T12:00:00.000Z"}
-{"type":"service.audit","service":"storage","event":"storage.beforeCommit","payload":{"callId":"storage-a","changed":true},"conversationId":"r00000002","sequence":8,"at":"2026-10-10T12:00:00.000Z"}
-{"type":"service.audit","service":"storage","event":"storage.afterTransaction","payload":{"callId":"storage-a","outcome":"unchanged"},"conversationId":"r00000002","sequence":9,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"storage","event":"storage.beforeCommit","payload":{"callId":"storage-a","filePath":"/synthetic","changed":true,"before":{},"after":{}},"conversationId":"r00000002","sequence":8,"at":"2026-10-10T12:00:00.000Z"}
+{"type":"service.audit","service":"storage","event":"storage.afterTransaction","payload":{"callId":"storage-a","filePath":"/synthetic","elapsedMs":1,"outcome":"unchanged"},"conversationId":"r00000002","sequence":9,"at":"2026-10-10T12:00:00.000Z"}

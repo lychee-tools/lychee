@@ -6,6 +6,7 @@ import test from "node:test";
 import { ConversationFile } from "../../conversation/files.ts";
 
 import { io } from "../../store/files.ts";
+import { captureServices } from "../../service-definitions.ts";
 import { stage2Services, conversationFixture } from "./fixtures.ts";
 
 for (const flushFails of [false, true]) test(`terminal reducers ${flushFails ? "skip a failed flush" : "wait for source fsync"}`, async t => {
@@ -14,6 +15,7 @@ for (const flushFails of [false, true]) test(`terminal reducers ${flushFails ? "
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let flushStarted = false, flushed = false, summarized = 0;
   const services = { ...stage2Services, asyncCheck: {
+    audits: {},
     async summarizeAudit() {
       summarized++;
       assert(flushed, "derived reducer must not enter until the source terminal was synced");
@@ -21,7 +23,7 @@ for (const flushFails of [false, true]) test(`terminal reducers ${flushFails ? "
     },
   } };
   await mkdir(recordDirectory, { mode: 0o700 });
-  const file = await ConversationFile.create(await realpath(recordDirectory), conversationId, async () => {}, services);
+  const file = await ConversationFile.create(await realpath(recordDirectory), conversationId, async () => {}, captureServices(services, false));
   await file.update(() => file.append([{ type: "turn.user", message: "synthetic" },
     { type: "turn.start", turnSequence: 2, instructions: "synthetic" }]));
   const before = await readFile(resultPath), sync = io.sync;

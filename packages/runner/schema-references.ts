@@ -1,7 +1,7 @@
-/** Synchronous, local-reference admission for captured draft-07 method parameters. */
+/** Synchronous, local-reference admission for captured draft-07 business schemas. */
 import type Ajv from "ajv";
 import type { JSONSchema7 as JsonSchema } from "json-schema";
-import { argument } from "../value.ts";
+import { argument } from "./value.ts";
 
 type Location = { uri: string; path: string };
 const segment = (key: string) => encodeURIComponent(key.replaceAll("~", "~0").replaceAll("/", "~1"));

@@ -16,7 +16,7 @@ import { conversationTesting } from "../../conversation/runner.ts";
 import { io } from "../../store/files.ts";
 import { stringifyJson } from "../../json.ts";
 import { code } from "../fixtures.ts";
-import { stage2Services, conversationFixture, conversationRows, modelFixture, until } from "./fixtures.ts";
+import { stage2AuditServices, stage2Services, conversationFixture, conversationRows, modelFixture, until } from "./fixtures.ts";
 
 const at = "2026-01-01T00:00:00.000Z";
 const modelCallId = "12345678-1234-4123-8123-123456789abc";
@@ -96,10 +96,10 @@ for (const evidence of ["consistent", "outcome-only", "wrong-owner", "contradict
       });
       const bytes = jsonl(invalidRows); await writeFile(path, bytes);
       if (evidence === "wrong-owner") {
-        await assert.rejects(readConversation(path, handle.conversationId, { services: stage2Services }), { code: "INVALID_DATA" });
+        await assert.rejects(readConversation(path, handle.conversationId, { services: stage2AuditServices }), { code: "INVALID_DATA" });
         await assert.rejects(replay(handle, s.rows.length), { code: "INVALID_DATA" });
       } else {
-        const scan = await readConversation(path, handle.conversationId, { services: stage2Services });
+        const scan = await readConversation(path, handle.conversationId, { services: stage2AuditServices });
         assert(scan.firstTurnSummaryFault);
         assert.deepEqual(await replay(handle, s.rows.length), invalidRows);
       }
@@ -108,14 +108,16 @@ for (const evidence of ["consistent", "outcome-only", "wrong-owner", "contradict
       assert.deepEqual(await readFile(resultPath), before);
       assert.deepEqual(await handle.getSummary(), summary);
     } else {
-      assert.equal((await readConversation(path, handle.conversationId, { services: stage2Services })).firstTurnSummaryFault, undefined);
+      assert.equal((await readConversation(path, handle.conversationId, { services: stage2AuditServices })).firstTurnSummaryFault, undefined);
     }
     assert.equal(model.calls.length, 0);
   });
 
 for (const scenario of ["unapproved", "group-skipped"] as const)
   test(`a similarly named audit doesn't authorize or count as a write: ${scenario}`, async t => {
-    const f = await conversationFixture(t), s = stream(), model = modelFixture(t);
+    const f = await conversationFixture(t, { configureServices: services => ({ ...services, llm: {
+      ...services.llm, audits: { ...services.llm.audits, "storage.afterTransaction": stage2Services.storage.audits["storage.afterTransaction"] },
+    } }) }), s = stream(), model = modelFixture(t);
     const storage = { type: "service.audit", service: "llm", event: "storage.afterTransaction",
       payload: { callId: transactionId, filePath: f.ledgerFile, elapsedMs: 1, outcome: "committed" } };
     if (scenario === "group-skipped") {
@@ -270,7 +272,7 @@ test("completed writes require durable approval; failed closure and historical r
     const success={type:"tool.response" as const,callId:"native",status:"completed" as const,result:true};
     s.reject(success); assert.equal(s.state.active!.tools.size, 1);
     const path = await save(f.recordDirectory, s); await f.runner.rebuildConversationResults();
-    const original = await readFile(path), file = new ConversationFile(path, await readConversation(path, s.state.conversationId, { services: stage2Services }), async () => {});
+    const original = await readFile(path), file = new ConversationFile(path, await readConversation(path, s.state.conversationId, { services: stage2AuditServices }), async () => {});
     await assert.rejects(file.update(() => file.append([success])), code("INVALID_ARGUMENT"));
     assert.deepEqual(await readFile(path), original); assert.equal(file.fault, undefined);
     const corrupted = jsonl([...s.rows, s.record(success)]); await writeFile(path, corrupted);

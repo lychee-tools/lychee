@@ -22,12 +22,13 @@ async function read<Row extends { type: string }>(history: ObservedJobs<Row>, ru
 test("audit readers accept JSON facts without a Service registration or business interpretation", async t => {
   const recordDirectory = await root(t);
   const payload = { callId: "synthetic", unexpected: { zero: -0 } };
-  const runner = createJobRunner({ recordDirectory, services: { llm: { description: "Synthetic scoped test service.", audits: {
+  const llm = { description: "Synthetic scoped test service.", audits: {
     "storage.afterTransaction": event("Recorded a synthetic fact with a reused event name.",
       auditPayload({ callId: text, unexpected: auditPayload({ zero: number }, ["zero"]) }, ["callId", "unexpected"])),
-  }, async createClient(audit) {
+  }, async createClient(audit: import("@lychee-tools/contract").AuditCallback) {
     return { async emit() { await audit({ event: "storage.afterTransaction", payload }); }, async [Symbol.asyncDispose]() {} };
-  } } } });
+  } };
+  const runner = createJobRunner({ recordDirectory, services: { llm } });
   const result = await runner.run({ jobId: "opaque", async execute({ llm }) { await llm.emit(); } });
   assert.equal(result.status, "completed");
   const reader = createJobRunner({ recordDirectory, services: {} });
@@ -37,6 +38,6 @@ test("audit readers accept JSON facts without a Service registration or business
   assert.equal(rows[1].service, "llm");
   assert.deepEqual(rows[1].payload, payload);
   await assert.rejects(rebuildJobResults({ recordDirectory, services: {} }), { code: "INVALID_DATA" });
-  await rebuildJobResults({ recordDirectory, services: { llm: {} } });
+  await rebuildJobResults({ recordDirectory, services: { llm: { audits: llm.audits } } });
   assert.deepEqual(await reader.getRunResult(result.runId), result);
 });

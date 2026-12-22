@@ -98,7 +98,7 @@ The `audits` property is required; supply `audits: {}` only when the Service emi
 
 Prefer inference from `defineService`. When explicitly typing a definition, use `Service<Client, typeof audits>` to retain the declaration and derive both callback types from it. `Service<Client>` describes a Service with no events and still requires `audits: {}`.
 
-The declaration describes facts and enables structural type checking. It does not validate runtime values or historical records, change recording or acknowledgement policy, or authorize exposing audit data or descriptions to a model. Keep event and payload checks appropriate to the actual data source, especially when reading historical data. See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) for a read operation that waits for audit acknowledgement before returning.
+The declaration describes facts and enables structural type checking. It does not validate runtime values or historical records, change recording or acknowledgement policy, or authorize exposing audit data or descriptions to a model. Runner applies its [Service audit validation rules](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources) at registration and recording, and checks inputs to result derivation against the current declarations. See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) for a read operation that waits for audit acknowledgement before returning.
 
 ## How a Service is used
 

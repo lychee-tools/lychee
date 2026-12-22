@@ -2,6 +2,8 @@
 import { lines, maxRecordLineBytes } from "../store/files.ts";
 import { verifyPublishedFile, type RunFile } from "../store/catalog.ts";
 import { RunnerError, error, withCleanup } from "../errors.ts";
+import { validateAudit } from "../audit-definitions.ts";
+import type { CapturedAuditServices } from "../service-definitions.ts";
 import { copyJson } from "../value.ts";
 import { checkCapturedJobRecordEnvelope, type JobRecord } from "./record-schema.ts";
 import { FactsAccumulator } from "../facts.ts";
@@ -53,7 +55,7 @@ export class JobRecordValidator {
 }
 
 /** Read-only full source validation. Crash residual bytes are retained and never interpreted as facts. */
-export async function scan(source: RunFile, checkDescriptor?: () => Promise<void>, registered?: ReadonlySet<string>): Promise<{ result: JobTerminal | null }> {
+export async function scan(source: RunFile, checkDescriptor?: () => Promise<void>, registered?: CapturedAuditServices): Promise<{ result: JobTerminal | null }> {
   const validator: JobRecordValidator = new JobRecordValidator(source);
   const check = async () => { await verifyPublishedFile(source); await checkDescriptor?.(); };
   try {
@@ -66,7 +68,7 @@ export async function scan(source: RunFile, checkDescriptor?: () => Promise<void
         try { record = copyJson(JSON.parse(line.text), "INVALID_DATA", "records"); }
         catch (cause) { throw RunnerError.is(cause) ? cause : error("INVALID_DATA", "records", cause); }
         validator.observe(record);
-        if (registered && record.type === "service.audit") valid(registered.has(record.service));
+        if (registered && record.type === "service.audit") validateAudit(registered[record.service]?.validateAudit, record, "INVALID_DATA");
       }
       validator.validatePrefix();
       return { result: validator.result() };

@@ -26,6 +26,7 @@ import type { ServiceDefinitions, ConversationRecord as RunRecord } from "../../
 import { fixtureOutput, transcript, type ScenarioReply, type ScenarioRequest } from "../fixtures/chat-translation.ts";
 import { LlmAuditError } from "../fixtures/llm.ts";
 import { createConversationRunner as createRunner, type ConversationRunner, type ConversationRunnerOptions as RunnerOptions, type ToolDecision, RunnerError } from "../../index.ts";
+import { captureServices } from "../../service-definitions.ts";
 import { ConversationState } from "../../conversation/state.ts";
 import { ConversationExecution } from "../../conversation/execute.ts";
 import { captureDecisionCommand } from "../../conversation/decision.ts";
@@ -166,8 +167,11 @@ export function injectedOptions(options: ConversationRunnerOptions): RunnerOptio
   return { ...rest, services: { ...services, chat: createChatService() } };
 }
 export const stage2Services = {
-  chat: { summarizeAudit: summarizeChatAudit }, llm: { summarizeAudit: summarizeLlmAudit }, storage: { summarizeAudit: summarizeStorageAudit },
+  chat: { audits: createChatService().audits, summarizeAudit: summarizeChatAudit },
+  llm: { audits: createLlmService().audits, summarizeAudit: summarizeLlmAudit },
+  storage: { audits: createStorageService("/synthetic").audits, summarizeAudit: summarizeStorageAudit },
 };
+export const stage2AuditServices = captureServices(stage2Services, false);
 export type { ToolContext, DerivedTool } from "../../conversation/tool-types.ts";
 export { capturedFixtureTools } from "./operation-fixtures.ts";
 export async function conversationFixture(t: TestContext, options: Partial<ConversationRunnerOptions> = {}) {

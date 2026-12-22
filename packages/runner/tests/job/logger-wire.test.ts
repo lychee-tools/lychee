@@ -4,6 +4,8 @@ import test from "node:test";
 import { mkdir, realpath } from "node:fs/promises";
 import { createMessageBus } from "../fixtures/messages.ts";
 import { createJobRunner } from "../../index.ts";
+import { captureAuditValidator } from "../../audit-definitions.ts";
+import { event, payload, text } from "../fixtures/audit-events.ts";
 import { Writer } from "../../job/writer.ts";
 import { fixture, job } from "../fixtures.ts";
 
@@ -39,14 +41,18 @@ test("opaque audit names and message observations never become lifecycle, model 
   const f = await fixture(t); let delivered = 0;
   const bus = createMessageBus({ messageTypes: ["synthetic.changed"], handler() { delivered++; } });
   const options = f.withMessages(bus);
-  const services = { ...options.services, counter: { description: "Synthetic scoped test service.", audits: {}, async createClient() { return { async [Symbol.asyncDispose]() {} }; } } };
+  const services = { ...options.services, counter: { description: "Synthetic scoped test service.", audits: {
+    "job.end": event("Recorded an opaque test status.", payload({ status: text, type: text }, ["status", "type"])),
+    "runner.log": { description: "Recorded a payload-free test event." },
+  }, async createClient() { return { async [Symbol.asyncDispose]() {} }; } } };
   const reader = createJobRunner({ ...options, services });
   await mkdir(f.directory, { recursive: true, mode: 0o700 });
+  const counter = captureAuditValidator(services.counter), messages = captureAuditValidator(services.messageBuffer);
   const writer = await Writer.create(await realpath(f.directory), "example", "opaque-run");
   try {
-    await writer.audit("counter", { event: "job.end", payload: { status: "failed", type: "preserved" } });
-    await writer.audit("counter", { event: "runner.log" });
-    await writer.audit("messageBuffer", { event: "message.response", payload: { callId: "original-call", message: "synthetic.changed", outcome: "buffered" } });
+    await writer.audit("counter", { event: "job.end", payload: { status: "failed", type: "preserved" } }, counter);
+    await writer.audit("counter", { event: "runner.log" }, counter);
+    await writer.audit("messageBuffer", { event: "message.response", payload: { callId: "original-call", message: "synthetic.changed", outcome: "buffered" } }, messages);
     await writer.append({ type: "job.end", status: "completed" }); await writer.drain();
   } finally { await writer.close(); }
   await reader.rebuildJobResults(); const result = await reader.getRunResult("opaque-run"); assert.ok(result);

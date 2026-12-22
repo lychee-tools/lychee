@@ -11,7 +11,7 @@ import { ConversationFile } from "../../conversation/files.ts";
 import { bindConversationServices } from "../../conversation/services.ts";
 import { writeBindingFor, WriteInvocation, methodValue } from "../../conversation/write-binding.ts";
 import { code } from "../fixtures.ts";
-import { capturedFixtureTools, conversationFixture, injectedOptions, modelFixture, stage2Services } from "./fixtures.ts";
+import { capturedFixtureTools, conversationFixture, injectedOptions, modelFixture, stage2AuditServices } from "./fixtures.ts";
 
 const args = { values: [1, 2] };
 const write = { description: "Write synthetic values", kind: "write", inputSchema: { type: "object", required: ["values"], properties: { values: { type: "array", items: { type: "integer" } } }, additionalProperties: false } as const, outputSchema: { type: "boolean" } as const } as const;
@@ -30,7 +30,7 @@ for (const mismatch of ["none", "callId", "turnSequence", "method", "parameters"
     const [tool] = config.tools; assert.equal(tool.name, "palette_save");
     await mkdir(f.recordDirectory, { mode: 0o700 });
     const callId = "scope-full", conversationId = "synthetic-scope";
-    const file = await ConversationFile.create(await realpath(f.recordDirectory), conversationId, async () => {}, stage2Services);
+    const file = await ConversationFile.create(await realpath(f.recordDirectory), conversationId, async () => {}, stage2AuditServices);
     const state = file.state, admissions = new Map([[callId, { status: "valid" as const }]]);
     const observe = (payload: ConversationPayload) => state.observe({ conversationId, sequence: state.sequence + 1, at: "2026-01-01T00:00:00.000Z", ...payload } as ConversationRecord, { live: true, toolAdmissions: admissions });
     observe({ type: "turn.user", message: "Synthetic input" });

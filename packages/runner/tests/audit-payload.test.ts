@@ -74,7 +74,11 @@ for (const { name, fields, valid } of storedPayloads) {
     await writeFile(jobPath, job, { mode: 0o600 });
     await writeFile(convPath, conversation, { mode: 0o600 });
 
-    const jobs = createJobRunner({ recordDirectory, services: { sink: { description: "Synthetic historical source", audits: {},
+    const audits = { "synthetic.event": !Object.hasOwn(fields, "payload") ? { description: "Recorded a marker." }
+      : event("Recorded the fixture payload.", name === "nested object"
+        ? { type: "object", properties: { nested: { const: [null, { enabled: false }] } }, required: ["nested"], additionalProperties: false }
+        : { type: "object", additionalProperties: false }) };
+    const jobs = createJobRunner({ recordDirectory, services: { sink: { description: "Synthetic historical source", audits,
       async createClient(audit: AuditCallback) { void audit; return { async [Symbol.asyncDispose]() {} }; },
     } } });
     const reader = createConversationReader({ recordDirectory });
@@ -82,7 +86,7 @@ for (const { name, fields, valid } of storedPayloads) {
     const signal = AbortSignal.timeout(hangGuardMs);
     const jobRecords = jobs.subscribeRecords({ runId: conversationId, signal });
     // Register the source so failure tests the record envelope, not the unknown-source guard.
-    const rebuild = () => rebuildConversationResults({ recordDirectory, services: { sink: {} } });
+    const rebuild = () => rebuildConversationResults({ recordDirectory, services: { sink: { audits } } });
     if (valid) {
       const observedJob = await Array.fromAsync(jobRecords);
       assert.equal(observedJob.at(-1)?.type, "job.end");

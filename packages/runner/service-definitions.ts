@@ -1,14 +1,16 @@
 /** Capture only requested capabilities; all unrelated metadata remains caller-owned and unread. */
 import { isProxy } from "node:util/types";
+import { captureAuditValidator, type AuditValidator } from "./audit-definitions.ts";
 import { argument, nonempty, object, properties } from "./value.ts";
 import type { AuditSummaryService, ServiceDefinitions } from "./types.ts";
-type CapturedService = Pick<ServiceDefinitions[string], "description" | "createClient"> & AuditSummaryService;
-export type CapturedAuditServices = Readonly<Record<string, AuditSummaryService>>;
+type CapturedAuditService = Pick<AuditSummaryService, "summarizeAudit"> & { readonly validateAudit: AuditValidator };
+type CapturedService = Pick<ServiceDefinitions[string], "description" | "createClient"> & CapturedAuditService;
+export type CapturedAuditServices = Readonly<Record<string, CapturedAuditService>>;
 export type CapturedServices = Readonly<Record<string, CapturedService>>;
 
 export function captureService(input: unknown, clients: true): CapturedService;
-export function captureService(input: unknown, clients: boolean): AuditSummaryService;
-export function captureService(input: unknown, clients: boolean): AuditSummaryService {
+export function captureService(input: unknown, clients: boolean): CapturedAuditService;
+export function captureService(input: unknown, clients: boolean): CapturedAuditService {
   argument(object(input) && [Object.prototype, null].includes(Object.getPrototypeOf(input)));
   const captured: Record<string, unknown> = Object.create(null);
   if (clients) {
@@ -23,7 +25,8 @@ export function captureService(input: unknown, clients: boolean): AuditSummarySe
       && typeof descriptor.value === "function" && !isProxy(descriptor.value));
     captured[member] = descriptor.value;
   }
-  return Object.freeze(captured);
+  captured.validateAudit = captureAuditValidator(input);
+  return Object.freeze(captured) as CapturedAuditService;
 }
 
 export function captureServices(input: unknown, clients: true): CapturedServices;

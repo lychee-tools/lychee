@@ -45,8 +45,8 @@ test("ordered read/write inventory derives names only from the registered keys",
 });
 
 test("programmatic Services and empty operation maps derive no tools", () => {
-  const { description, createClient } = definition;
-  const services = { chat, "manual-service": { description, createClient }, "empty-service": { description, createClient, operations: {} } };
+  const { description, audits, createClient } = definition;
+  const services = { chat, "manual-service": { description, audits, createClient }, "empty-service": { description, audits, createClient, operations: {} } };
   const { declarations } = captureConversationConfig({ ...options, services });
   assert.deepEqual(declarations, []);
   assert.throws(() => createConversationRunner({ ...options, services: { chat, "invalid-prefix": { ...definition, operations: { save: write } } } }), code("INVALID_ARGUMENT"));

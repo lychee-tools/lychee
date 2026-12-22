@@ -12,12 +12,12 @@ export interface Logger {
   readonly error: (event: string, payload?: LogPayload) => Promise<void>;
 }
 export interface AuditSummaryService {
+  readonly audits: AuditEvents;
   readonly summarizeAudit?: SummarizeAudit<JsonValue, never>;
 }
 // The registry erases entry types; each definition retains its actual declaration and callbacks.
 export type ServiceDefinitions = Readonly<Record<string, AuditSummaryService & {
   readonly description: string;
-  readonly audits: AuditEvents;
   readonly createClient: (this: void, audit: AuditCallback) => Promise<object & Partial<AsyncDisposable>>;
   readonly operations?: Readonly<Record<string, Operation | undefined>>;
 }>>;

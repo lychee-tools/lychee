@@ -38,7 +38,12 @@ test("historical time snapshots survive reading, rebuilding, summarizing and mod
   const { recordDirectory, runner } = await conversationFixture(t, { configureServices: () => ({}) });
   const conversationId = "r00000001";
   const fixture = new URL("../../conformance/cases/conversation-record/accept-turn-with-time-known-zone/tree/conversations/r00000001.jsonl", import.meta.url);
-  const saved = await readFile(fixture, "utf8");
+  // The conformance fixture exercises the minimal Chat protocol. Supply the scripted
+  // Service's own fields for this public rebuild test without changing that shared fixture.
+  const saved = (await readFile(fixture, "utf8"))
+    .replace('"payload":{"callId":"m1"}', '"payload":' + JSON.stringify({ callId: "m1", provider: "synthetic", model: "fixture",
+      timeoutMs: 100, instructionsSha256: "a".repeat(64), toolsSha256: "b".repeat(64) }))
+    .replace('"status":"completed"}}', '"status":"completed","elapsedMs":1}}');
   const expectedRecords = saved.trimEnd().split("\n").map(line => JSON.parse(line));
   const directory = join(recordDirectory, "conversations"), path = join(directory, `${conversationId}.jsonl`);
   await mkdir(recordDirectory, { mode: 0o700 });

@@ -11,6 +11,8 @@ import { summaryLimits } from "../../result-summary.ts";
 import { io } from "../../store/files.ts";
 const createClient = async () => ({ async [Symbol.asyncDispose]() {} });
 const service = <T extends JsonValue>(summarizeAudit: SummarizeAudit<T>) => ({ description: "Synthetic scoped test service.", audits: {}, createClient, summarizeAudit });
+const opaque = { description: "Disposed the synthetic client." };
+const markerAudits = { marker: event("Marked a test run.", auditPayload({ id: { type: "string" } }, ["id"])) };
 const runJob = { jobId: "generic", async execute() {} };
 const pathOf = (directory: string, runId: string) => join(directory, "jobs", "generic", runId + ".jsonl");
 
@@ -39,7 +41,7 @@ test("owner-filtered frozen narrow stream includes dispose audit, arbitrary name
   const raw = await readFile(pathOf(f.directory, run.runId));
   assert.equal(JSON.parse(raw.toString().trim().split("\n").at(-1)!).type, "job.end");
   let factoryReads = 0;
-  const maintenance = { ...definitions, "custom.model": { description: "Synthetic scoped test service.", summarizeAudit: definitions["custom.model"].summarizeAudit,
+  const maintenance = { ...definitions, "custom.model": { audits: definitions["custom.model"].audits, summarizeAudit: definitions["custom.model"].summarizeAudit,
     get createClient(): never { factoryReads++; throw new Error("must not inspect createClient"); } } };
   original.nested.count = -0;
   await rebuildJobResults({ recordDirectory: f.directory, services: maintenance });
@@ -58,7 +60,7 @@ test("all legal JSON scalar/array statistic values survive under their service k
 
 for (const mode of ["empty", "early", "throw", "open-iterator", "break", "repeat"] as const) test(`statistics ${mode}: finite readers and cleanup, original terminal retained`, async t => {
   const f = await fixture(t); let retained: AsyncIterable<AuditEntry> | undefined, iterator: AsyncIterator<AuditEntry> | undefined;
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { custom: { description: "Synthetic scoped test service.", audits: { opaque: { description: "Disposed the synthetic client." } }, createClient: async audit => ({ async [Symbol.asyncDispose]() { await audit({ event: "opaque" }); } }),
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { custom: { description: "Synthetic scoped test service.", audits: { opaque }, createClient: async audit => ({ async [Symbol.asyncDispose]() { await audit({ event: "opaque" }); } }),
     async summarizeAudit(records: AsyncIterable<AuditEntry>) {
       retained = records;
       if (mode === "early" || mode === "break") for await (const fact of records) { assert.equal(fact.event, "opaque"); break; }
@@ -73,7 +75,7 @@ for (const mode of ["empty", "early", "throw", "open-iterator", "break", "repeat
   assert.throws(() => retained![Symbol.asyncIterator](), { code: "CONTEXT_CLOSED" });
   if (iterator) await assert.rejects(iterator.next(), { code: "CONTEXT_CLOSED" });
   const raw = await readFile(pathOf(f.directory, runId)); assert.equal(JSON.parse(raw.toString().trim().split("\n").at(-1)!).status, "completed");
-  await rebuildJobResults({ recordDirectory: f.directory, services: { custom: { summarizeAudit: async () => ({ repaired: true }) } } });
+  await rebuildJobResults({ recordDirectory: f.directory, services: { custom: { audits: { opaque }, summarizeAudit: async () => ({ repaired: true }) } } });
   assert.deepEqual(await readFile(pathOf(f.directory, runId)), raw);
 });
 
@@ -126,9 +128,9 @@ for (const corruption of ["bad-line", "terminal-suffix", "duplicate-end", "wrong
   if (corruption === "duplicate-end") await appendFile(path, JSON.stringify({ ...raw.result[1], sequence: 3 }) + "\n");
   if (corruption === "wrong-job") await writeFile(path, (await readFile(path, "utf8")).replace('"generic"', '"other"'));
   let calls = 0;
-  await assert.rejects(rebuildJobResults({ recordDirectory: f.directory, services: { custom: { summarizeAudit: async () => { calls++; return {}; } } } }), code("INVALID_DATA"));
+  await assert.rejects(rebuildJobResults({ recordDirectory: f.directory, services: { custom: { audits: {}, summarizeAudit: async () => { calls++; return {}; } } } }), code("INVALID_DATA"));
   assert.equal(calls, 0);
-  if (corruption === "unregistered") await rebuildJobResults({ recordDirectory: f.directory, services: { retired: {} } });
+  if (corruption === "unregistered") await rebuildJobResults({ recordDirectory: f.directory, services: { retired: { audits: { opaque: event("Recorded a test marker.", auditPayload({ type: { const: "job.end" } }, ["type"])) } } } });
 });
 
 test("a later run's statistic cannot mutate an earlier source before per-Job publication", async t => {
@@ -138,12 +140,12 @@ test("a later run's statistic cannot mutate an earlier source before per-Job pub
     raw.push({ type: "service.audit", service: "custom", event: "marker", payload: { id: runId } });
     raw.push({ type: "job.end", status: "completed" }); await saveRun(f.directory, runId, raw.result, "generic");
   }
-  const base = { recordDirectory: f.directory, services: { custom: { summarizeAudit: async () => ({ valid: true }) } } };
+  const base = { recordDirectory: f.directory, services: { custom: { audits: markerAudits, summarizeAudit: async () => ({ valid: true }) } } };
   await rebuildJobResults(base); const resultPath = join(f.directory, "results", "jobs", "generic.jsonl"), saved = await readFile(resultPath);
   const readdir = io.readdir;
   t.mock.method(io, "readdir", async (...args: Parameters<typeof readdir>) => (await readdir(...args)).sort());
   const seen: string[] = [];
-  await assert.rejects(rebuildJobResults({ recordDirectory: f.directory, services: { custom: { async summarizeAudit(records: AsyncIterable<AuditEntry>) {
+  await assert.rejects(rebuildJobResults({ recordDirectory: f.directory, services: { custom: { audits: markerAudits, async summarizeAudit(records: AsyncIterable<AuditEntry>) {
     for await (const fact of records) {
       const payload = fact.payload as { id: string }; seen.push(payload.id);
       if (payload.id === "b-second") await appendFile(pathOf(f.directory, "a-first"), " ");

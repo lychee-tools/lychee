@@ -28,13 +28,13 @@ test("Conversation captures independent definitions; client receiver, disposal a
     await audit({ event: "fixture.seen", payload: { count: 7 } }); return sharedClient;
   } };
   let summaries = 0;
-  const reduce = { async summarizeAudit(entries: AsyncIterable<unknown>) {
+  const reduce = { audits: {}, async summarizeAudit(entries: AsyncIterable<unknown>) {
     summaries++;
     assert.deepEqual(await Array.fromAsync(entries), []);
     assert.deepEqual(await Array.fromAsync(entries), []);
     return null;
   } };
-  const services = { chat: createChatService(), first, "counter \u{1F9EE}": { description: "Synthetic scoped test service.", audits: {},
+  const services = { chat: createChatService(), first, "counter \u{1F9EE}": { description: "Synthetic scoped test service.",
     async createClient() { observed.push("second"); return sharedClient; }, ...reduce,
   }, number: { description: "Synthetic scoped test service.", audits: {}, async createClient() { return sharedClient; }, async summarizeAudit() { return 7; } } } satisfies ServiceDefinitions;
   const runner = createConversationRunner({ ...injectedOptions(f.options), services });
@@ -57,7 +57,7 @@ test("Conversation captures independent definitions; client receiver, disposal a
   assert.equal((await terminal(readOnly)).type, "turn.end");
   const before = await readOnly.listRunResults();
   assert.equal(summaries, 1, "reading and subscribing do not rerun summarizers");
-  const stats = { chat: stage2Services.chat, first: {}, "counter \u{1F9EE}": reduce, number: services.number };
+  const stats = { chat: stage2Services.chat, first: { audits: first.audits }, "counter \u{1F9EE}": reduce, number: services.number };
   Object.defineProperty(stats.number, "createClient", { get() { assert.fail("rebuild inspected the factory"); } });
   const { chat, number } = stats;
   const incomplete = { chat, number, "counter \u{1F9EE}": reduce };

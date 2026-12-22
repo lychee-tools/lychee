@@ -1,5 +1,5 @@
 import { fixtureMetrics } from "./fixture-summary.ts";
-/** Phase-2 Conversation bytes from ca749560, alongside Job history with the current result shape. */
+/** Synthetic Conversation history and its golden derived results, alongside independent Job history. */
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -91,15 +91,26 @@ test("stage 2 rejects a bad record line on subscription and rebuild", async t =>
   assert.deepEqual(await readFile(raw), await bytes(fixture));
 });
 
-test("stage 2 omits an unfinished turn even when its native audit evidence would fail reduction", async t => {
+test("rebuild validates an unfinished turn's declaration without reducing its contradictory evidence", async t => {
   const fixture = "conversation.bad-storage", raw = await bytes(fixture);
   const f = await conversationFixture(t);
   const source = await copy(f.recordDirectory, fixture, `conversations/${badId}.jsonl`);
   const handle = await f.runner.getConversation({ conversationId: badId }); assert(handle);
   assert.deepEqual(await replay(handle, rows(raw).length), rows(raw));
-  await rebuildConversationResults({ recordDirectory: f.recordDirectory, services: stage2Services });
+  const rebuild = () => rebuildConversationResults({ recordDirectory: f.recordDirectory, services: stage2Services });
+  await rebuild();
   assert.deepEqual(await handle.listRunResults(), []);
   assert.deepEqual(await readFile(source), raw);
+
+  // The incomplete turn still contains stored audits, so shape mismatches are not skipped.
+  const path = join(f.recordDirectory, "results", "conversations", `${badId}.jsonl`), previous = await readFile(path);
+  const mismatch = raw.toString().replace('"elapsedMs":1,"outcome":"unchanged"', '"outcome":"unchanged"');
+  assert.notEqual(mismatch, raw.toString());
+  await writeFile(source, mismatch);
+  assert.deepEqual(await replay(handle, rows(raw).length), rows(Buffer.from(mismatch)));
+  await assert.rejects(rebuild(), { code: "INVALID_DATA" });
+  assert.equal(await readFile(source, "utf8"), mismatch);
+  assert.deepEqual(await readFile(path), previous);
 });
 
 test("stage 2 separates bad derived usage from raw replay; rebuild leaves the old collection in place", async t => {

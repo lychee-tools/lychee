@@ -1,6 +1,7 @@
 /** Run-local admission/diagnostics and ownership; operation lifetimes belong to each client. */
 import { isPromise, isProxy } from "node:util/types";
 import type { JobClients } from "./types.ts";
+import type { AuditValidator } from "../audit-definitions.ts";
 import type { CapturedServices } from "../service-definitions.ts";
 import type { Logger } from "../types.ts";
 import type { AuditCallback } from "@lychee-tools/contract";
@@ -26,10 +27,13 @@ export async function bindServices<TClients extends JobClients>(options: { servi
     void rejected.catch(() => {}); return rejected;
   };
   const log: Logger = Object.freeze({ info: bindLog("info"), warning: bindLog("warning"), error: bindLog("error") });
-  const bindAudit = (service: string): AuditCallback => (...args) => {
+  const bindAudit = (service: string, validate: AuditValidator): AuditCallback => (...args) => {
     const operation = (async () => {
       if (!auditing || !writer.isOpen()) throw closed("audit");
-      try { await writer.audit(service, ...args); }
+      try {
+        argument(args.length === 1);
+        await writer.audit(service, args[0], validate);
+      }
       catch (cause) {
         writer.recordingFailure ??= writer.fault(error("INVALID_ARGUMENT", "audit", cause));
         throw cause;
@@ -59,7 +63,7 @@ export async function bindServices<TClients extends JobClients>(options: { servi
     for (const [name, definition] of Object.entries(options.services)) {
       ensureOpen("services");
       // Sequential creation, undefined receiver and exactly one audit argument, even for definition aliases.
-      const created: unknown = Reflect.apply(definition.createClient, undefined, [bindAudit(name)]);
+      const created: unknown = Reflect.apply(definition.createClient, undefined, [bindAudit(name, definition.validateAudit)]);
       // Do not assimilate synchronous objects, thenables or Proxy Promises.
       argument(!isProxy(created) && isPromise(created));
       const client: unknown = await created;
