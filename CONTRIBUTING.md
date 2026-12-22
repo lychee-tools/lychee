@@ -14,6 +14,8 @@ npm ci --include=dev
 
 Runner's `fs-ext` dependency compiles a native binding at install time, so install needs Python and a C++ compiler. npm 12 runs a dependency's install script only when `allowScripts` in the root `package.json` approves it. The root approves `fs-ext` by name rather than by version: `allowScripts` accepts only exact versions or a bare name, and Dependabot bumps `fs-ext` without editing the field. The approval covers only that package's install script.
 
+The root explicitly denies `protobufjs`'s postinstall script. It only warns about dependency version ranges; it does not prepare any runtime files.
+
 ## Verify
 
 From the repository root, run:

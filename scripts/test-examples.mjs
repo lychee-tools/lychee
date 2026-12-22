@@ -47,6 +47,8 @@ try {
   await mkdir(consumer);
   await writeFile(join(consumer, "package.json"), JSON.stringify({
     ...await manifest(source),
+    // Mirror the install-script decisions documented for Runner and LLM consumers.
+    allowScripts: { "fs-ext": true, protobufjs: false },
     devDependencies: {
       typescript: devDependencies.typescript,
       "@types/node": devDependencies["@types/node"],
@@ -62,7 +64,6 @@ try {
   await cp(join(root, "scripts", "validate-example-records.mjs"), join(consumer, "validate-example-records.mjs"));
 
   const options = { cwd: consumer };
-  const npmVersion = run(npm, ["--version"], { ...options, capture: true }).trim();
   run(npm, ["install", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund", ...tarballs], options);
   const installedConsumer = await manifest(consumer);
   if (installedConsumer.dependencies?.typebox || installedConsumer.devDependencies?.typebox) throw new Error("Consumer must not depend directly on TypeBox");
@@ -71,8 +72,6 @@ try {
     const expected = name === "@lychee-tools/contract" ? [] : ["@lychee-tools/contract"];
     if (JSON.stringify(Object.keys(peerDependencies)) !== JSON.stringify(expected)) throw new Error(`${name}: unexpected packed peers: ${JSON.stringify(peerDependencies)}`);
   }
-  // npm 12 needs an explicit approval before it will run fs-ext's install script.
-  if (Number(npmVersion.split(".")[0]) >= 12) run(npm, ["install-scripts", "approve", "fs-ext"], options);
   run(npm, ["rebuild", "fs-ext"], options);
 
   const packageNames = published.map(({ name }) => JSON.stringify(name));

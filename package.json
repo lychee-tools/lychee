@@ -29,6 +29,7 @@
     "typescript-eslint": "8.76.0"
   },
   "allowScripts": {
-    "fs-ext": true
+    "fs-ext": true,
+    "protobufjs": false
   }
 }

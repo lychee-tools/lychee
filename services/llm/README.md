@@ -23,6 +23,8 @@ npm install @lychee-tools/service-llm "@lychee-tools/contract@^0.3.0"
 
 The library implements the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md). npm installs implementation dependencies, including `@earendil-works/pi-ai@1.10.0` and TypeBox, automatically.
 
+The transitive `protobufjs` postinstall script is unnecessary for this library at runtime. With npm 12, run `npm install-scripts deny protobufjs` after installing to record that decision in your project's `package.json`.
+
 ## Service configuration
 
 Import both Services from `@lychee-tools/service-llm`, their only public entry. The factories `createLlmService({ credentials, model, timeoutMs })` and `createChatService({ credentials, model, timeoutMs })` share the same configuration. Importing the package or creating a Service does not read credentials or send requests.
