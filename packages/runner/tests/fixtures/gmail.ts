@@ -1,5 +1,6 @@
 /** Synthetic lookup client. Explicit fixtures control the observed request and response. */
 import { randomUUID } from "node:crypto";
+import { event, number, object, payload as auditPayload, text } from "./audit-events.ts";
 import type { AuditCallback } from "@lychee-tools/contract";
 import { fakeClient } from "./disposable.ts";
 
@@ -20,6 +21,12 @@ export const gmailClient: { create(account: string, options?: GmailClientOptions
   }
   return fakeClient({ search: () => invalid("search"), thread: () => invalid("thread") });
 } };
+const gmailCall = { callId: text, account: text, operation: { enum: ["search", "thread"] } } as const;
+const gmailAudits = {
+  "gmail.request": event("Prepared a synthetic mailbox lookup.", auditPayload({ ...gmailCall, request: object }, ["callId", "account", "operation"])),
+  "gmail.response": event("Finished a synthetic mailbox lookup.",
+    auditPayload({ ...gmailCall, request: object, response: object, metadata: auditPayload({ elapsedMs: number }, ["elapsedMs"]) }, ["callId", "account", "operation", "response"])),
+};
 export function createGmailService(account: string) {
-  return { description: "Synthetic archive lookup", async createClient(audit: AuditCallback<GmailAuditEntry>) { return gmailClient.create(account, { audit }); } };
+  return { description: "Synthetic archive lookup", audits: gmailAudits, async createClient(audit: AuditCallback<GmailAuditEntry>) { return gmailClient.create(account, { audit }); } };
 }

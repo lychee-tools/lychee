@@ -69,7 +69,7 @@ test("public Job execution and Conversation queries work without loading host mo
       const reader = createConversationReader({ recordDirectory: directory });
       assert.deepEqual(await reader.listConversations(), []);
       const runner = createJobRunner({ recordDirectory: directory, services: {
-        counter: { description: "Synthetic counter", createClient: async () => ({ async add(n) { return counter += n; }, async [Symbol.asyncDispose]() { disposed++; } }) },
+        counter: { description: "Synthetic counter", audits: {}, createClient: async () => ({ async add(n) { return counter += n; }, async [Symbol.asyncDispose]() { disposed++; } }) },
       } });
       const result = await runner.run({ jobId: 'counter', async execute({ counter }, log) {
         assert.equal(await counter.add(3), 3); await log.info('counter', { zero: -0 });

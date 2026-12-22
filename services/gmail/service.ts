@@ -17,9 +17,8 @@ const operations = {
 } as const;
 Object.freeze(operations);
 for (const operation of Object.values(operations)) Object.freeze(operation);
-export type GmailService = Service<GmailClient, GmailAuditEntry> & {
+export type GmailService = Service<GmailClient, typeof gmailAudits> & {
   readonly operations: typeof operations;
-  readonly audits: typeof gmailAudits;
 };
 
 export function createGmailService(options: { credentials: GmailCredentials }): GmailService {

@@ -39,7 +39,7 @@ test("opaque audit names and message observations never become lifecycle, model 
   const f = await fixture(t); let delivered = 0;
   const bus = createMessageBus({ messageTypes: ["synthetic.changed"], handler() { delivered++; } });
   const options = f.withMessages(bus);
-  const services = { ...options.services, counter: { description: "Synthetic scoped test service.", async createClient() { return { async [Symbol.asyncDispose]() {} }; } } };
+  const services = { ...options.services, counter: { description: "Synthetic scoped test service.", audits: {}, async createClient() { return { async [Symbol.asyncDispose]() {} }; } } };
   const reader = createJobRunner({ ...options, services });
   await mkdir(f.directory, { recursive: true, mode: 0o700 });
   const writer = await Writer.create(await realpath(f.directory), "example", "opaque-run");

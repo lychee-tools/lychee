@@ -12,7 +12,7 @@ for (const nullPrototype of [false, true]) test(`extra metadata remains caller-o
   const opaque = new Proxy({}, { get: trap, getPrototypeOf: trap, ownKeys: trap, getOwnPropertyDescriptor: trap, preventExtensions: trap });
   const config = { key: "closure-key" }, metadata = { secret: "PRIVATE_JOB_METADATA", nested: { mutable: true } };
   const client = { read(input: { key: string }) { assert.equal(this, client); return input.key; }, async [Symbol.asyncDispose]() { assert.equal(this, client); disposals++; } };
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", createClient: async () => (client) } } });
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => (client) } } });
   const target: Job<{ client: typeof client }> & { config: typeof config; metadata: typeof metadata; opaque: object } = {
     jobId: "metadata-job", config, metadata, opaque,
     async execute(services, logger) {
@@ -65,7 +65,7 @@ test("unsafe roots and required members reject without getters/traps, history IO
   const getter = (key: string) => Object.defineProperty(valid(), key, { enumerable: true, get: trap });
   const hidden = (key: string) => Object.defineProperty(valid(), key, { enumerable: false });
   const revoked = Proxy.revocable(valid(), {}); revoked.revoke();
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { probe: { description: "Synthetic scoped test service.", createClient: async () => { factories++; return { async [Symbol.asyncDispose]() {} }; } } } });
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { probe: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => { factories++; return { async [Symbol.asyncDispose]() {} }; } } } });
   const invalid = [null, undefined, 1, "job", [], () => {}, new Date(), Object.create(valid()), Object.create(proxy({})), proxy(valid()), revoked.proxy,
     {}, { jobId: "missing-execute" }, { execute: valid().execute }, getter("jobId"), getter("execute"), hidden("jobId"), hidden("execute"),
     ...[undefined, null, "", "BAD", "invalid\n", 1].map(jobId => ({ ...valid(), jobId })),

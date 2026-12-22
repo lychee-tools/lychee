@@ -103,11 +103,12 @@ The outer input is a closed `{ title: string, code: string }` object. Nonblank c
 ```ts
 import { defineService } from "@lychee-tools/contract";
 import { createConversationRunner } from "@lychee-tools/runner";
-import type { ChatModel, ChatAuditEntry, Service } from "@lychee-tools/contract";
+import type { createChatService } from "@lychee-tools/service-llm";
 
-declare const chat: Service<ChatModel, ChatAuditEntry>;
+declare const chat: ReturnType<typeof createChatService>;
 const calculator = defineService({
   description: "Perform in-memory arithmetic on bounded integers in an object request, without external resources or state changes.",
+  audits: {},
   async createClient() { return {
     add({ left, right }: { left: number; right: number }): number { return left + right; },
   }; },

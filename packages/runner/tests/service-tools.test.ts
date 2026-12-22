@@ -14,7 +14,7 @@ import { code } from "./fixtures.ts";
 const empty = { type: "object", properties: {}, additionalProperties: false } as const;
 const read = { description: "Read the synthetic result.", kind: "read", inputSchema: empty, outputSchema: { type: "integer" } as const } as const;
 const write = { ...read, kind: "write" } as const;
-const definition = { description: " Synthetic description — keep whitespace. ", operations: { read, save: write }, async createClient() {
+const definition = { description: " Synthetic description — keep whitespace. ", audits: {}, operations: { read, save: write }, async createClient() {
   assert.fail("This factory must not run during capture");
 } };
 
@@ -96,7 +96,7 @@ test("write receiver and immutable operation schema survive mutation; one exact 
   const operation = { ...write, description: String(write.description), inputSchema: schema };
   let calls = 0;
   const receiver = { save(args: object) { assert.equal(this, receiver); assert.ok(Object.isFrozen(args)); return ++calls; }, async [Symbol.asyncDispose]() {} };
-  const service = defineService({ description: "Synthetic writer", operations: { save: operation }, async createClient() { return receiver; } });
+  const service = defineService({ description: "Synthetic writer", audits: {}, operations: { save: operation }, async createClient() { return receiver; } });
   const [tool] = capturedFixtureTools({ counter: service }).tools, binding = writeBindingFor(tool)!;
   assert.equal(binding.method.authority, operation);
   Reflect.set(schema, "additionalProperties", true); operation.description = "Late change";

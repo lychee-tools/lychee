@@ -16,7 +16,9 @@ import type {ChatFunctionTool as RunnerDeclaration} from './index.ts';
 import type {ApprovalResult} from './index.ts';
 // @ts-expect-error terminal failure is flat, not a separate public envelope
 import type {ConversationFailure} from './index.ts';
-import type {ChatAuditEntry, ChatModel} from '@lychee-tools/contract';
+import type {AuditEntryOf, ChatModel} from '@lychee-tools/contract';
+import { chatRequest, chatSuccess, chatFailure, type createChatService } from './tests/fixtures/chat.ts';
+import { event, payload, text, number } from './tests/fixtures/audit-events.ts';
 // @ts-expect-error ChatModel is owned by the Service contract, not re-exported by Runner
 import type {ChatModel as RunnerChatModel} from './index.ts';
 import {defineService,type JsonValue,type Service} from '@lychee-tools/contract';
@@ -30,16 +32,24 @@ import type {ConversationToolClients} from './index.ts';
 import type {ToolArguments} from './index.ts';
 // @ts-expect-error conversation execution has no budget configuration type
 import type {ConversationBudgets} from './index.ts';
-declare const chat: Service<ChatModel, ChatAuditEntry>;
+declare const chat: ReturnType<typeof createChatService>;
 const options={recordDirectory:'/private/fixture',instructions:'Synthetic',services:{chat}};
 const runner:ConversationRunner=createConversationRunner(options);
-type NativeAudit = {event:'chat.request';payload:{callId:string;tag:string}}
-  | {event:'chat.response';payload:Extract<ChatAuditEntry,{event:'chat.response'}>['payload'] & {duration:number}};
-declare const nativeChat: Service<ChatModel, NativeAudit> & {
+const nativeAudits = {
+  'chat.request': event('Prepared the call', payload({ ...chatRequest.properties, tag: text }, [...chatRequest.required, 'tag'])),
+  'chat.response': event('Finished the call', { anyOf: [
+    payload({ ...chatSuccess.properties, duration: number }, [...chatSuccess.required, 'duration']),
+    payload({ ...chatFailure.properties, duration: number }, [...chatFailure.required, 'duration']),
+  ] }),
+};
+type NativeAudit = AuditEntryOf<typeof nativeAudits>;
+declare const nativeChat: Service<ChatModel, typeof nativeAudits> & {
   summarizeAudit(entries: AsyncIterable<NativeAudit>): Promise<{ requests: number }>;
 };
-declare const auxSource: Service<{read():Promise<void>}, {event:'aux.read';payload:{count:number}}>;
+const auxAudits = { 'aux.read': event('Read a count', payload({ count: number }, ['count'])) };
+declare const auxSource: Service<{read():Promise<void>}, typeof auxAudits>;
 const shared = {chat:nativeChat,aux:auxSource};
+shared.chat.audits['chat.response'].payloadSchema.anyOf[0].properties.duration.type satisfies 'number';
 const typedOptions: ConversationRunnerOptions<typeof shared> = {...options, services:shared};
 const typed = createConversationRunner({...options,services:shared});
 typed satisfies ConversationRunner<typeof shared>;
@@ -104,7 +114,7 @@ type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B 
 const optionKeys:Equal<keyof ConversationRunnerOptions,'recordDirectory'|'instructions'|'services'>=true;
 void optionKeys;
 import {Type} from 'typebox';
-const inventory = defineService({ description: 'Synthetic', async createClient() { return {
+const inventory = defineService({ description: 'Synthetic', audits: {}, async createClient() { return {
   lookup(_input: object) { return 1; }, save(_input: object) { return 2; }, async [Symbol.asyncDispose]() {},
 }; }, operations:{
   lookup:{description:'Inspect',kind:'read',inputSchema:Type.Object({}, {additionalProperties:false}),outputSchema:Type.Integer()},

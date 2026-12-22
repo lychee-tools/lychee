@@ -32,10 +32,11 @@ export interface Operation<TInput extends JsonSchemaObject = JsonSchemaObject, T
   readonly outputSchema: TOutput;
 }
 /** A configured definition creates a scoped client; statistics remain pure. */
-export interface Service<TClient extends object, TEntry extends AuditEntry = AuditEntry> {
+export interface Service<TClient extends object, A extends AuditEvents = NoAuditEvents> {
   readonly description: string;
-  readonly createClient: (this: void, audit: AuditCallback<TEntry>) => Promise<TClient & Partial<AsyncDisposable>>;
-  readonly summarizeAudit?: SummarizeAudit<JsonValue, TEntry>;
+  readonly audits: A & CheckedAuditEvents<A>;
+  readonly createClient: (this: void, audit: AuditCallback<AuditEntryOf<A>>) => Promise<TClient & Partial<AsyncDisposable>>;
+  readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<A>>;
   readonly operations?: { readonly [K in keyof TClient & string]?: Operation };
 }
 
@@ -60,23 +61,25 @@ type CheckedOperations<C, O extends object> = {
     : never;
 };
 
-type CheckedAuditEvents<A extends AuditEvents> = string extends keyof A ? never : {
-  [K in keyof A]: K extends string
-    ? [DeclaredEntry<K, A[K]>] extends [never] ? never : A[K]
-    : never;
-};
-type ServiceEntry<A, E extends AuditEntry> = A extends AuditEvents ? AuditEntryOf<A> : E;
+// Plain `{}` would also accept a nonempty map under structural typing.
+type NoAuditEvents = Readonly<Record<PropertyKey, never>>;
+type CheckedAuditEvents<A extends AuditEvents> = keyof A extends never ? NoAuditEvents
+  : [A] extends [NoAuditEvents] ? A
+  : string extends keyof A ? never : {
+    [K in keyof A]-?: K extends string
+      ? [DeclaredEntry<K, A[K]>] extends [never] ? never : A[K]
+      : never;
+  };
 
 /** Check declarations and return the exact definition unchanged. Infer generic arguments when declaring operations or audit events. */
 export function defineService<
-  C extends object, E extends AuditEntry = AuditEntry,
+  C extends object, const A extends AuditEvents = NoAuditEvents,
   const O extends object = never, const D extends object = Record<never, never>,
-  const A extends AuditEvents | undefined = undefined,
 >(service: {
   readonly description: string;
-  readonly audits?: A & CheckedAuditEvents<NoInfer<Extract<A, AuditEvents>>>;
-  readonly createClient: Service<C, ServiceEntry<NoInfer<A>, E>>["createClient"];
-  readonly summarizeAudit?: SummarizeAudit<JsonValue, NoInfer<ServiceEntry<A, E>>>;
+  readonly audits: A & CheckedAuditEvents<NoInfer<A>>;
+  readonly createClient: Service<C, NoInfer<A>>["createClient"];
+  readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<NoInfer<A>>>;
   readonly operations?: O & CheckedOperations<NoInfer<C>, NoInfer<O>>;
-} & D & NoInfer<A extends AuditEvents ? { readonly audits: A } : unknown>): D & Omit<Service<C, ServiceEntry<A, E>>, keyof D>;
+} & D & NoInfer<{ readonly audits: A }>): D & Omit<Service<C, A>, keyof D>;
 export function defineService(service: unknown): unknown { return service; }

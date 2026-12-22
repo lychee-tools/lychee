@@ -5,7 +5,8 @@ import { absent, closed, definitions, freezeSchema, json, jsonObject, logFields,
   schemaOptions, serviceAuditEntry, text, toolLogFields, utcTime, objectSchema, type SchemaProperties, type WithServiceAudits } from "../schema.ts";
 import { checkCaptured, timestamp } from "../value.ts";
 import type { ServiceDefinitions } from "../types.ts";
-import type { ChatAuditEntry, ChatModel, SchemaValue, Service } from "@lychee-tools/contract";
+import type { ChatAuditEntry, SchemaValue } from "@lychee-tools/contract";
+import type { ChatDefinition } from "./types.ts";
 const CHAT_SOURCE = "chat";
 
 function entry<const Kind extends string, const Fields extends SchemaProperties, const R extends readonly (keyof Fields & string)[]>(
@@ -66,7 +67,7 @@ const coreSchemas = [
 const envelope = freezeSchema({ anyOf: [...coreSchemas, conversationAuditEnvelope], ...schemaOptions } as const);
 type AuditHeader = Omit<SchemaValue<typeof conversationAuditEnvelope>, "service" | "event" | "payload">;
 export type ChatAuditFor<S extends ServiceDefinitions> =
-  S extends { readonly chat: Service<ChatModel, infer E extends ChatAuditEntry> } ? E : ChatAuditEntry;
+  S extends { readonly chat: ChatDefinition<infer E> } ? E : ChatAuditEntry;
 export type ConversationRecord<S extends ServiceDefinitions = ServiceDefinitions> = S extends unknown
   ? WithServiceAudits<SchemaValue<typeof envelope>, Omit<S, typeof CHAT_SOURCE>>
     | (AuditHeader & { service: typeof CHAT_SOURCE } & ChatAuditFor<S>)

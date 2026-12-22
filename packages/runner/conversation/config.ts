@@ -2,16 +2,16 @@
 import { isProxy } from "node:util/types";
 import { conversationJson } from "./json.ts";
 import { captureTools, type CapturedTool } from "./tools.ts";
-import type { ChatAuditEntry, ChatFunctionTool, ChatModel, Service } from "@lychee-tools/contract";
+import type { ChatAuditEntry, ChatFunctionTool } from "@lychee-tools/contract";
 import type { CapturedAuditServices, CapturedServices } from "../service-definitions.ts";
 import { captureOperationRegistry, type CapturedOperationSource } from "./operations.ts";
 import { assembleServiceTools } from "./service-tools.ts";
-import type { ConversationRunnerOptions } from "./types.ts";
+import type { ChatDefinition, ConversationRunnerOptions } from "./types.ts";
 import { argument, directoryArgument, nonempty, properties } from "../value.ts";
 
 export type ConversationConfig = Pick<ConversationRunnerOptions, "recordDirectory" | "instructions"> & {
   tools: readonly CapturedTool[]; declarations: readonly ChatFunctionTool[];
-  chat: Pick<Service<ChatModel, ChatAuditEntry>, "createClient">;
+  chat: Pick<ChatDefinition<ChatAuditEntry>, "createClient">;
   auxiliaryServices: CapturedServices;
   auditServices: CapturedAuditServices;
   operationSources: Readonly<Record<string, CapturedOperationSource>>;

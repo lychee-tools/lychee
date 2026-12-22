@@ -16,7 +16,7 @@ Runner supports Node.js 24 or later on macOS (`darwin`) and Linux. The `fs-ext` 
 Install Runner with its only peer, `@lychee-tools/contract`:
 
 ```sh
-npm install @lychee-tools/runner "@lychee-tools/contract@^0.3.0"
+npm install @lychee-tools/runner @lychee-tools/contract
 ```
 
 The [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) defines the shared Service lifecycle, audit, and chat protocols. Operation schemas are ordinary JSON Schema objects. npm installs the implementation dependencies listed in [package.json](package.json).

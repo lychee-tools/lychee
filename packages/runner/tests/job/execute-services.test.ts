@@ -1,5 +1,6 @@
 /** Real execution keeps project services, factory auditing and business logging separate. */
 import assert from "node:assert/strict";
+import { event, number, payload as auditPayload, text } from "../fixtures/audit-events.ts";
 import test from "node:test";
 import { createJobRunner, type Logger } from "../../index.ts";
 import type { AuditCallback } from "@lychee-tools/contract";
@@ -8,7 +9,11 @@ import { fixture, code, runRecords } from "../fixtures.ts";
 test("factory receives only an identity-bound audit function; execute gets the frozen business Logger", async t => {
   const f = await fixture(t), audits: AuditCallback[] = [], business: Logger[] = [];
   let creates = 0, calls = 0;
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { probe: { description: "Synthetic scoped test service.", async createClient(this: void, audit) {
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { probe: { description: "Synthetic scoped test service.", audits: {
+    "factory.created": event("Created a synthetic client.", auditPayload({ creates: number }, ["creates"])),
+    "factory.observation": event("Recorded synthetic identity-like fields.",
+      auditPayload({ runId: text, sequence: number, type: text, nested: auditPayload({ zero: number }, ["zero"]) }, ["runId", "sequence", "type", "nested"])),
+  }, async createClient(this: void, audit) {
     assert.equal(this, undefined); assert.equal(arguments.length, 1); creates++; audits.push(audit);
     assert.equal(typeof audit, "function"); assert.deepEqual(Object.keys(audit), []);
     for (const key of ["info", "warning", "error", "audit"]) assert.equal(key in audit, false);
@@ -50,7 +55,10 @@ test("factory receives only an identity-bound audit function; execute gets the f
 
 for (const fails of [false, true]) test(`a disposable service named log cannot replace the Logger (Job fails=${fails})`, async t => {
   const f = await fixture(t); let disposed = 0, serviceCalls = 0, retained!: AuditCallback, business!: Logger;
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { log: { description: "Synthetic scoped test service.", async createClient(audit) {
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { log: { description: "Synthetic scoped test service.", audits: {
+    "custom.response": event("Echoed a synthetic key.", auditPayload({ key: text }, ["key"])),
+    "custom.closed": event("Closed the client.", auditPayload({ zero: number }, ["zero"])),
+  }, async createClient(audit) {
     retained = audit;
     const client = {
       async info(input: { key: string }): Promise<string> {

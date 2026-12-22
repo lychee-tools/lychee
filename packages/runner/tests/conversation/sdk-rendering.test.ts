@@ -52,7 +52,7 @@ test("public factories pass full schemas and descriptions to SDK rendering and r
     const before=JSON.stringify({input,output});
     const inspect={description:'Whole method purpose',kind:'read',inputSchema:input,outputSchema:output};
     const write={description:'Synthetic write',kind:'write',inputSchema:{type:'object',properties:{},additionalProperties:false},outputSchema:output};
-    const {operationSources}=captureOperationRegistry({ordinary:{description:'Inspect or write synthetic objects.',operations:{inspect,write},async createClient(){binds++;assert.fail('No service factory');}}});
+    const {operationSources}=captureOperationRegistry({ordinary:{description:'Inspect or write synthetic objects.',audits:{},operations:{inspect,write},async createClient(){binds++;assert.fail('No service factory');}}});
     const tools=assembleServiceTools(operationSources); captureTools(tools);
     assert.ok(!tools[0].description.includes('Field purpose'));
     const docs=tools.find(t=>t.name==='load_api').execute({module:'ordinary',methods:['inspect']},{});

@@ -8,7 +8,7 @@ import { ConversationExecution, type ToolExecutionScope } from "../../conversati
 import { code } from "../fixtures.ts";
 import { answer, capturedFixtureTools, conversationFixture, isToolResult, modelFixture, send, submitDecision, until } from "./fixtures.ts";
 
-const writer = (save: (input: object) => number | Promise<number>) => defineService({ description: "Synthetic writer", operations: { save: { description: "Save synthetic values", kind: "write", inputSchema: { type: "object", properties: {}, additionalProperties: false } as const, outputSchema: { type: "number" } as const } },
+const writer = (save: (input: object) => number | Promise<number>) => defineService({ description: "Synthetic writer", audits: {}, operations: { save: { description: "Save synthetic values", kind: "write", inputSchema: { type: "object", properties: {}, additionalProperties: false } as const, outputSchema: { type: "number" } as const } },
   async createClient() { return { save, async [Symbol.asyncDispose]() {} }; } });
 
 function publicTool(definition: ServiceDefinitions[string]) {

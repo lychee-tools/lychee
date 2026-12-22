@@ -1,5 +1,6 @@
 /** Tiny JSON-backed fixture with audited read and commit gates. It has no ledger validation. */
 import { randomUUID } from "node:crypto";
+import { event, number, object, payload as auditPayload, text } from "./audit-events.ts";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import type { AuditCallback, AuditEntry, JsonValue } from "@lychee-tools/contract";
 import { fakeClient } from "./disposable.ts";
@@ -76,6 +77,27 @@ export function createStore(filePath: string, { audit }: { audit?: AuditCallback
 }
 export type Store = ReturnType<typeof createStore>;
 export const storageClient = { create: createStore };
+const identity = { callId: text, filePath: text }, read = { ...identity, request: object };
+const ledger = { callId: text, operation: text, request: auditPayload({ arguments: { type: "array", items: object } }, ["arguments"]) };
+const error = auditPayload({ code: text, message: text }, ["code"]);
+const success = auditPayload({ status: { const: "completed" }, result: {} }, ["status", "result"]);
+const failure = auditPayload({ status: { const: "failed" }, error }, ["status", "error"]);
+const reply = { anyOf: [success, failure] } as const;
+const storageAudits = {
+  "storage.read.request": event("Started reading the fixture file.", auditPayload(read, ["callId", "filePath", "request"])),
+  "storage.read.response": event("Finished reading the fixture file.", auditPayload({ ...read, response: reply }, ["callId", "filePath", "request", "response"])),
+  "storage.beforeTransaction": event("Started a fixture transaction.", auditPayload(identity, ["callId", "filePath"])),
+  "ledger.request": event("Prepared a change in the fixture transaction.", auditPayload(ledger, ["callId", "operation", "request"])),
+  "ledger.response": event("Applied or rejected a fixture change.", auditPayload({ ...ledger, response: reply }, ["callId", "operation", "request", "response"])),
+  "storage.beforeCommit": event("Prepared fixture commit evidence.", { anyOf: [
+    auditPayload({ ...identity, changed: { const: true }, before: object, after: object }, ["callId", "filePath", "changed", "before", "after"]),
+    auditPayload({ ...identity, changed: { const: false }, sha256: text }, ["callId", "filePath", "changed", "sha256"]),
+  ] }),
+  "storage.afterTransaction": event("Recorded the fixture transaction outcome.", { anyOf: [
+    auditPayload({ ...identity, elapsedMs: number, outcome: { enum: ["committed", "unchanged"] } }, ["callId", "filePath", "elapsedMs", "outcome"]),
+    auditPayload({ ...identity, elapsedMs: number, outcome: { enum: ["not-written", "uncertain"] }, error }, ["callId", "filePath", "elapsedMs", "outcome", "error"]),
+  ] }),
+};
 export function createStorageService(filePath: string) {
-  return { description: "Synthetic JSON file", async createClient(audit: AuditCallback<AuditEntry>) { return storageClient.create(filePath, { audit }); }, summarizeAudit: summarizeStorageAudit };
+  return { description: "Synthetic JSON file", audits: storageAudits, async createClient(audit: AuditCallback<AuditEntry>) { return storageClient.create(filePath, { audit }); }, summarizeAudit: summarizeStorageAudit };
 }

@@ -11,7 +11,7 @@ test("synchronous Client returns and throws remain native; diagnostics capture b
     fail(): never { assert.equal(this, client); throw original; },
     async [Symbol.asyncDispose]() { assert.equal(this, client); disposed++; },
   };
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", createClient: async () => client } } });
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => client } } });
   const result = await runner.run({ jobId: "native-client", async execute({ client: injected }) {
     const { read, fail } = injected;
     const result: { value: string } = read({ key: "native" }); assert.deepEqual(result, { value: "native" });

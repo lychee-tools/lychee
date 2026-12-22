@@ -30,16 +30,16 @@ const service = {
   },
   async [Symbol.asyncDispose](): Promise<void> {},
 };
-const definition = { description: 'Synthetic', async createClient(_audit: AuditCallback) { return service; } } satisfies Service<typeof service>;
+const definition = { description: 'Synthetic', audits: {}, async createClient(_audit: AuditCallback<never>) { return service; } } satisfies Service<typeof service>;
 const result = (await definition.createClient(async () => {})).read({ receiptId: 'fixture' });
 result satisfies Promise<{ receiptId: string; total: number }>;
-const optional: Service<{ read: typeof service.read }> = { description: 'Optional', async createClient() { return { read: service.read }; } };
+const optional: Service<{ read: typeof service.read }> = { description: 'Optional', audits: {}, async createClient() { return { read: service.read }; } };
 const optionalClient = await optional.createClient(async () => {});
 optionalClient[Symbol.asyncDispose]?.() satisfies PromiseLike<void> | undefined;
 // @ts-expect-error synchronous disposal does not satisfy AsyncDisposable
-const sync: Service<object> = { description: 'Bad', async createClient() { return { [Symbol.asyncDispose](): void {} }; } };
+const sync: Service<object> = { description: 'Bad', audits: {}, async createClient() { return { [Symbol.asyncDispose](): void {} }; } };
 // @ts-expect-error an asynchronous non-void result does not satisfy AsyncDisposable
-const badResult: Service<object> = { description: 'Bad', async createClient() { return { async [Symbol.asyncDispose](): Promise<number> { return 1; } }; } };
+const badResult: Service<object> = { description: 'Bad', audits: {}, async createClient() { return { async [Symbol.asyncDispose](): Promise<number> { return 1; } }; } };
 void result; void optional; void sync; void badResult;
 `,
   });
@@ -112,7 +112,7 @@ import type { AuditCallback } from '@lychee-tools/contract';
 import { createMessageBus, createMessageBufferService } from './tests/fixtures/messages.ts';
 const core = { recordDirectory: '/private/history' };
 const bus = createMessageBus({ messageTypes: ['changed'], handler() {} });
-const mail = { gmail: { description: "Synthetic scoped Service", createClient: async (audit: AuditCallback) => ({
+const mail = { gmail: { description: "Synthetic scoped Service", audits: { 'mail.search': { description: 'Searched by query.', payloadSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } } as const, createClient: async (audit: AuditCallback) => ({
   async search(input: { query: string }): Promise<{ subject: string }[]> { await audit({ event: 'mail.search', payload: { query: input.query } }); return []; },
   async [Symbol.asyncDispose](): Promise<void> {},
 }) } };
@@ -162,7 +162,7 @@ await runner.run(demanding);
 // @ts-expect-error function-property execute rejects unsafe method-style assignment
 const unsafe: Job<Services> = demanding;
 // @ts-expect-error Runner cannot widen its provided services
-const widened: JobRunner<typeof definitions & { ledger: { description: string; createClient(): Promise<More['ledger']> } }> = runner;
+const widened: JobRunner<typeof definitions & { ledger: { description: string; audits: {}; createClient(): Promise<More['ledger']> } }> = runner;
 const mailOnly = createJobRunner({ ...core, services: mail });
 // @ts-expect-error messageBuffer is no longer a Runner-injected capability
 await mailOnly.run({ jobId: 'missing-buffer', async execute(services: Readonly<Services>) {} });
@@ -170,12 +170,12 @@ const otherBus = createMessageBus({ messageTypes: ['different'], handler() {} })
 const wrongMessages = createJobRunner({ ...core, services: { ...mail, messageBuffer: createMessageBufferService(otherBus) } });
 // @ts-expect-error different project message unions are incompatible services
 await wrongMessages.run({ jobId: 'wrong-messages', async execute(services: Readonly<Services>) {} });
-createJobRunner({ ...core, services: { optional: { description: "Synthetic resource-free Service", createClient: async () => ({ async read() {} }) } } });
+createJobRunner({ ...core, services: { optional: { description: "Synthetic resource-free Service", audits: {}, createClient: async () => ({ async read() {} }) } } });
 // @ts-expect-error dispose must be asynchronous
-createJobRunner({ ...core, services: { bad: { description: "Synthetic scoped Service", createClient: async () => ({ [Symbol.asyncDispose]() {} }) } } });
+createJobRunner({ ...core, services: { bad: { description: "Synthetic scoped Service", audits: {}, createClient: async () => ({ [Symbol.asyncDispose]() {} }) } } });
 // @ts-expect-error dispose must return void
-createJobRunner({ ...core, services: { bad: { description: "Synthetic scoped Service", createClient: async () => ({ async [Symbol.asyncDispose]() { return 1; } }) } } });
-const namedLog = createJobRunner({ ...core, services: { log: { description: "Synthetic scoped Service", createClient: async () => ({ read(input: { key: string }) { return input.key; }, async [Symbol.asyncDispose]() {} }) } } });
+createJobRunner({ ...core, services: { bad: { description: "Synthetic scoped Service", audits: {}, createClient: async () => ({ async [Symbol.asyncDispose]() { return 1; } }) } } });
+const namedLog = createJobRunner({ ...core, services: { log: { description: "Synthetic scoped Service", audits: {}, createClient: async () => ({ read(input: { key: string }) { return input.key; }, async [Symbol.asyncDispose]() {} }) } } });
 await namedLog.run({ jobId: 'named-log', async execute({ log }, logger) {
   log.read({ key: 'typed' }) satisfies string; await logger.info('separate Logger');
   // @ts-expect-error concrete service parameters remain precise even for the name log
@@ -188,7 +188,7 @@ businessLogger.audit('unavailable');
 // @ts-expect-error AuditCallback has no business logging capability
 audit.info('unavailable');
 // @ts-expect-error an object-shaped Logger is not the factory's audit function
-createJobRunner({ ...core, services: { client: { description: "Synthetic scoped Service", createClient: (logger: Logger) => definitions.gmail.createClient(audit) } } });
+createJobRunner({ ...core, services: { client: { description: "Synthetic scoped Service", audits: {}, createClient: (logger: Logger) => definitions.gmail.createClient(audit) } } });
 const needsAudit = { jobId: 'audit-required', async execute(_services: Readonly<Services>, logger: Logger & { audit: AuditCallback }) { await logger.audit({ event: 'unavailable' }); } };
 // @ts-expect-error a Job cannot require an audit-capable second parameter
 await runner.run(needsAudit);
@@ -196,7 +196,7 @@ await runner.run(needsAudit);
 const privilegedJob: Job<Services> = needsAudit;
 void privilegedJob;
 // @ts-expect-error factory must return an object
-createJobRunner({ ...core, services: { client: { description: "Synthetic scoped Service", createClient: () => 1 } } });
+createJobRunner({ ...core, services: { client: { description: "Synthetic scoped Service", audits: {}, createClient: () => 1 } } });
 // @ts-expect-error old Bus configuration has no compatibility branch
 createJobRunner({ ...core, services: definitions, messageBus: bus });
 // @ts-expect-error Job still returns Promise<void>
@@ -204,9 +204,9 @@ const wrongJob: Job<Services> = { jobId: 'wrong', async execute() { return 1; } 
 const options = { ...core, services: definitions };
 createJobRunner(options) satisfies JobRunner<typeof definitions>;
 // @ts-expect-error a synchronous object return is not the factory contract
-createJobRunner({ ...core, services: { client: { description: "Synthetic scoped Service", createClient: (audit: AuditCallback) => ({ async [Symbol.asyncDispose]() {} }) } } });
+createJobRunner({ ...core, services: { client: { description: "Synthetic scoped Service", audits: {}, createClient: (audit: AuditCallback) => ({ async [Symbol.asyncDispose]() {} }) } } });
 // @ts-expect-error a structural thenable is not a Promise-returning factory
-createJobRunner({ ...core, services: { client: { description: "Synthetic scoped Service", createClient: (audit: AuditCallback) => ({ then(resolve: (value: {}) => void) { resolve({}); } }) } } });
+createJobRunner({ ...core, services: { client: { description: "Synthetic scoped Service", audits: {}, createClient: (audit: AuditCallback) => ({ then(resolve: (value: {}) => void) { resolve({}); } }) } } });
 void unsafe; void widened; void wrongJob;
 ` });
 });
@@ -241,7 +241,7 @@ const undefinedMember: JobClients = { cache: undefined };
 // @ts-expect-error the same guard applies to Runner
  type MixedRunner = JobRunner<Services | number>;
 const recordDirectory = '/private/synthetic';
-const definitions = { cache: { description: "Synthetic scoped Service", createClient: async (audit: AuditCallback): Promise<Client> => ({
+const definitions = { cache: { description: "Synthetic scoped Service", audits: { 'cache.read': { description: 'Read a key.', payloadSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'] } } } as const, createClient: async (audit: AuditCallback): Promise<Client> => ({
   async read({ key }) { await audit({ event: 'cache.read', payload: { key } }); return { value: key }; }, async [Symbol.asyncDispose]() {},
 }) } };
 declare const nullable: typeof definitions | null, mixed: typeof definitions | number, enabled: boolean;
@@ -266,8 +266,8 @@ const job: Job<Services> = { jobId: 'concrete', async execute(services, logger) 
   await logger.info('business'); void wrong;
 } };
 await runner.run(job);
-const inferred = createJobRunner({ recordDirectory: '/private/synthetic', services: { cache: { description: "Synthetic scoped Service", createClient: async () => (services.cache) } } });
-inferred satisfies JobRunner<{ cache: { description: string; createClient(): Promise<Client> } }>;
+const inferred = createJobRunner({ recordDirectory: '/private/synthetic', services: { cache: { description: "Synthetic scoped Service", audits: {}, createClient: async () => (services.cache) } } });
+inferred satisfies JobRunner<{ cache: { description: string; audits: {}; createClient(): Promise<Client> } }>;
 const optionalDefinitions: { cache?: typeof definitions.cache } = {};
 const optionalRunner = createJobRunner({ recordDirectory, services: optionalDefinitions });
 // @ts-expect-error a Job that requires cache cannot run with an optional registration
@@ -285,7 +285,7 @@ await empty.run({ jobId: 'empty', async execute(services, logger) {
   await logger.info('empty');
 } });
 // @ts-expect-error factory inference cannot admit primitive results
-createJobRunner({ recordDirectory: '/private/synthetic', services: { client: { description: "Synthetic scoped Service", createClient: async () => 1 } } });
+createJobRunner({ recordDirectory: '/private/synthetic', services: { client: { description: "Synthetic scoped Service", audits: {}, createClient: async () => 1 } } });
 void numericServices; void stringServices; void nullServices; void resourceFreeMember; void undefinedMember;
 ` });
 });

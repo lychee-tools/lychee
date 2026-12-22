@@ -1,5 +1,6 @@
 /** Service creation, safe capture, client ownership and run-local binding through real persistent execution. */
 import assert from "node:assert/strict";
+import { boolean, event, payload as auditPayload, text } from "../fixtures/audit-events.ts";
 import test from "node:test";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,7 +22,7 @@ async function rows<Row>(runner: { subscribeRecords(input: { runId: string; sign
 test("ordered definitions are captured without clients or metadata traversal; aliases create independently every round", async t => {
   const recordDirectory = await directory(t), audits: AuditCallback[] = [], order: string[] = [], instances: object[] = [];
   let disposals = 0, traps = 0, retained!: { read(key: string): string };
-  const shared = { description: "Synthetic scoped test service.", createClient: async (audit: AuditCallback) => {
+  const shared = { description: "Synthetic scoped test service.", audits: { created: { description: "Created the client." }, disposed: { description: "Disposed the client." } }, createClient: async (audit: AuditCallback) => {
     audits.push(audit); await audit({ event: "created" });
     const client = { read(key: string) { assert.equal(this, client); return key; }, async [Symbol.asyncDispose]() { assert.equal(this, client); disposals++; await audit({ event: "disposed" }); } };
     instances.push(client); return client;
@@ -52,7 +53,7 @@ test("ordered definitions are captured without clients or metadata traversal; al
 test("different definitions returning the same client share one frozen view and original-receiver disposal", async t => {
   let disposed = 0, created = 0;
   const client = { read() { assert.equal(this, client); return 1; }, async [Symbol.asyncDispose]() { assert.equal(this, client); disposed++; } };
-  const define = () => ({ description: "Synthetic scoped test service.", createClient: async () => { created++; return client; } });
+  const define = () => ({ description: "Synthetic scoped test service.", audits: {}, createClient: async () => { created++; return client; } });
   const runner = createJobRunner({ recordDirectory: await directory(t), services: { one: define(), two: define() } });
   await runner.run({ jobId: "alias", async execute({ one, two }) { assert.equal(one, two); const { read } = two; assert.equal(read(), 1); client[Symbol.asyncDispose] = async () => { assert.fail("changed dispose"); }; } });
   assert.equal(created, 2); assert.equal(disposed, 1);
@@ -63,8 +64,8 @@ test("mapping entries and required factories reject getters/Proxy without callba
   const factory = async () => ({ async [Symbol.asyncDispose]() {} }); const base = { recordDirectory: await directory(t) };
   const getter = { enumerable: true, get() { traps++; throw new Error("getter"); } };
   const proxy = (value: object) => new Proxy(value, { ownKeys() { traps++; throw new Error("proxy"); }, getPrototypeOf() { traps++; throw new Error("proxy"); } });
-  for (const services of [proxy({ x: { description: "Synthetic scoped test service.", createClient: factory } }), Object.defineProperty({}, "x", getter), { [Symbol()]: { description: "Synthetic scoped test service.", createClient: factory } },
-    { x: proxy({ description: "Synthetic scoped test service.", createClient: factory }) }, { x: Object.defineProperty({}, "createClient", getter) }, { x: { description: "Synthetic scoped test service.", createClient: new Proxy(factory, {}) } }, { x: {} }, { x: undefined }, undefined]) {
+  for (const services of [proxy({ x: { description: "Synthetic scoped test service.", audits: {}, createClient: factory } }), Object.defineProperty({}, "x", getter), { [Symbol()]: { description: "Synthetic scoped test service.", audits: {}, createClient: factory } },
+    { x: proxy({ description: "Synthetic scoped test service.", audits: {}, createClient: factory }) }, { x: Object.defineProperty({}, "createClient", getter) }, { x: { description: "Synthetic scoped test service.", audits: {}, createClient: new Proxy(factory, {}) } }, { x: {} }, { x: undefined }, undefined]) {
     assert.throws(() => createJobRunner({ ...base, services } as never), code("INVALID_ARGUMENT"));
   }
   assert.throws(() => createJobRunner({ ...base, createServices: factory } as never), code("INVALID_ARGUMENT"));
@@ -74,7 +75,7 @@ test("mapping entries and required factories reject getters/Proxy without callba
 
 test("queries, subscriptions and summary rebuild never create clients or change saved original bytes", async t => {
   const recordDirectory = await directory(t); let creates = 0;
-  const runner = createJobRunner({ recordDirectory, services: { never: { description: "Synthetic scoped test service.", createClient: async (): Promise<object> => { creates++; assert.fail("read-only construction"); } } } });
+  const runner = createJobRunner({ recordDirectory, services: { never: { description: "Synthetic scoped test service.", audits: {}, createClient: async (): Promise<object> => { creates++; assert.fail("read-only construction"); } } } });
   assert.deepEqual(await runner.listJobs(), []); assert.deepEqual(await runner.listRunResults(), []); assert.equal(await runner.getRunResult("missing"), null);
   await assert.rejects(rows(runner, "missing"), code("NOT_FOUND")); await runner.rebuildJobResults();
   const owner = createJobRunner({ recordDirectory, services: {} });
@@ -96,9 +97,9 @@ for (const kind of ["proxy", "getter-method", "getter-dispose", "undefined", "in
       "proxy-method": { ...client, read: new Proxy(() => {}, { apply() { traps++; throw new Error("proxy method"); } }) },
     };
     const runner = createJobRunner({ recordDirectory: await directory(t), services: {
-      first: { description: "Synthetic scoped test service.", createClient: async () => ({ async [Symbol.asyncDispose]() { disposed++; } }) },
-      invalid: { description: "Synthetic scoped test service.", createClient: async () => values[kind] } as Service<object>,
-      later: { description: "Synthetic scoped test service.", createClient: async () => { later++; return client; } },
+      first: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ async [Symbol.asyncDispose]() { disposed++; } }) },
+      invalid: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => values[kind] } as Service<object>,
+      later: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => { later++; return client; } },
     } });
     await assert.rejects(runner.run({ jobId: "invalid", async execute() { assert.fail("execute"); } }), code("INVALID_ARGUMENT", false));
     assert.equal(traps, 0); assert.equal(later, 0); assert.equal(disposed, ["getter-method", "symbol", "nonfunction", "proxy-method"].includes(kind) ? 2 : 1);
@@ -111,8 +112,8 @@ test("optional disposal skips missing disposal while accepting a non-enumerable 
     configurable: true, value: async function(this: object) { assert.equal(this, withNonEnumerable); disposals++; },
   });
   const runner = createJobRunner({ recordDirectory: await directory(t), services: {
-    missing: { description: "Resource-free Service.", createClient: async () => ({ read() { return 7; } }) },
-    nonenumerable: { description: "Non-enumerable disposer Service.", createClient: async () => withNonEnumerable },
+    missing: { description: "Resource-free Service.", audits: {}, createClient: async () => ({ read() { return 7; } }) },
+    nonenumerable: { description: "Non-enumerable disposer Service.", audits: {}, createClient: async () => withNonEnumerable },
   } });
   const result = await runner.run({ jobId: "optional", async execute({ missing }) {
     assert.equal(missing.read(), 7);
@@ -123,14 +124,14 @@ test("optional disposal skips missing disposal while accepting a non-enumerable 
 for (const failure of ["throw", "reject", "invalid-bind"] as const) test(`partial creation ${failure} starts all cleanup and preserves every reason`, async t => {
   const gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(); let later = 0, settled = false;
   const runner = createJobRunner({ recordDirectory: await directory(t), services: {
-    one: { description: "Synthetic scoped test service.", createClient: async () => ({ [Symbol.asyncDispose](): Promise<void> { throw new Error("cleanup-one"); } }) },
-    two: { description: "Synthetic scoped test service.", createClient: async () => ({ async [Symbol.asyncDispose]() { entered.resolve(); await gate.promise; throw new Error("cleanup-two"); } }) },
-    broken: { description: "Synthetic scoped test service.", createClient: () => {
+    one: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ [Symbol.asyncDispose](): Promise<void> { throw new Error("cleanup-one"); } }) },
+    two: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ async [Symbol.asyncDispose]() { entered.resolve(); await gate.promise; throw new Error("cleanup-two"); } }) },
+    broken: { description: "Synthetic scoped test service.", audits: {}, createClient: () => {
       if (failure === "throw") throw new Error("creation-primary");
       if (failure === "reject") return Promise.reject(new Error("creation-primary"));
       return Promise.resolve({ async [Symbol.asyncDispose]() { throw new Error("cleanup-broken"); }, invalid: 1 });
     } },
-    later: { description: "Synthetic scoped test service.", createClient: async () => { later++; return { async [Symbol.asyncDispose]() {} }; } },
+    later: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => { later++; return { async [Symbol.asyncDispose]() {} }; } },
   } });
   const outcome = runner.run({ jobId: "partial", async execute() { assert.fail("execute"); } }).then(value => ({ value }), error => ({ error: error as unknown }));
   void outcome.then(() => { settled = true; }); await entered.promise; await new Promise(resolve => setImmediate(resolve));
@@ -154,7 +155,11 @@ test("sticky recording failure blocks new calls while accepted client outcomes a
   const gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(); let audit!: AuditCallback, actions = 0, delivered = 0, finished = false;
   const bus = createMessageBus({ messageTypes: ["changed"], handler() { delivered++; } });
   const runner = createJobRunner({ recordDirectory: await directory(t), services: {
-    messageBuffer: createMessageBufferService(bus), other: { description: "Synthetic scoped test service.", createClient: async value => {
+    messageBuffer: createMessageBufferService(bus), other: { description: "Synthetic scoped test service.", audits: {
+      "other.request": event("Started the synthetic request.", auditPayload({ callId: text }, ["callId"])),
+      "other.response": event("Finished the synthetic request.", auditPayload({ callId: text, ok: boolean }, ["callId", "ok"])),
+      "job.end": event("Drained synthetic work after the failure.", auditPayload({ callId: text, status: text }, ["callId", "status"])),
+    }, createClient: async value => {
       audit = value; return fakeClient({ async work() { actions++; await audit({ event: "other.request", payload: { callId: "admitted" } }); entered.resolve(); await gate.promise; await audit({ event: "other.response", payload: { callId: "admitted", ok: true } }); } });
     } },
   } });

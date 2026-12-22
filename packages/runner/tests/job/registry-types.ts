@@ -1,9 +1,14 @@
 /** Compile-only public contracts, with no business Service or fixture imports. */
 import { createJobRunner, type ClientsOf, type Job, type JobRecord, type JobRunSummary, type ServiceDefinitions, type SummaryOf } from "../../index.ts";
-import type { AuditCallback, JsonValue } from "@lychee-tools/contract";
+import { event, number, payload as auditPayload, text } from "../fixtures/audit-events.ts";
+import type { AuditCallback, AuditEntryOf, JsonValue } from "@lychee-tools/contract";
 
-type CounterEntry = { event: "counter.read"; payload: { count: number } } | { event: "counter.reset"; payload: { previous: number } };
-const counter = { description: "Synthetic scoped test service.",
+const counterAudits = {
+  "counter.read": event("Read a count.", auditPayload({ count: number }, ["count"])),
+  "counter.reset": event("Reset a count.", auditPayload({ previous: number }, ["previous"])),
+};
+type CounterEntry = AuditEntryOf<typeof counterAudits>;
+const counter = { description: "Synthetic scoped test service.", audits: counterAudits,
   async createClient(audit: AuditCallback<CounterEntry>) {
     return { async read() { await audit({ event: "counter.read", payload: { count: 1 } }); return 1; }, async [Symbol.asyncDispose]() {} };
   },
@@ -15,7 +20,7 @@ const counter = { description: "Synthetic scoped test service.",
 };
 const services = {
   counter,
-  other: { description: "Synthetic scoped test service.", async createClient(audit: AuditCallback<{ event: "counter.read"; payload: { text: string } }>) {
+  other: { description: "Synthetic scoped test service.", audits: { "counter.read": event("Recorded a text value.", auditPayload({ text }, ["text"])) }, async createClient(audit: AuditCallback<{ event: "counter.read"; payload: { text: string } }>) {
     void audit;
     return { async [Symbol.asyncDispose]() {} };
   } },
@@ -45,6 +50,11 @@ async function check(recordDirectory: string, runId: string, signal: AbortSignal
     payload: { count: "wrong" },
   };
   void invalid;
+  const programmatic = { description: "Synthetic silent Service.", async createClient() { return {}; } };
+  // @ts-expect-error registration requires an audit declaration even for silent Services
+  createJobRunner({ recordDirectory, services: { programmatic } });
+  // @ts-expect-error undefined is not an audit declaration
+  createJobRunner({ recordDirectory, services: { programmatic: { ...programmatic, audits: undefined } } });
   const absent = createJobRunner({ recordDirectory, services: {} });
   // @ts-expect-error an empty runner cannot run a counter Job
   void absent.run(job);

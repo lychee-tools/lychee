@@ -100,7 +100,7 @@ test("native Error fields are captured at catch before draining admitted service
   const cause = new TypeError("at catch"), model = modelFixture(t);
   let callbacks = 0;
   const f = await conversationFixture(t, { configureServices: () => ({ data: {
-    description: "Synthetic write error", operations: { save: operation("write", "Save", noArguments, { type: "number" }) },
+    description: "Synthetic write error", audits: {}, operations: { save: operation("write", "Save", noArguments, { type: "number" }) },
     async createClient() { return { save() { throw cause; }, async [Symbol.asyncDispose]() {
       cause.message = "mutated while draining";
       Object.defineProperty(cause, "name", { configurable: true, get() { callbacks++; throw new Error("getter"); } });
@@ -145,7 +145,7 @@ function codeContext() {
   return { context, logs };
 }
 function source(lookup: () => unknown) {
-  return { description: "Synthetic error probe", operations: { lookup: operation("read", "Read", noArguments, {}) },
+  return { description: "Synthetic error probe", audits: {}, operations: { lookup: operation("read", "Read", noArguments, {}) },
     async createClient() { return { lookup, async [Symbol.asyncDispose]() {} }; } };
 }
 function query(name: string, lookup: () => unknown, fixture: ReturnType<typeof codeContext>) {

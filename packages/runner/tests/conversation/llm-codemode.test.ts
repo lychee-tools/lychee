@@ -21,7 +21,7 @@ const outputSchema = { type: "object" as const, properties: { ok: { type: "boole
 const request = { instructions: "Synthetic", input: "Synthetic", outputSchema };
 const llm = createLlmService();
 const only = (inputSchema: unknown, kind: "read" | "write" = "read", outputSchema: unknown = {}) => ({
-  description: "Synthetic business schemas", operations: { inspect: { description: "Synthetic", kind, inputSchema: inputSchema as object, outputSchema: outputSchema as object } },
+  description: "Synthetic business schemas", audits: {}, operations: { inspect: { description: "Synthetic", kind, inputSchema: inputSchema as object, outputSchema: outputSchema as object } },
   async createClient() { throw new Error("Metadata cannot open a client"); },
 });
 function fixture(llm?: Pick<LlmClient, "generate" | "search">) {

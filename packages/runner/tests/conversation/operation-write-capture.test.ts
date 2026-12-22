@@ -6,7 +6,7 @@ import { capturedFixtureTools } from "./fixtures.ts";
 
 function scoped(save: () => unknown) {
   const receiver = { save, async [Symbol.asyncDispose]() {} }, context = {} as ToolContext;
-  const [tool] = capturedFixtureTools({ palette: { description: "Synthetic writer", operations: { save: { description: "Save", kind: "write", inputSchema: { type: "object", properties: {}, additionalProperties: false } as const, outputSchema: {} } }, async createClient() { return receiver; } } }).tools;
+  const [tool] = capturedFixtureTools({ palette: { description: "Synthetic writer", audits: {}, operations: { save: { description: "Save", kind: "write", inputSchema: { type: "object", properties: {}, additionalProperties: false } as const, outputSchema: {} } }, async createClient() { return receiver; } } }).tools;
   const binding = writeBindingFor(tool)!, inv = new WriteInvocation(binding, {}, () => {}, async () => {}, async () => {});
   inv.attach(context);
   inv.addTargets("palette", new Map([["save", { owner: binding.owner, authority: binding.method.authority, method: methodValue(receiver, "save"), receiver }]]));

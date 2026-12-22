@@ -21,7 +21,7 @@ import { operation } from "./operation-fixtures.ts";
 
 function writer(onCreate: () => void = () => {}) {
   return { configureServices: () => ({ storage: {
-    description: "Synthetic writer", operations: { applyChanges: operation("write", "Synthetic", noArguments, { type: "boolean" }) },
+    description: "Synthetic writer", audits: {}, operations: { applyChanges: operation("write", "Synthetic", noArguments, { type: "boolean" }) },
     async createClient() { onCreate(); return { applyChanges() { return false; }, async [Symbol.asyncDispose]() {} }; },
   } }) };
 }

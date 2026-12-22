@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { event, payload as auditPayload, text } from "../fixtures/audit-events.ts";
 import test from "node:test";
 import { hangGuardMs } from "../hang-guard.ts";
 import { createJobRunner } from "../../index.ts";
@@ -6,6 +7,7 @@ import type { AuditCallback, AuditEntry } from "@lychee-tools/contract";
 import { temporaryHistory } from "../fixtures/temporary-history.ts";
 
 const drain = { callId: "admitted" };
+const callPayload = auditPayload({ callId: text }, ["callId"]);
 
 for (const name of ["extra", "non-object", "array", "missing-event", "bad-event", "unicode", "getter", "payload-getter",
   "proxy", "revoked-proxy", "payload-cycle", "payload-depth", "extra-argument", "missing-argument"] as const) {
@@ -32,7 +34,10 @@ for (const name of ["extra", "non-object", "array", "missing-event", "bad-event"
       case "missing-argument": args = []; break;
     }
     let audit!: AuditCallback;
-    const runner = createJobRunner({ recordDirectory: directory, services: { sink: { description: "Synthetic scoped test service.",
+    const runner = createJobRunner({ recordDirectory: directory, services: { sink: { description: "Synthetic scoped test service.", audits: {
+      before: event("Recorded before the injected error.", callPayload),
+      after: event("Drained accepted work after the error.", callPayload),
+    },
       async createClient(callback) { audit = callback; return { async [Symbol.asyncDispose]() {} }; },
     } } });
     const run = await runner.run({ jobId: "closed-entry", async execute() {
@@ -52,7 +57,12 @@ for (const name of ["extra", "non-object", "array", "missing-event", "bad-event"
 test("recording and statistics use the same entry fields, without materializing absent payloads", async t => {
   const { directory } = await temporaryHistory(t);
   let received: AuditEntry[] = [];
-  const runner = createJobRunner({ recordDirectory: directory, services: { sink: { description: "Synthetic scoped test service.",
+  const runner = createJobRunner({ recordDirectory: directory, services: { sink: { description: "Synthetic scoped test service.", audits: {
+    empty: { description: "Omitted the payload." },
+    absent: { description: "Supplied undefined as an absent payload." },
+    object: event("Supplied an empty object.", { type: "object", additionalProperties: false }),
+    data: event("Supplied a nested object.", auditPayload({ nested: { type: "array", items: {} } }, ["nested"])),
+  },
     async createClient(audit) {
       return { send: audit, async [Symbol.asyncDispose]() {} };
     },

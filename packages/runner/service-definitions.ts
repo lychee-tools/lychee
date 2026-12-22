@@ -1,12 +1,12 @@
 /** Capture only requested capabilities; all unrelated metadata remains caller-owned and unread. */
 import { isProxy } from "node:util/types";
 import { argument, nonempty, object, properties } from "./value.ts";
-import type { AuditSummaryService } from "./types.ts";
-import type { Service } from "@lychee-tools/contract";
+import type { AuditSummaryService, ServiceDefinitions } from "./types.ts";
+type CapturedService = Pick<ServiceDefinitions[string], "description" | "createClient"> & AuditSummaryService;
 export type CapturedAuditServices = Readonly<Record<string, AuditSummaryService>>;
-export type CapturedServices = Readonly<Record<string, Service<object>>>;
+export type CapturedServices = Readonly<Record<string, CapturedService>>;
 
-export function captureService(input: unknown, clients: true): Service<object>;
+export function captureService(input: unknown, clients: true): CapturedService;
 export function captureService(input: unknown, clients: boolean): AuditSummaryService;
 export function captureService(input: unknown, clients: boolean): AuditSummaryService {
   argument(object(input) && [Object.prototype, null].includes(Object.getPrototypeOf(input)));

@@ -126,7 +126,7 @@ export type FixtureOperation = {
 };
 export function fixtureService(operations: readonly FixtureOperation[]) {
   return {
-    description: "Synthetic operations",
+    description: "Synthetic operations", audits: {},
     operations: Object.fromEntries(operations.map(op => [op.name, {
       kind: op.kind ?? "read", description: op.description, inputSchema: op.parameters as JsonSchemaObject, outputSchema: op.resultSchema as JsonSchemaObject,
     }])),

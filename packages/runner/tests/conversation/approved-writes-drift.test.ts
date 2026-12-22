@@ -20,7 +20,7 @@ import { answer, conversationFixture, conversationRows, modelFixture, noArgument
 const heading = "Successful tool result type (the result field when status is completed):";
 const params = parametersFixture(Type.Object({ value: Type.Union([Type.String(), Type.Null()]) }, { additionalProperties: false }));
 function sample(kind: "read" | "write", parameters: ParametersSchema = params) {
-  return { description: "Synthetic sample", operations: { inspect: operation(kind, "Authored boolean outcome", parameters, { type: "boolean", description: "True means changed, false means unchanged." }) },
+  return { description: "Synthetic sample", audits: {}, operations: { inspect: operation(kind, "Authored boolean outcome", parameters, { type: "boolean", description: "True means changed, false means unchanged." }) },
     async createClient() { return { inspect() { return false; }, async [Symbol.asyncDispose]() {} }; } };
 }
 
@@ -61,7 +61,7 @@ for (const kind of ["read", "write"] as const) test(`assembly applies business p
 test("generated write adapter validates raw results against full business constraints, with safe capture", async () => {
   let value: unknown = { code: "lower" }, traps = 0;
   const receiver = { save() { return value; }, async [Symbol.asyncDispose]() {} };
-  const writer = { description: "Synthetic writer", operations: { save: operation("write", "Save", noArguments,
+  const writer = { description: "Synthetic writer", audits: {}, operations: { save: operation("write", "Save", noArguments,
     { type: "object", properties: { code: { type: "string", pattern: "^[A-Z]+$" } }, required: ["code"], additionalProperties: false }) },
     async createClient() { return receiver; } };
   const [tool] = capturedFixtureTools({ writer }).tools, binding = writeBindingFor(tool)!;
