@@ -52,7 +52,7 @@ Chat uses its own Service's `timeoutMs` under the [shared request deadline rules
 
 ## Audit: compact evidence
 
-`LlmChatAuditEntry` extends the [shared Chat audit convention](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-audit). `chat.request` and `chat.response` share `callId`. Records follow the [shared acknowledgement and retention rules](README.md#audit). Local rejection or cancellation before request audit may produce only a response record. Cancellation after request acknowledgement may leave a request record. Audit records cancellation as `cancelled`, independently of the [public result](#request-deadline-and-cancellation).
+`LlmChatAuditEntry` extends the [shared Chat audit convention](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-audit) with compact request evidence and usage observations. See [Audit](README.md#audit) for the adapter's acknowledgement handling.
 
 | Event | Contents |
 | --- | --- |

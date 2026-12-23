@@ -7,23 +7,34 @@ Build AI apps fast from plug-and-play services.
 
 # Service contract (`@lychee-tools/contract`)
 
-A **Service** is an execution capability supplied to an executor. It defines a scoped client, audit evidence, and an optional pure summary; the executor owns when that capability is created and disposed. Service authors should use this document for the shape and behavioral obligations of a Service, and the [Open Responses subset](OPEN-RESPONSES.md) and [chat audit](#chat-audit) conventions for a conversation model.
+A **Service** is an execution capability supplied to an executor. It defines how to create a scoped client, what [audit evidence](#service-audit) it emits, and optionally how to [summarize](#pure-summaries) that evidence. A Service used as a conversation model also follows the [Chat model contract](#chat-model-service).
 
 Install with `npm install @lychee-tools/contract`. The browser-safe entry exports the Service and Operation types, `defineService`, JSON Schema types, audit helpers, and the [chat model contract](#chat-model-service). Contract has no dependencies or peers. The consuming project's tsconfig `lib` must include `esnext` or `esnext.disposable` for `AsyncDisposable` and `Symbol.asyncDispose`. The package ships ESM and TypeScript declarations for browsers and Node.js 24 or later.
 
-## Service and Operation
+<a name="service-and-operation"></a>
 
-A **Service** describes a scoped client. The execution party chooses its registration name. A Service has a nonempty description, creates a client with `createClient(audit)`, and may supply a pure `summarizeAudit`. The client type extends `object`, and disposal is optional: a client may provide an own data property named `Symbol.asyncDispose`, with the standard asynchronous-disposable signature. The execution party owns acknowledgment of audit records and calls a captured disposer when the scope ends.
+## Service and Client
 
-An **Operation** describes one string-keyed client method offered for model use. Its key is the client method name; symbol keys, including `Symbol.asyncDispose`, never become operations. Omit `operations` for a programmatic-only Service. Each operation has a description, a `read` or `write` kind, and [JSON Schema documents](#operation-schemas) for one object request and the business result. Supply the method's TypeScript signature independently of these schemas.
+A Service has a nonempty description and a factory `createClient(audit)` that returns a client object asynchronously. A client may provide `[Symbol.asyncDispose]()` with the standard asynchronous-disposable signature. Use ordinary or null-prototype objects with own enumerable data properties for definitions and string-keyed client methods. The disposer must be an own data property but need not be enumerable. Symbol lifecycle accessors and inherited disposers are invalid; other symbol client members are unsupported.
 
-Use ordinary or null-prototype objects, own enumerable data properties for definitions and string-keyed client methods, and an optional own data-property `[Symbol.asyncDispose]` (which need not be enumerable). The execution party captures an independent snapshot while preserving the original receiver at execution. Symbol lifecycle accessors and inherited disposers are invalid; other symbol client members are unsupported. `defineService` returns the supplied definition unchanged: it checks types, but does not open a client, capture or validate schemas, or add policy. Let `defineService` infer the definition when declaring operations or audit events. An operation is neither a provider wire tool nor an approval.
+`defineService` checks types and returns the supplied definition unchanged. It does not open a client, capture or validate schemas, or add execution policy. Let it infer the definition when declaring operations or audit events.
 
-Every Service declares its [audit events](#declare-audit-events) independently of its operations.
+### How a Service is used
+
+- **Service author:** Keep clients short-lived and expect the same factory to be called repeatedly. Open resources on demand and keep mutable client state separate. The factory cleans up any resources it has not handed over to an acquired client. Omit the disposer for a resource-free client; otherwise, use it to release resources and drain work the client started, including awaiting acknowledgement of final audit entries. Follow the [audit acknowledgement obligations](#audit-acknowledgement) before reporting operation success.
+- **Executor:** Choose the registration name and when each client scope begins and ends. Capture an independent snapshot while preserving the original receiver for calls. Invoke each acquired client's captured disposer once at the end of its scope, skipping clients without one. Bind the audit callback to the source and acknowledge entries under the [audit rules](#audit-acknowledgement). A direct caller manages its own client scope and callback.
+
+For Runner's specific scopes, see [Job execution](https://github.com/lychee-tools/lychee/blob/main/packages/runner/JOB.md#execution-interface-and-lifecycle) and [Conversation dependencies](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#conversation-dependencies-and-primary-model).
+
+## Operations
+
+An **Operation** describes one string-keyed client method offered for model use. Its key is the client method name; symbol keys, including `Symbol.asyncDispose`, never become operations. Omit `operations` for a programmatic-only Service. Each operation has a description, a `read` or `write` kind, and [JSON Schema documents](#operation-schemas) for one object request and the business result. Supply the method's TypeScript signature independently of these schemas. An operation is neither a provider wire tool nor an approval.
+
+Declaring an operation does not wrap the method; on programmatic calls, the client owns validation. For model use, see Runner's [tool binding](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#conversation-configuration-and-tool-binding), [schema admission and validation](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#operation-schema-validation), and [write approval](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#write-tools-and-user-approval) policies.
 
 ### Operation schemas
 
-Pass ordinary or null-prototype JSON Schema objects as `inputSchema` and `outputSchema`. Use draft-07: the input root explicitly declares `type: "object"` and has no root `$ref`; the output root is a schema object for any JSON value. For example, a boolean result uses `{ type: "boolean" }`, not a boolean schema at the root. Nested boolean schemas are allowed. Runner's [schema admission and validation rules](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#operation-schema-validation) apply when it exposes operations to a model. Direct calls and Jobs still call the client programmatically; the client owns their validation.
+Pass ordinary or null-prototype JSON Schema objects as `inputSchema` and `outputSchema`. Use draft-07: the input root explicitly declares `type: "object"` and has no root `$ref`; the output root is a schema object for any JSON value. For example, a boolean result uses `{ type: "boolean" }`, not a boolean schema at the root. Nested boolean schemas are allowed.
 
 Keep schema literals narrow. Inline declarations are inferred; for a reused constant, use `as const satisfies JsonSchemaObject` rather than annotating it as the broad `JsonSchemaObject` type. For example:
 
@@ -43,15 +54,11 @@ type Request = SchemaValue<typeof inputSchema>; // { name: string; loud?: boolea
 
 ## Service audit
 
-Audit entries are facts intended for durable storage. They are distinct from application logs, method calls, and user approvals. The Service supplies the event and payload; the execution party binds the registration source. A supplied payload must be a safe JSON object: an ordinary or null-prototype object with safe JSON values.
-
-Await `audit` before reporting operation success. When recording, the execution party acknowledges only after the entry is durably stored. Acknowledgement attests to recording, not to transmission, billing, or any other side effect. Some Services, such as [Chat](#chat-audit), also use request acknowledgement as a gate before external work. A rejected acknowledgement is a recording failure, not a rollback. A missing response does not prove there was no effect, and a missing measurement is not zero. A direct caller that deliberately opts out of retention can supply a no-op callback; that does not create durable evidence.
-
-Treat event names, field meanings, and measurement units as stable once written. Describe what was observed and when, including units for quantities. Evolve additively by default: add optional fields or new events and account for their absence in older records. Use a new field or event for a different meaning rather than reinterpreting existing evidence. An event description should make sense without access to the client or its live state.
+Audit entries are facts intended for durable storage, distinct from application logs, method calls, and user approvals. The Service supplies the event and any payload. A supplied payload must be a safe JSON object: an ordinary or null-prototype object with safe JSON values.
 
 ### Declare audit events
 
-Pass `audits` to `defineService` as an object keyed by the exact, nonblank event names. Each `AuditEvent` has a `description` and, for events with a payload, a draft-07 `payloadSchema`. Use a schema object that [projects](#operation-schemas) to a JSON object, or to a union of object shapes. With a schema, the payload is required, even if the schema permits `{}`. Omit `payloadSchema` for an event that carries no payload.
+Every Service definition has an `audits` object, independent of its operations. Key it by exact, nonblank event names. Each `AuditEvent` has a nonblank `description` and, for events with a payload, a draft-07 `payloadSchema`. Use a schema object that [projects](#operation-schemas) to a JSON object or a union of object shapes. With a schema, the payload is required, even if the schema permits `{}`. Omit `payloadSchema` for an event that carries no payload. Use `audits: {}` only when the Service emits no events; its callback then accepts no entries. A Service can emit audits without defining `summarizeAudit`.
 
 `defineService` uses the same event-discriminated union for the callback in `createClient` and the stream in `summarizeAudit`. Keep the declaration narrow when sharing it: use `as const satisfies AuditEvents`. Use `AuditEntryOf<typeof audits>` to name the union for separately typed producers or reducers. For example, if TypeScript needs an explicit factory signature alongside `operations`, annotate its audit parameter as `AuditCallback<AuditEntryOf<typeof audits>>` and supply the client return type.
 
@@ -94,33 +101,21 @@ const service = defineService({
 });
 ```
 
-The `audits` property is required; supply `audits: {}` only when the Service emits no events. Its callback then accepts no entries. A Service can emit audits without defining `summarizeAudit`.
+When explicitly typing a definition, use `Service<Client, typeof audits>` to retain the declaration and derive both callback types from it. `Service<Client>` describes a Service with no events and still requires `audits: {}`.
 
-Prefer inference from `defineService`. When explicitly typing a definition, use `Service<Client, typeof audits>` to retain the declaration and derive both callback types from it. `Service<Client>` describes a Service with no events and still requires `audits: {}`.
+The declaration describes facts and enables structural type checking. It does not by itself validate runtime values or historical records, change acknowledgement policy, or authorize exposing audit data or descriptions to a model. For Runner's checks, see [Service registration and audit sources](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources).
 
-The declaration describes facts and enables structural type checking. It does not validate runtime values or historical records, change recording or acknowledgement policy, or authorize exposing audit data or descriptions to a model. Runner applies its [Service audit validation rules](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources) at registration and recording, and checks inputs to result derivation against the current declarations. See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) for a read operation that waits for audit acknowledgement before returning.
+### Audit acknowledgement
 
-## How a Service is used
+The Service awaits `audit` before reporting operation success. When recording, the executor acknowledges an entry only after it is durably stored. Acknowledgement attests to recording, not to transmission, billing, or any other side effect. Some Services, such as [Chat](#chat-audit), also use request acknowledgement as a gate before external work. A rejected acknowledgement is a recording failure, not a rollback. A missing response does not prove there was no effect, and a missing measurement is not zero. A direct caller that deliberately opts out of retention can supply a no-op callback; that does not create durable evidence. See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) for an operation that waits for acknowledgement before returning.
 
-At a conceptual level, a Service client belongs to one of these scopes:
+### Schema evolution
 
-| Consumer scope | Client lifetime and caller |
-| --- | --- |
-| One programmatic run | One client is created for each run, then disposed when the run ends. The run's own code calls the client. |
-| One model tool call | Each admitted outer tool call gets one scope. Nested calls share that scope, and all clients are disposed when the call ends. The model drives these tools, so each write operation requires the user's approval. |
-| The conversation model | A model client is created on demand while the model is active. The execution party disposes it before waiting for a user's decision and creates a new client on demand when processing continues. The execution party calls the model. |
+Treat event names, field meanings, and measurement units as stable once written. Describe what was observed and when, including units for quantities. Evolve additively by default: add optional fields or new events and account for their absence in older records. Use a new field or event for a different meaning rather than reinterpreting existing evidence. An event description should make sense without access to the client or its live state.
 
-For a Service author, these lifetimes mean:
+### Pure summaries
 
-- Keep clients short-lived and assume that the same factory can be asked to create them repeatedly. Open resources on demand, release them in `[Symbol.asyncDispose]()`, and do not keep mutable state shared between clients. Omit the disposer for a resource-free client.
-- `[Symbol.asyncDispose]()` drains work that the client started, including awaiting acknowledgement of final audit entries for that work before returning. The factory cleans up any resource that it did not hand over to an acquired client. The execution party disposes an acquired client once for its scope and skips clients without a captured disposer.
-- Follow the [audit acknowledgement obligation](#service-audit) before reporting operation success.
-- A read operation may be called more than once. A write operation executes at most once for each approval; before approval, its arguments are validated against `inputSchema`, and each returned result is validated against `outputSchema`.
-- `summarizeAudit` receives the complete audit stream for its registration source after the run is terminal. Authors must derive the result only from that frozen stream.
-
-## Pure summaries
-
-A summary is a projection of the recorded facts. Rebuilding applies the current `summarizeAudit` logic to those facts; it does not rerun the Service, recover missing evidence, or promise to reproduce the original summary. A Service with no reducer has no summary key; a reducer receives an empty stream when its source has no entries. A zero count of observed records is not evidence that an unobserved effect or quantity was zero.
+A summary is a projection of the recorded facts. After a run is terminal, the executor supplies the complete frozen audit stream for each registration source with a `summarizeAudit` reducer, including an empty stream when that source has no entries. Rebuilding applies the current reducer to the recorded facts; it does not rerun the Service, recover missing evidence, or promise to reproduce the original summary. A zero count of observed records is not evidence that an unobserved effect or quantity was zero.
 
 A `summarizeAudit` author has these obligations:
 
@@ -140,4 +135,4 @@ The promise resolves to a `ChatResult`: `completed` carries ordered output items
 
 `ChatAuditEntry` is this contract's Service audit convention, not part of [Open Responses](OPEN-RESPONSES.md), which defines wire requests, responses, items, and streaming events. Each logical call uses a nonempty `callId`, unique within the turn; `chat.request` and `chat.response` for the same call share that ID. The response includes `status` and carries a safe `ChatError` only for `failed`, `refused`, or `incomplete`. Cancellation is recorded as `cancelled` and returns a `failed` result.
 
-Await the durable `chat.request` acknowledgement before starting provider work, and await the durable `chat.response` acknowledgement before delivering a `ChatResult`. Live completion requires both entries. Local rejection or pre-cancellation can leave only a non-completed response; a response recording failure or an interruption can leave only a request. Acknowledgements attest to recording, not transmission or billing.
+Under the [audit acknowledgement rules](#audit-acknowledgement), await `chat.request` acknowledgement before starting provider work and `chat.response` acknowledgement before delivering a `ChatResult`. Live completion requires both entries. Local rejection or pre-cancellation can leave only a non-completed response; a response recording failure or an interruption can leave only a request.
