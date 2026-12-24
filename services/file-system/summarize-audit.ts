@@ -36,16 +36,23 @@ export async function summarizeFileSystemAudit(entries: AsyncIterable<AuditEntry
     const { status, code, effects } = payload;
     valid(status === "completed" || (status === "failed" && isFileSystemErrorCode(code)));
     if (operation === "list") continue;
-    calls.set(callId, "responded");
+    let created = 0, uncertain = 0;
     if (operation === "createDirectory") {
       valid(isRecord(effects));
-      summary.created += pathCount(effects.created);
-      summary.uncertain += pathCount(effects.uncertain);
-    } else if (status === "completed") {
+      created = pathCount(effects.created);
+      uncertain = pathCount(effects.uncertain);
+    } else if (status === "failed" && code === "IO_FAILED") {
+      uncertain = 1;
+    }
+
+    // Runner allows repeated copies of the same response for a call.
+    if (calls.get(callId) === "responded") continue;
+    calls.set(callId, "responded");
+    summary.created += created;
+    summary.uncertain += uncertain;
+    if (status === "completed") {
       if (operation === "move") summary.moved++;
-      else summary.trashed++;
-    } else if (code === "IO_FAILED") {
-      summary.uncertain++;
+      if (operation === "delete") summary.trashed++;
     }
   }
   for (const state of calls.values()) if (state === "requested") summary.uncertain++;

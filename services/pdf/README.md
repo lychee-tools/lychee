@@ -78,7 +78,7 @@ Runner reports `{ created, uncertain }` under the Service's registration name. T
 - `created` counts confirmed PDFs in `effects.created` on both successful and failed write responses.
 - `uncertain` counts paths in write response `effects.uncertain` plus all requested destinations for write requests without a response for their `callId`.
 
-A write response counts even if its request is missing. `countPages` and `read` contribute nothing.
+Within one run or turn for one Service registration, repeated copies of a response with the same `callId` count once. A write response counts even if its request is missing. `countPages` and `read` contribute nothing.
 
 ## Verify
 
