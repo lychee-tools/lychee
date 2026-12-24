@@ -39,7 +39,7 @@ The host supplies `{ clientId, clientSecret, refreshToken }` for one Google acco
 | `search` | `{ query: string }` in Gmail query syntax | `GmailThreadSummary[]` with `threadId`, `messageCount`, `subjects`, `date`, and `snippet` |
 | `thread` | `{ threadId: string }` | `GmailMessage[]` with `messageId`, `threadId`, `subject`, `from`, `to`, `date`, and `text` |
 
-Both operations take a single closed data object. The client checks that strings are well-formed Unicode and that queries, identities, and bodies are nonblank, while preserving the query and IDs as supplied. The JSON Schemas for the request and result shapes are available on `service.operations` and at the package's public entry.
+Both operations take a single closed data object. The client checks that strings are well-formed Unicode and that queries, identities, and bodies are nonblank, while preserving the query and IDs as supplied. A `threadId` of `.` or `..` is invalid because URL parsing normalizes those path segments. The JSON Schemas for the request and result shapes are available on `service.operations` and at the package's public entry.
 
 ### Time limits
 

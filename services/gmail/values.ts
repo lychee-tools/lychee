@@ -30,6 +30,9 @@ export function nonempty(value: unknown): string {
 }
 export function optionalText(value: unknown): string { return value == null ? "" : text(value); }
 
+// WHATWG URLs normalize these path segments even when percent-encoded.
+export function isDotPathSegment(value: string): boolean { return value === "." || value === ".."; }
+
 /** Capture exactly one closed data object without running getters, proxies or conversion hooks. */
 export function requestArgument(operation: "search" | "thread", value: unknown, count: number): string {
   if (count !== 1 || !value || typeof value !== "object" || isProxy(value)
@@ -42,6 +45,7 @@ export function requestArgument(operation: "search" | "thread", value: unknown, 
   const captured = { [key]: descriptor.value };
   if (!requests[operation].Check(captured)) fail("INVALID_REQUEST");
   argument(descriptor.value, 1);
+  if (operation === "thread" && isDotPathSegment(descriptor.value)) fail("INVALID_REQUEST");
   return descriptor.value;
 }
 
