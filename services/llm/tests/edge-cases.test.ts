@@ -87,7 +87,7 @@ test("invalid adapter measurements do not override an admitted result or its oth
     { inputTokens: Number.MAX_SAFE_INTEGER, outputTokens: 1 },
   ]) {
     let saved!: LlmResponseRecord;
-    const result = await mockPiClient(preparation(async () => ({ ...success, tokenUsage, responseId: "fixture-response", model: "fixture-model" })), {
+    const result = await mockPiClient(preparation(async (): Promise<PiReply> => ({ ...success, tokenUsage, responseId: "fixture-response", model: "fixture-model" })), {
       audit: async ({ event, payload }) => { if (event === "llm.response") saved = payload; },
     }).generate(request());
     assert.deepEqual(result, success);
