@@ -3,7 +3,7 @@ import { startDeadline, type Deadline } from "./deadline.js";
 import { GmailError, fail } from "./errors.js";
 import { createRetryBudget, maxTransientRetries, retryHint, type RetryBudget } from "./retry.js";
 import type { GmailCredentials } from "./types.js";
-import { list, nonempty, record } from "./values.js";
+import { isDotPathSegment, list, nonempty, record } from "./values.js";
 
 const threadsUrl = "https://gmail.googleapis.com/gmail/v1/users/me/threads";
 const tokenUrl = "https://oauth2.googleapis.com/token";
@@ -96,8 +96,7 @@ export function createTransport(credentials: GmailCredentials): MailTransport {
     }
   }
   function getThread(id: string, backoff: RetryBudget, fields?: string, budget?: Deadline) {
-    // WHATWG URLs normalize dot segments even when percent-encoded.
-    if (id === "." || id === "..") fail("INVALID_REQUEST");
+    if (isDotPathSegment(id)) fail("INVALID_REQUEST");
     const url = new URL(`${threadsUrl}/${encodeURIComponent(id)}`);
     url.searchParams.set("format", "full");
     if (fields) url.searchParams.set("fields", fields);
@@ -112,7 +111,7 @@ export function createTransport(credentials: GmailCredentials): MailTransport {
       const source = record(await get(url, backoff, budget));
       const ids = list(source.threads === undefined ? [] : source.threads).map(value => {
         const id = nonempty(record(value).id);
-        if (id === "." || id === "..") fail("INVALID_RESPONSE");
+        if (isDotPathSegment(id)) fail("INVALID_RESPONSE");
         return id;
       });
       const threads: unknown[] = [];
