@@ -1,5 +1,23 @@
 # @lychee-tools/contract
 
+## 0.4.0
+
+### Minor Changes
+
+- 00a6477: Add optional `audits` declarations to `defineService`. Derive event-discriminated audit entry types from payload JSON Schemas so a Service's client and summary use the same contract. Definitions without a declaration retain their existing audit types. Document acknowledgement, stable persisted evidence, and rebuilding summaries from recorded facts.
+- cf95db1: Breaking (pre-1.0): Every Service definition must include an `audits` map. Declare each emitted event and its payload schema, or use `audits: {}` only if the Service emits no events. Let `defineService` infer the declaration, or replace explicit `Service<Client, Entry>` annotations with `Service<Client, typeof audits>`. Use `AuditEntryOf<typeof audits>` for standalone producer or reducer types.
+  
+  Upgrade these packages together with `@lychee-tools/contract@^0.4.0` to satisfy the new peer floor. Migrate custom Services registered with Runner as above; existing persisted records, acknowledgement, and summary behavior are unchanged.
+
+### Patch Changes
+
+- c89a79c: Clarify shared Service, Operation, audit, and summary obligations separately from Runner execution and storage rules and LLM adapter behavior. This documentation change does not change runtime behavior.
+- 46f3f7b: Fix links to repository documentation and test sources in the published package guides. Document installation with the Contract peer for Runner and the affected Services, including how to rebuild Runner's native file-lock binding after npm 12 approval.
+- 59eb55a: Clarify when Service authors retain business audit evidence rather than trace calls, and link the built-in Service guides to the shared rule. Clock still emits no audit events; callers retain the time values they actually use when needed to explain a decision. No runtime behavior or record format changes.
+- 3129fa1: Runner validates Service audit declarations at registration and checks each event and payload against its source before recording or acknowledging it. Conversation still enforces the primary Chat protocol separately. Result derivation uses the current declarations; raw record readers and subscriptions remain independent of registrations.
+  
+  For standalone Job or Conversation rebuilds, add `audits` to each registered source, including retired sources and sources without a reducer. Keep declarations aligned with the facts being rebuilt; incompatible pre-stable history is rejected without replacing the affected result collection. The Service contract now links to these Runner validation rules.
+
 ## 0.3.0
 
 ### Minor Changes

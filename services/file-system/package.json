@@ -1,6 +1,6 @@
 {
   "name": "@lychee-tools/service-file-system",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A Lychee Service for listing, moving, and trashing items under a host-selected directory on macOS and Linux.",
   "keywords": ["lychee", "service", "file-system", "macos"],
   "license": "Apache-2.0",
@@ -34,10 +34,10 @@
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
   },
   "peerDependencies": {
-    "@lychee-tools/contract": "^0.3.0"
+    "@lychee-tools/contract": "^0.4.0"
   },
   "devDependencies": {
-    "@lychee-tools/contract": "^0.3.0",
+    "@lychee-tools/contract": "^0.4.0",
     "typebox": "1.4.10"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@lychee-tools/service-llm",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lychee Services for structured LLM generation, public web search, and tool-enabled chat with OpenAI Codex.",
   "keywords": ["lychee", "service", "llm", "chat", "codex"],
   "license": "Apache-2.0",
@@ -41,10 +41,10 @@
     "typebox": "^1.4.10"
   },
   "peerDependencies": {
-    "@lychee-tools/contract": "^0.3.0"
+    "@lychee-tools/contract": "^0.4.0"
   },
   "devDependencies": {
-    "@lychee-tools/contract": "^0.3.0",
+    "@lychee-tools/contract": "^0.4.0",
     "typescript": "6.0.3"
   }
 }
