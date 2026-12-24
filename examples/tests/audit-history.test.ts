@@ -32,7 +32,17 @@ test("current reducers rebuild results from pre-declaration Counter and Stock re
   }
 });
 
-test("inventory audits preserve direct-call rows and acknowledgement failures", async () => {
+test("inventory contracts allow fractional quantities", () => {
+  const source = createStockSource(new Map());
+  const sink = createStockSink();
+  assert.equal(source.operations.read.outputSchema.type, "number");
+  assert.equal(sink.operations.save.inputSchema.properties.quantity.type, "number");
+  assert.equal(source.audits["stock.read"].payloadSchema.properties.quantity.type, "number");
+  assert.equal(sink.audits["stock.saved"].payloadSchema.properties.quantity.type, "number");
+  assert.equal(sink.audits["stock.saved"].payloadSchema.additionalProperties, false);
+});
+
+test("inventory audits project stock facts and a failed save acknowledgement does not roll back the append", async () => {
   const sourceAudits: unknown[] = [];
   const source = await createStockSource(new Map([["bulk", 1.5]])).createClient(async entry => { sourceAudits.push(entry); });
   await assert.rejects(source.read({ sku: "unknown" }), /Unknown SKU/);
@@ -46,7 +56,7 @@ test("inventory audits preserve direct-call rows and acknowledgement failures", 
     if (savedAudits.length === 1) throw failure;
   });
   const row = { sku: "bulk", quantity: 1.5, bin: "A" };
-  await assert.rejects(sink.save(row), failure);
-  assert.deepEqual(savedAudits, [{ event: "stock.saved", payload: row }]);
-  assert.equal(await sink.save({ sku: "another", quantity: 1 }), 2); // A failed ACK did not roll back the append.
+  await assert.rejects(sink.save(row), error => error === failure);
+  assert.deepEqual(savedAudits, [{ event: "stock.saved", payload: { sku: "bulk", quantity: 1.5 } }]);
+  assert.equal(await sink.save({ sku: "another", quantity: 1 }), 2);
 });
