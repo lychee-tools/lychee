@@ -264,7 +264,7 @@ Entries whose `service` is the [primary model's registration key](README.md#serv
 | `chat.response`, with `status` of `completed` or `cancelled` | `callId`, `status`, without `error` |
 | `chat.response`, with `status` of `failed`, `refused`, or `incomplete` | `callId`, `status`, `error` (a closed object with nonblank strings `code` and `message`) |
 
-`chat` events must contain `payload`. The `chat` source may use only the events in the table. Extra payload fields must be preserved as is and are interpreted by the source's summary function. Response audit stores only status and metering. Text, reasoning, and tool proposal records are then stored in native response order. A rejected or invalid response does not produce projection records for its batch. Audit records do not constitute tool approval.
+`chat` events must contain `payload`. The `chat` source may use only the events in the table. The table defines the minimum payload protocol for storage; readers must preserve extra payload fields as written. Their meaning is defined by the registered Service. Assistant text, reasoning, and tool proposals are stored as separate projection records in native response order. A rejected or invalid response does not produce projection records for its batch. Audit records do not constitute tool approval.
 
 ## Result files
 

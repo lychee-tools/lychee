@@ -4,7 +4,7 @@ A Job defines a task that can be called repeatedly. The definition specifies wha
 
 ## Job definition
 
-`jobId` is a stable slug of at most 128 characters matching `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`. Runs with the same ID share a history group. `execute(clients, logger)` returns `Promise<void>` and waits for any work it starts before returning. Runner injects `clients` by registration name. The Job calls a client with `await clients.<source>.<operation>({ ... })` and leaves Service client construction and disposal to Runner. Use the asynchronous `logger` to persist logs. See the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-and-operation) for the Service shape and [Runner](README.md#service-registration-and-audit-sources) for registration.
+`jobId` is a stable slug of at most 128 characters matching `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`. Runs with the same ID share a history group. `execute(clients, logger)` returns `Promise<void>` and waits for any work it starts before returning. Runner injects `clients` by registration name. The Job calls a client with `await clients.<source>.<operation>({ ... })` and leaves Service client construction and disposal to Runner. Use the asynchronous `logger` to persist logs. See the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-and-client) for the Service shape and [Runner](README.md#service-registration-and-audit-sources) for registration.
 
 ### Define a Job
 
@@ -40,7 +40,7 @@ export declare function createJobRunner<const TServices extends ServiceDefinitio
 
 ### Per-run dependency binding
 
-Only after `run(job)` durably accepts the run and writes `job.start` does Runner create clients for the run in [registration order](README.md#service-registration-and-audit-sources). It calls `execute(clients, logger)` at most once per run. If any client fails to be created, business execution does not start. Factories clean up resources they did not hand over to Runner.
+Only after `run(job)` durably accepts the run and writes `job.start` does Runner create clients for the run in [registration order](README.md#service-registration-and-audit-sources). It calls `execute(clients, logger)` at most once per run. If any client fails to be created, business execution does not start.
 
 See [Job run finalization](README.md#job-run) for the order of disposal, audit closure, and recording `job.end`. Disposal or recording faults affect the final run status, and external side effects that already occurred are not rolled back. `run(job)` waits for run finalization and [result publication](RECORDS.md#persist-terminal-state-before-deriving-results).
 
