@@ -52,7 +52,19 @@ type Request = SchemaValue<typeof inputSchema>; // { name: string; loud?: boolea
 
 ## Service audit
 
-Audit entries are facts intended for durable storage, distinct from application logs, method calls, and user approvals. The Service supplies the event and any payload. A supplied payload must be a safe JSON object: an ordinary or null-prototype object with safe JSON values.
+Audit selectively preserves durable business evidence. It is not a complete trace of Service calls, a diagnostic log, or a record of user approvals. The Service supplies the event and any payload. A supplied payload must be a safe JSON object: an ordinary or null-prototype object with safe JSON values.
+
+### Choose evidence to retain
+
+As a Service author:
+
+- Record the durable effects of the main business action. Also record evidence of writes that may have partially taken effect or whose outcome is uncertain, even when the call fails. Distinguish confirmed effects from possible effects.
+- Record observed resource consumption that needs to be accounted for, even on a failed call.
+- Retain the evidence needed to trace external access where traceability matters. Preserve the necessary evidence of observations that affect a decision and cannot be retrieved again as observed. Leave that decision evidence to the caller if only it knows which value mattered: when needed and not already captured in durable records, the caller records the value actually used and the decision it informed.
+
+Choose the minimum facts sufficient for each logical business action. Pure computation usually needs no audit, and facts already adequately preserved in other records need not be copied. An operation's `read` or `write` kind does not decide what to retain, and internal attempts need separate entries only when they add necessary evidence. Missing evidence does not establish that an action did not happen or that consumption was zero.
+
+This rule governs what authors retain; it does not require the executor to trace every operation. Follow any protocol-specific requirements, such as [Chat audit](#chat-audit), and the [acknowledgement rules](#audit-acknowledgement).
 
 ### Declare audit events
 
@@ -105,7 +117,7 @@ The declaration describes facts and enables structural type checking. It does no
 
 ### Audit acknowledgement
 
-The Service awaits `audit` before reporting operation success. When recording, the executor acknowledges an entry only after it is durably stored. Acknowledgement attests to recording, not to transmission, billing, or any other side effect. Some Services, such as [Chat](#chat-audit), also use request acknowledgement as a gate before external work. A rejected acknowledgement is a recording failure, not a rollback. A missing response does not prove there was no effect, and a missing measurement is not zero. A direct caller that deliberately opts out of retention can supply a no-op callback; that does not create durable evidence. See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) for an operation that waits for acknowledgement before returning.
+The Service awaits `audit` before reporting operation success. When recording, the executor acknowledges an entry only after it is durably stored. Acknowledgement attests to recording, not to transmission, billing, or any other side effect. Some Services, such as [Chat](#chat-audit), also use request acknowledgement as a gate before external work. A rejected acknowledgement is a recording failure, not a rollback. A direct caller that deliberately opts out of retention can supply a no-op callback; that does not create durable evidence. See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) for an operation that waits for acknowledgement before returning.
 
 ### Schema evolution
 

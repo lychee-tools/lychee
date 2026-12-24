@@ -50,7 +50,7 @@ Both clients use the same disposal contract. `[Symbol.asyncDispose]()` rejects n
 
 ## Audit
 
-Both Service definitions expose read-only [audit declarations](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#declare-audit-events) describing the records these clients emit.
+Both Service definitions follow the [Service audit contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit) and expose read-only [audit declarations](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#declare-audit-events) describing the records these clients emit.
 
 The clients pass independent snapshots to the audit callback. After admission, the client records the intended request and waits for acknowledgement before resolving credentials or starting transport. Each call emits at most one response record and waits for acknowledgement before delivering the result. Follow the [Service contract's acknowledgement rules](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#audit-acknowledgement) when supplying the callback directly.
 

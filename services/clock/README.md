@@ -43,7 +43,7 @@ The single read operation `now({})` accepts a closed, empty object and samples t
 
 All six fields are strings. The JSON Schemas are available on `operations.now`.
 
-The operation has no network, file, or write effects. The Service declares `audits: {}` because it emits no audit records. It provides no summary.
+The operation has no network, file, or write effects. Under the [Service audit contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit), Clock declares `audits: {}` and provides no summary. When a decision needs time evidence, retain the Clock value actually used and the decision it informed, such as the local date chosen for an archive. A record's write timestamp is not that value, and new Conversation turns do not automatically record a `turn.start.time` snapshot.
 
 ## Verify
 

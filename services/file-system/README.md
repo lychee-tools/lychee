@@ -7,7 +7,7 @@ Build AI apps fast from plug-and-play services.
 
 # File System Service (`@lychee-tools/service-file-system`)
 
-Give a Lychee job or conversation access to one local directory on **macOS and Linux, using Node.js 24 or later**. The [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) governs client scope and audit acknowledgements. Runner exposes `list` to read-only CodeMode; model calls to `createDirectory`, `delete`, and `move` require [approval](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#write-tools-and-user-approval). Programmatic clients are trusted callers.
+Give a Lychee job or conversation access to one local directory on **macOS and Linux, using Node.js 24 or later**. See the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) for client scope and [Service audit](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit) for evidence and acknowledgements. Runner exposes `list` to read-only CodeMode; model calls to `createDirectory`, `delete`, and `move` require [approval](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#write-tools-and-user-approval). Programmatic clients are trusted callers.
 
 ## Installation
 
