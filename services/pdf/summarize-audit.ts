@@ -50,10 +50,13 @@ export async function summarizePdfAudit(entries: AsyncIterable<AuditEntry>): Pro
     const { status, code, effects } = payload;
     valid(status === "completed" || (status === "failed" && isPdfErrorCode(code)));
     if (read) continue;
-    pendingDestinations.set(callId, 0);
     valid(isRecord(effects) && Array.isArray(effects.created) && Array.isArray(effects.uncertain));
     for (const output of effects.created) valid(isRecord(output) && isNonemptyString(output.path) && isNonemptyString(output.ctime));
     for (const path of effects.uncertain) valid(isNonemptyString(path));
+
+    // A zero entry means this call's response already contributed its effects.
+    if (pendingDestinations.get(callId) === 0) continue;
+    pendingDestinations.set(callId, 0);
     summary.created += effects.created.length;
     summary.uncertain += effects.uncertain.length;
   }

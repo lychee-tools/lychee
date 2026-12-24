@@ -84,7 +84,7 @@ Runner reports `{ created, moved, trashed, uncertain }` under the Service's regi
 - `moved` and `trashed` count completed `move` and `delete` responses, respectively.
 - `uncertain` counts paths in `createDirectory` response `effects.uncertain`, failed `move` and `delete` responses with `IO_FAILED`, and one for each write request without a response for its `callId`.
 
-A response counts even if its request is missing. `list` contributes nothing.
+Within one run or turn for one Service registration, repeated copies of a response with the same `callId` count once. A response counts even if its request is missing. `list` contributes nothing.
 
 ## Boundaries
 

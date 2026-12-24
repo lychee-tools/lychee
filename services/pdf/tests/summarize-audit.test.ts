@@ -54,6 +54,24 @@ test("PDF audit summary counts frozen write effects and unmatched destinations i
   assert.deepEqual(result, { created: 2, uncertain: 6 });
 });
 
+test("PDF audit summary counts replayed responses once per call", async () => {
+  const effects = { created: [{ path: "out.pdf", ctime }], uncertain: [] };
+  const extract = response({ callId: "extract", operation: "extract", status: "completed", effects });
+  const partial = response({
+    callId: "partial", operation: "split", status: "failed", code: "IO_FAILED",
+    effects: { created: [{ path: "one.pdf", ctime }], uncertain: ["two.pdf"] },
+  });
+  const missing = request({ callId: "missing", operation: "split", request: { source, parts } });
+  const records = [
+    extract, partial, missing,
+    request({ callId: "extract", operation: "extract", request: { source, destination: "out.pdf", pages: "1" } }),
+    ...[extract, partial, missing].map(entry => structuredClone(entry)),
+    response({ callId: "another-extract", operation: "extract", status: "completed", effects }),
+  ];
+  assert.ok(records.every(compileAuditSchemas(createPdfService(tmpdir()).audits)));
+  assert.deepEqual(await summarizePdfAudit(stream(...records)), { created: 3, uncertain: 3 });
+});
+
 test("PDF audit schemas require operation-specific evidence and reject unrelated fields", () => {
   const conforms = compileAuditSchemas(createPdfService(tmpdir()).audits);
   for (const entry of [

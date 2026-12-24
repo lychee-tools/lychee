@@ -56,6 +56,25 @@ test("File System audit summary counts frozen write effects, including one-sided
   assert.deepEqual(result, { created: 3, moved: 1, trashed: 1, uncertain: 6 });
 });
 
+test("File System audit summary counts replayed responses once per call", async () => {
+  const move = response({ callId: "move", operation: "move", status: "completed", ctime });
+  const trash = response({ callId: "trash", operation: "delete", status: "completed" });
+  const unconfirmed = response({ callId: "unconfirmed", operation: "move", status: "failed", code: "IO_FAILED" });
+  const partial = response({
+    callId: "partial", operation: "createDirectory", status: "failed", code: "IO_FAILED",
+    effects: { created: ["a"], uncertain: ["a/b"] },
+  });
+  const missing = request({ callId: "missing", operation: "move", path: "old", ctime, destination: "new" });
+  const records = [
+    move, trash, unconfirmed, partial, missing,
+    request({ callId: "move", operation: "move", path: "old", ctime, destination: "new" }),
+    ...[move, trash, unconfirmed, partial, missing].map(entry => structuredClone(entry)),
+    response({ callId: "another-move", operation: "move", status: "completed", ctime }),
+  ];
+  assert.ok(records.every(compileAuditSchemas(createFileSystemService(tmpdir()).audits)));
+  assert.deepEqual(await summarizeFileSystemAudit(stream(...records)), { created: 1, moved: 2, trashed: 1, uncertain: 3 });
+});
+
 test("File System audit schemas require operation-specific evidence and reject unrelated fields", () => {
   const conforms = compileAuditSchemas(createFileSystemService(tmpdir()).audits);
   for (const entry of [
