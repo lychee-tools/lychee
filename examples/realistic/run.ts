@@ -4,7 +4,7 @@ import { createJobRunner, RunnerError, type ClientsOf, type Job } from "@lychee-
 import { createStockSink, createStockSource } from "./services.ts";
 
 const services = {
-  source: createStockSource(new Map([["notebook", 3], ["pencil", -1]])),
+  source: createStockSource(new Map([["notebook", 3.5], ["pencil", -1]])),
   sink: createStockSink(),
 };
 
@@ -19,7 +19,9 @@ function syncStock(sku: string): Job<ClientsOf<typeof services>> {
         throw new Error("Cannot sync negative stock");
       }
       if (quantity < 5) await logger.warning("Low stock", { sku, quantity });
-      const row = await sink.save({ sku, quantity });
+      // The run-local row carries a bin, but the durable audit records only SKU and quantity.
+      const stock = { sku, quantity, bin: "A" };
+      const row = await sink.save(stock);
       await logger.info("Stock saved", { sku, row });
     },
   };
@@ -33,7 +35,7 @@ async function runExample(recordDirectory: string) {
   const completed = await runner.run(syncStock("notebook"));
   assert.equal(completed.status, "completed");
   assert.equal(completed.summary.source.reads, 1);
-  assert.deepEqual({ ...completed.summary.sink }, { saved: 1, units: 3 });
+  assert.deepEqual({ ...completed.summary.sink }, { saved: 1, units: 3.5 });
   assert.deepEqual({ ...completed.logCounts }, { info: 2, warning: 1, error: 0 });
 
   // An exception from execute is a published failure, not a rejected run() promise.
@@ -52,8 +54,8 @@ async function runExample(recordDirectory: string) {
 
   for (const [runId, expected] of [
     [completed.runId, [
-      { service: "source", event: "stock.read", payload: { sku: "notebook", quantity: 3 } },
-      { service: "sink", event: "stock.saved", payload: { sku: "notebook", quantity: 3 } },
+      { service: "source", event: "stock.read", payload: { sku: "notebook", quantity: 3.5 } },
+      { service: "sink", event: "stock.saved", payload: { sku: "notebook", quantity: 3.5 } },
     ]],
     [failed.runId, [
       { service: "source", event: "stock.read", payload: { sku: "pencil", quantity: -1 } },
