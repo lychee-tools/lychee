@@ -1,5 +1,28 @@
 # @lychee-tools/runner
 
+## 0.5.0
+
+### Minor Changes
+
+- cf95db1: Breaking (pre-1.0): Every Service definition must include an `audits` map. Declare each emitted event and its payload schema, or use `audits: {}` only if the Service emits no events. Let `defineService` infer the declaration, or replace explicit `Service<Client, Entry>` annotations with `Service<Client, typeof audits>`. Use `AuditEntryOf<typeof audits>` for standalone producer or reducer types.
+  
+  Upgrade these packages together with `@lychee-tools/contract@^0.4.0` to satisfy the new peer floor. Migrate custom Services registered with Runner as above; existing persisted records, acknowledgement, and summary behavior are unchanged.
+- 3129fa1: Runner validates Service audit declarations at registration and checks each event and payload against its source before recording or acknowledging it. Conversation still enforces the primary Chat protocol separately. Result derivation uses the current declarations; raw record readers and subscriptions remain independent of registrations.
+  
+  For standalone Job or Conversation rebuilds, add `audits` to each registered source, including retired sources and sources without a reducer. Keep declarations aligned with the facts being rebuilt; incompatible pre-stable history is rejected without replacing the affected result collection. The Service contract now links to these Runner validation rules.
+
+### Patch Changes
+
+- c89a79c: Clarify shared Service, Operation, audit, and summary obligations separately from Runner execution and storage rules and LLM adapter behavior. This documentation change does not change runtime behavior.
+- 46f3f7b: Fix links to repository documentation and test sources in the published package guides. Document installation with the Contract peer for Runner and the affected Services, including how to rebuild Runner's native file-lock binding after npm 12 approval.
+- Updated dependencies [c89a79c]
+- Updated dependencies [00a6477]
+- Updated dependencies [46f3f7b]
+- Updated dependencies [cf95db1]
+- Updated dependencies [59eb55a]
+- Updated dependencies [3129fa1]
+  - @lychee-tools/contract@0.4.0
+
 ## 0.4.0
 
 ### Minor Changes
