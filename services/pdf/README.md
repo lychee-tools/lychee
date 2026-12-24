@@ -65,7 +65,7 @@ Sources are **never removed**. Use the [File System Service](https://github.com/
 
 Write responses include `effects: { created, uncertain }`. `effects.created` contains confirmed output references (`{ path, ctime }`); `effects.uncertain` names outputs with an unconfirmed publication attempt. Programmatic clients can check `error instanceof PdfError` and read `error.effects`, a deeply frozen snapshot when evidence is available. The response audit's `effects` is the persisted record. To identify other destinations, compare the request with both lists; this does not establish that a name is unused. Missing evidence does not prove no effects.
 
-Each validated request emits `pdf.request` before I/O and `pdf.response` afterwards, paired by `callId`. Both acknowledgements are awaited. Audit keeps relative requests, status, error codes, and compact metadata or write evidence, never absolute paths, raw platform errors, PDF contents, or base64. An unacknowledged response does not undo an already published output.
+For its [audit evidence](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit), the Service emits `pdf.request` before I/O and `pdf.response` afterwards for each validated call, paired by `callId`. Both acknowledgements are awaited. Audit keeps relative requests, status, error codes, and compact metadata or write evidence, never absolute paths, raw platform errors, PDF contents, or base64. An unacknowledged response does not undo an already published output.
 
 The Service's `audits` exposes the request and response payload schemas for these records. The schemas describe what is recorded, separate from operation validation and acknowledgement; the exported summary also accepts raw audit streams.
 

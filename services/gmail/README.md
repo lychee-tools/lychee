@@ -78,7 +78,7 @@ Invalid construction arguments throw synchronously. Operation errors reject the 
 
 For direct use, call `await service.createClient(audit)` and dispose of the client when done. With [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources), Runner supplies the callback and manages disposal.
 
-The events are declared on `service.audits` using the exported `gmailRequestRecordSchema` and `gmailResponseRecordSchema`. The declaration describes the existing records; it does not validate records or add a summary.
+For its [audit evidence](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit), the Service declares events on `service.audits` using the exported `gmailRequestRecordSchema` and `gmailResponseRecordSchema`. The declaration describes the existing records; it does not validate records or add a summary.
 
 | Event | Recorded fact |
 | --- | --- |
