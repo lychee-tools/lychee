@@ -11,8 +11,6 @@ A **Service** is an execution capability supplied to an executor. It defines how
 
 Install with `npm install @lychee-tools/contract`. The browser-safe entry exports the Service and Operation types, `defineService`, JSON Schema types, audit helpers, and the [chat model contract](#chat-model-service). Contract has no dependencies or peers. The consuming project's tsconfig `lib` must include `esnext` or `esnext.disposable` for `AsyncDisposable` and `Symbol.asyncDispose`. The package ships ESM and TypeScript declarations for browsers and Node.js 24 or later.
 
-<a name="service-and-operation"></a>
-
 ## Service and Client
 
 A Service has a nonempty description and a factory `createClient(audit)` that returns a client object asynchronously. A client may provide `[Symbol.asyncDispose]()` with the standard asynchronous-disposable signature. Use ordinary or null-prototype objects with own enumerable data properties for definitions and string-keyed client methods. The disposer must be an own data property but need not be enumerable. Symbol lifecycle accessors and inherited disposers are invalid; other symbol client members are unsupported.
