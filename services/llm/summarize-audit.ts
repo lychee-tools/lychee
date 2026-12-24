@@ -1,13 +1,8 @@
 /** Pure metering of captured, owner-selected audit facts. No client or business payload validation. */
 import type { LlmAuditEntry, LlmMetadata } from "./types.ts";
-import type { SchemaValue } from "@lychee-tools/contract";
-import { Type } from "typebox";
-import { Compile } from "typebox/compile";
 import type { LlmChatAuditEntry } from "./chat/types.ts";
 import { LlmCallError } from "./errors.ts";
-import { checkChatTokenUsage, LlmUsageAccumulator, tokenUsageSchema, usageIssue, type LlmUsageTotals } from "./usage.ts";
-
-const tokenUsageValidator = Compile(Type.Unsafe<SchemaValue<typeof tokenUsageSchema>>(tokenUsageSchema));
+import { validTokenUsage, validWebSearchUsage, LlmUsageAccumulator, type LlmUsageTotals } from "./usage.ts";
 
 /** Shared by Job summaries and Conversation auxiliary metering; one-sided or unordered facts are allowed. */
 export class LlmAuditUsageAccumulator {
@@ -18,8 +13,8 @@ export class LlmAuditUsageAccumulator {
   observe({ event, payload }: LlmAuditEntry): void {
     if (event !== "llm.request" && event !== "llm.response") return;
     const { operation, metadata }: { operation: string; metadata?: LlmMetadata } = payload;
-    const issue = usageIssue(operation, metadata);
-    if (issue) throw new TypeError(issue);
+    if (metadata?.tokenUsage !== undefined && !validTokenUsage(metadata.tokenUsage)) throw new TypeError("Invalid model token usage.");
+    if (metadata?.webSearchUsage !== undefined && !validWebSearchUsage(operation, metadata.webSearchUsage)) throw new TypeError("Invalid model search usage.");
     this.usage.observe(event === "llm.request" ? "request" : "response", payload);
   }
   total(): LlmUsageTotals { return this.usage.total(); }
@@ -38,7 +33,7 @@ export class ChatAuditAccumulator {
     if (entry.event === "chat.request") this.usage.observe("request", { callId, operation: "chat" });
     else if (entry.event === "chat.response") {
       const { tokenUsage } = entry.payload;
-      if (tokenUsage !== undefined && (!tokenUsageValidator.Check(tokenUsage) || !checkChatTokenUsage(tokenUsage))) {
+      if (tokenUsage !== undefined && !validTokenUsage(tokenUsage)) {
         throw new LlmCallError("INVALID_OUTPUT", "Invalid Responses chat data.");
       }
       this.usage.observe("response", { callId, operation: "chat", metadata: { tokenUsage } });

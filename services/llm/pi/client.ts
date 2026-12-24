@@ -6,11 +6,12 @@ import type { StructuredCall, PreparedRequest, PreparedChat, PiReply, ChatObserv
 import { textFormat, parseOutput } from "./structured-output.ts";
 import { runSearch } from "./codex-search.ts";
 import { isRecord } from "./search-response.ts";
-import { createResponsesUsageObserver, observingUsageFetch } from "./usage.ts";
+import { createResponsesUsageObserver, observingUsageFetch, isUsageTerminalEvent } from "./usage.ts";
 import type { ModelSettings } from "./settings.ts";
 import { openCodexResponse } from "./codex-http.ts";
 import { stringifyChatJson } from "../chat/json.ts";
 import { decodeResponse } from "./chat-response.ts";
+import { protectStructuredReply } from "./response-safety.ts";
 import type { JsonObject } from "../types.ts";
 
 /** Concrete SDK initialization boundary; loading the module/client itself performs no credential IO. */
@@ -91,7 +92,9 @@ export class PiClient {
       timeoutReply: captured.operation === "search" ? () => partialWebSearchUsage ? { status: "failed", error: publicError("TIMEOUT"),
         provider: settings.provider, model: settings.model, webSearchUsage: partialWebSearchUsage } : undefined : undefined,
       send: async ({ signal, timeoutMs }): Promise<PiReply> => {
-        let phase = "initialization", httpStatus: number | undefined;
+        let phase = "initialization", httpStatus: number | undefined, bearer: string | undefined;
+        const redact = (value: string) => bearer ? value.replaceAll(bearer, "[REDACTED]") : value;
+        const finish = (reply: PiReply) => bearer ? protectStructuredReply(reply, redact) : reply;
         try {
           if (!this.loaded) {
             const selection = await this.observe(() => this.load(signal, settings, this.observe, this.credentials));
@@ -116,7 +119,17 @@ export class PiClient {
           // The SDK maps Pi levels itself for generate. Search/chat use the resolved native effort.
           const reasoningEffort = settings.thinking === "off" ? "none" : settings.thinking;
           const observedUsage = createResponsesUsageObserver();
-          const result = await this.loaded.runtime.complete(this.loaded.model, context, { transport, maxRetries, toolChoice, reasoningEffort, reasoningSummary, timeoutMs, signal, fetch: observingUsageFetch(this.fetcher, observedUsage),
+          const fetcher: typeof fetch = (input, init) => {
+            const authorization = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get("authorization");
+            if (authorization?.startsWith("Bearer ")) bearer = authorization.slice("Bearer ".length);
+            return this.fetcher(input, init);
+          };
+          const result = await this.loaded.runtime.complete(this.loaded.model, context, { transport, maxRetries, toolChoice, reasoningEffort, reasoningSummary, timeoutMs, signal, fetch: observingUsageFetch(fetcher, observedUsage),
+            // Usage is captured independently from the raw SSE. Keep optional provider
+            // accounting data out of the SDK's business parser (which coerces counters).
+            onProviderStreamEvent: event => {
+              if (isRecord(event) && isUsageTerminalEvent(event.type) && isRecord(event.response)) delete event.response.usage;
+            },
             onPayload: payload => {
               if (!isRecord(payload)) throw new LlmCallError("TRANSPORT", "Expected a Responses request object.");
               const input = typeof request.input === "string" ? payload : pdfPayload(payload, request.input);
@@ -131,18 +144,18 @@ export class PiClient {
             ...(result.rawStopReason === undefined ? {} : { rawStopReason: result.rawStopReason }),
             ...(result.errorMessage === undefined ? {} : { error: result.errorMessage }), content: recordContent(result) };
           const reply = { ...meta, diagnostics };
-          if (result.rawStopReason === "incomplete.content_filter" || result.rawStopReason === "refused") return { ...reply, status: "refused", error: publicError("REFUSED") };
-          if (["length", "pending", "deferred"].includes(result.stopReason)) return { ...reply, status: "incomplete", error: publicError("INCOMPLETE") };
-          if (result.stopReason === "aborted") return { ...reply, status: "failed", error: publicError(signal.aborted ? "TIMEOUT" : "TRANSPORT") };
-          if (result.stopReason === "error") return { ...reply, status: "failed", error: publicError(failureCode(undefined, httpStatus)) };
-          if (result.stopReason !== "stop" || result.content.some(block => block.type === "toolCall")) return { ...reply, status: "failed", error: publicError("INVALID_OUTPUT") };
+          if (result.rawStopReason === "incomplete.content_filter" || result.rawStopReason === "refused") return finish({ ...reply, status: "refused", error: publicError("REFUSED") });
+          if (["length", "pending", "deferred"].includes(result.stopReason)) return finish({ ...reply, status: "incomplete", error: publicError("INCOMPLETE") });
+          if (result.stopReason === "aborted") return finish({ ...reply, status: "failed", error: publicError(signal.aborted ? "TIMEOUT" : "TRANSPORT") });
+          if (result.stopReason === "error") return finish({ ...reply, status: "failed", error: publicError(failureCode(undefined, httpStatus)) });
+          if (result.stopReason !== "stop" || result.content.some(block => block.type === "toolCall")) return finish({ ...reply, status: "failed", error: publicError("INVALID_OUTPUT") });
           const answer = result.content.filter(block => block.type === "text").at(-1);
-          try { return { ...reply, status: "completed", output: parseOutput(answer?.text ?? "") }; }
-          catch { return { ...reply, status: "failed", error: publicError("INVALID_OUTPUT") }; }
+          try { return finish({ ...reply, status: "completed", output: parseOutput(answer?.text ?? "") }); }
+          catch { return finish({ ...reply, status: "failed", error: publicError("INVALID_OUTPUT") }); }
         } catch (error) {
           const code = signal.aborted ? "TIMEOUT" : error instanceof LlmCallError ? error.code : failureCode(error, httpStatus);
-          return { status: "failed", error: publicError(code), provider: settings.provider, model: settings.model,
-            diagnostics: { phase, ...(httpStatus === undefined ? {} : { httpStatus }), error: errorDetails(error) } };
+          return finish({ status: "failed", error: publicError(code), provider: settings.provider, model: settings.model,
+            diagnostics: { phase, ...(httpStatus === undefined ? {} : { httpStatus }), error: errorDetails(error) } });
         }
       },
     };

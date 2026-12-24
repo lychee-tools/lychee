@@ -57,6 +57,40 @@ test("an upstream HTTP error echoing the bearer token cannot leak it into audit 
   assert.equal(JSON.stringify(saved).includes(fixtureToken), false);
 });
 
+test("malformed generation usage cannot interrupt SDK business parsing", async t => {
+  const http = await mockLlmHttp(t, () => {
+    const item = { type: "message", role: "assistant", status: "completed", id: "msg_fixture",
+      content: [{ type: "output_text", text: '{"label":"original"}', annotations: [] }] };
+    return sse({ type: "response.output_item.done", output_index: 0, item },
+      { type: "response.completed", response: { id: "response_fixture", status: "completed", output: [item],
+        usage: { input_tokens: { toString: null, valueOf: null }, output_tokens: 1 } } });
+  });
+  let saved!: LlmResponseRecord;
+  await using client = await createLlmService({ credentials: http.credentials,
+    model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async ({ event, payload }) => {
+      if (event === "llm.response") saved = payload;
+    });
+  assert.deepEqual(await client.generate(generate), { status: "completed", output: { label: "original" } });
+  assert.equal(saved.metadata.responseId, "response_fixture");
+  assert.equal(saved.metadata.tokenUsage, undefined);
+  assert.equal((saved.diagnostics?.tokenUsageObservationError as { code?: string })?.code, "TRANSPORT");
+});
+
+test("generation rejects an echoed credential rather than delivering or auditing its structured output", async t => {
+  const http = await mockLlmHttp(t, () => jsonResponse({ label: fixtureToken }));
+  let saved!: LlmResponseRecord;
+  await using client = await createLlmService({ credentials: http.credentials,
+    model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async ({ event, payload }) => {
+      if (event === "llm.response") saved = payload;
+    });
+  const result = await client.generate(generate);
+  assert.ok(result.status === "failed" && result.error.code === "TRANSPORT");
+  assert.equal(saved.candidate, undefined);
+  assert.equal(saved.metadata.responseId, "response_fixture");
+  assert.ok(saved.metadata.tokenUsage);
+  assert.ok(!JSON.stringify([saved, result]).includes(fixtureToken));
+});
+
 test("concurrent generation redacts each request's own token across a credential rotation", async t => {
   let entered!: () => void, release!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; });

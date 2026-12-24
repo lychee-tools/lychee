@@ -104,7 +104,7 @@ test("web search usage counts unique search actions without counting multi-query
   assert.deepEqual(f.after[0].metadata.webSearchUsage, { searchCalls: 2, complete: true });
 });
 
-test("web search usage remains partial for conflicts, missing actions, EOF and bad token data", async () => {
+test("web search usage remains partial for conflicts, missing actions and EOF", async () => {
   const conflict = { ...search(), action: { type: "open_page", url: source.url } };
   const conflicting = fixture(async () => http({ type: "response.output_item.done", item: search() }, terminal([conflict, message()])));
   assert.equal((await conflicting.client.search(request())).status, "completed");
@@ -117,12 +117,68 @@ test("web search usage remains partial for conflicts, missing actions, EOF and b
   const partial = fixture(async () => http({ type: "response.output_item.done", item: search() }));
   assert.equal((await partial.client.search(request())).status, "incomplete");
   assert.deepEqual(partial.after[0].metadata.webSearchUsage, { searchCalls: 1, complete: false });
+});
 
-  const invalidUsage = fixture(async () => http(terminal([search(), message()], "completed", { usage: { input_tokens: 1, output_tokens: 1,
-    output_tokens_details: { reasoning_tokens: 2 } } })));
-  assert.equal((await invalidUsage.client.search(request())).status, "failed");
-  assert.deepEqual(invalidUsage.after[0].metadata.webSearchUsage, { searchCalls: 1, complete: true });
-  assert.equal("tokenUsage" in invalidUsage.after[0].metadata, false);
+test("bad token observations do not change search completion or incompleteness and retain independent evidence", async () => {
+  for (const [status, usage] of [
+    ["incomplete", { input_tokens: 1, output_tokens: 1, output_tokens_details: { reasoning_tokens: 2 } }],
+    ["completed", { input_tokens: Number.MAX_SAFE_INTEGER, output_tokens: 1 }],
+  ] as const) {
+    const f = fixture(async () => http(terminal([search(), message()], status, { usage, model: "fixture-response-model" })));
+    const result = await f.client.search(request());
+    assert.equal(result.status, status);
+    if ("error" in result) assert.equal(result.error.code, "INCOMPLETE");
+    const { metadata, diagnostics } = f.after[0];
+    assert.equal(metadata.tokenUsage, undefined);
+    assert.equal(metadata.responseId, "resp1");
+    assert.equal(metadata.model, "fixture-response-model");
+    assert.deepEqual(metadata.webSearchUsage, { searchCalls: 1, complete: status === "completed" });
+    assert.equal((diagnostics?.tokenUsageObservationError as { code?: string })?.code, "TRANSPORT");
+    assert.ok(diagnostics?.content);
+  }
+});
+
+test("oversized search diagnostics keep legal metadata while failing with TRANSPORT", async () => {
+  const progress = { type: "response.output_item.done", item: { ...search(),
+    action: { ...search().action, queries: Array.from({ length: 60_000 }, () => "public-fact") } } };
+  const f = fixture(async () => http(progress, terminal()));
+  const result = await f.client.search(request());
+  assert.ok(result.status === "failed" && result.error.code === "TRANSPORT");
+  const { metadata, diagnostics } = f.after[0];
+  assert.equal(metadata.responseId, "resp1");
+  assert.equal(metadata.model, model.id);
+  assert.deepEqual(metadata.tokenUsage, { inputTokens: 20, outputTokens: 3, cacheReadTokens: 5, cacheWriteTokens: 2, reasoningTokens: 0 });
+  assert.deepEqual(metadata.webSearchUsage, { searchCalls: 1, complete: true });
+  assert.equal(diagnostics?.content, undefined);
+});
+
+test("search keeps admitted output and sources unchanged while redacting diagnostics only", async () => {
+  const item = { ...message(), content: [{ ...message().content[0], text: '{"label":-0}' }] };
+  const tool = { ...search(), action: { ...search().action, query: `diagnostic ${token}` } };
+  const f = fixture(async () => http(terminal([tool, item])));
+  const result = await f.client.search({ ...request(), outputSchema: { ...schema, required: ["label"], properties: { label: { type: "number" } } } });
+  assert.deepEqual(result, { status: "completed", output: { label: -0 }, sources: [source] });
+  assert.deepEqual(f.after[0].candidate, { label: -0 });
+  assert.match(JSON.stringify(f.after[0].diagnostics), /diagnostic \[REDACTED\]/);
+  assert.ok(!JSON.stringify(f.after[0]).includes(token));
+});
+
+test("credential echoes in search output or native sources are rejected without retaining the candidate", async () => {
+  const escaped = String.raw`\u0066` + token.slice(1);
+  for (const output of [
+    [search(), { ...message(), content: [{ ...message().content[0], text: `{"label":"${escaped}"}` }] }],
+    [search(), message({ [token]: "fixture" })],
+    ...[{ title: token, url: "https://example.invalid/unique" }, { ...source, url: `https://example.invalid/${token}` }].map(unsafe =>
+      [{ ...search(), action: { ...search().action, sources: [unsafe] } }, message()]),
+  ]) {
+    const f = fixture(async () => http(terminal(output)));
+    const result = await f.client.search(request());
+    assert.ok(result.status === "failed" && result.error.code === "TRANSPORT");
+    assert.equal(f.after[0].candidate, undefined);
+    assert.equal(f.after[0].metadata.responseId, "resp1");
+    assert.deepEqual(f.after[0].metadata.webSearchUsage, { searchCalls: 1, complete: true });
+    assert.ok(!JSON.stringify([result, f.after[0]]).includes(token.slice(1)));
+  }
 });
 
 test("completed tool accounting survives invalid business output and local rejection reports known zero", async () => {

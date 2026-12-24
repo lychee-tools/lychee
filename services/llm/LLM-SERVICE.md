@@ -106,7 +106,7 @@ Each budget uses the [safe JSON rules](SCHEMAS.md#safe-json-capture).
 | Generate request (including PDF Base64) | 128 | 100,000 | 70,000,000 | `INVALID_REQUEST` |
 | Search request | 128 | 100,000 | 10,000,000 | `INVALID_REQUEST` |
 
-The generate budget accommodates the largest valid PDF in Base64 and its surrounding JSON. Instructions, filename, and schema all count toward the request limit. Request validation happens before authentication. Upstream responses have internal defensive limits: oversized structured output returns `INVALID_OUTPUT`; oversized diagnostics, search sources, or search response streams return `TRANSPORT`. If a usage observation exceeds its limits, diagnostics record `TRANSPORT` and omit the affected usage without changing the business result. Only a bounded summary of an HTTP error body is captured, and its error code still comes from the HTTP status. Public `output` and `sources` use plain JavaScript objects.
+The generate budget accommodates the largest valid PDF in Base64 and its surrounding JSON. Instructions, filename, and schema all count toward the request limit. Request validation happens before authentication. Upstream responses have internal defensive limits: oversized structured output returns `INVALID_OUTPUT`; oversized diagnostics, search sources, or search response streams return `TRANSPORT`. Invalid usage observations are omitted, with a private `TRANSPORT` diagnostic, independently of the business result and other metadata. A structured response that echoes the request credential in its business values fails with `TRANSPORT`; the service does not rewrite those values into a successful result. Only a bounded summary of an HTTP error body is captured, and its error code still comes from the HTTP status. Public `output` and `sources` use plain JavaScript objects.
 
 ## Request deadline
 
@@ -137,7 +137,7 @@ Timing and token fields have the same meaning for LLM and Chat.
 
 ### Search usage
 
-`webSearchUsage: { searchCalls, complete }` counts unique native search actions, not page opens, in-page finds, links, query terms, or underlying requests. `complete: false` preserves a known partial count; missing reporting does not mean zero. Only `search` contributes to this count.
+`webSearchUsage: { searchCalls, complete }` counts unique native search actions, not page opens, in-page finds, links, query terms, or underlying requests. `complete: true` requires a completed terminal with usable output evidence; an empty terminal can use streamed completed items only when the terminal is bound to the same response. `complete: false` preserves a partial count; missing reporting does not mean zero. Only `search` contributes to this count.
 
 ### LLM audit reduction
 

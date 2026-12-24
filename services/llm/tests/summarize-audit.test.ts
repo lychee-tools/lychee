@@ -57,6 +57,16 @@ for (const invalid of [NaN, Infinity, -1, 1.5, "1", false, null, Number.MAX_SAFE
   });
 }
 
+test("search completeness must be a boolean, including on non-search records with zero calls", async () => {
+  for (const complete of [undefined, null, "", "false", 0, 1, [], {}]) {
+    for (const operation of ["generate", "search"]) {
+      await assert.rejects(summarizeLlmAudit(stream([response("one", {
+        webSearchUsage: { searchCalls: 0, complete },
+      }, operation)])), /Invalid model search usage/);
+    }
+  }
+});
+
 test("metering enforces per-call relationships and safe cumulative counts", async () => {
   for (const metadata of [
     { tokenUsage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 1, cacheWriteTokens: 1 } },
@@ -64,10 +74,12 @@ test("metering enforces per-call relationships and safe cumulative counts", asyn
     { tokenUsage: { inputTokens: Number.MAX_SAFE_INTEGER, outputTokens: 1 } },
     { webSearchUsage: { searchCalls: 1, complete: true } },
   ]) await assert.rejects(summarizeLlmAudit(stream([response("one", metadata)])), /Invalid model .* usage/);
-  await assert.rejects(summarizeLlmAudit(stream([
-    response("one", { tokenUsage: { inputTokens: Number.MAX_SAFE_INTEGER, outputTokens: 0 } }),
-    response("two", { tokenUsage: { inputTokens: 1, outputTokens: 0 } }),
-  ])), /unsafe cumulative precision/);
+  for (const tokenUsage of [{ inputTokens: 1, outputTokens: 0 }, { inputTokens: 0, outputTokens: 1 }]) {
+    await assert.rejects(summarizeLlmAudit(stream([
+      response("one", { tokenUsage: { inputTokens: Number.MAX_SAFE_INTEGER, outputTokens: 0 } }),
+      response("two", { tokenUsage }),
+    ])), /unsafe cumulative precision/);
+  }
   await assert.rejects(summarizeLlmAudit(stream([
     response("one", { webSearchUsage: { searchCalls: Number.MAX_SAFE_INTEGER, complete: true } }, "search"),
     response("two", { webSearchUsage: { searchCalls: 1, complete: true } }, "search"),

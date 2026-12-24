@@ -9,7 +9,7 @@ import { captureServiceOptions, type ModelSettings } from "../pi/settings.ts";
 import type { LlmServiceOptions } from "../service-options.ts";
 import { captureAbortSignal, isAborted } from "../request-abort.ts";
 import { clientLifetime } from "../lifecycle.ts";
-import { usageIssue } from "../usage.ts";
+import { validTokenUsage } from "../usage.ts";
 import { summarizeChatAudit } from "../summarize-audit.ts";
 import type { LlmErrorCode } from "../types.ts";
 import { captureChatBody, captureChatJson, chatToolEntries, isResponseItemId } from "./input.ts";
@@ -123,7 +123,7 @@ export function createChatService(options: LlmServiceOptions) {
         return { status: "failed", error };
       }
       const usage = reply.tokenUsage;
-      const base = { callId, elapsedMs: elapsedMs(), ...(usage && !usageIssue("chat", { tokenUsage: usage }) ? { tokenUsage: usage } : {}) };
+      const base = { callId, elapsedMs: elapsedMs(), ...(validTokenUsage(usage) ? { tokenUsage: usage } : {}) };
       if (reply.status === "cancelled") {
         await save({ event: "chat.response", payload: { ...base, status: "cancelled" } });
         return { status: "failed", error: publicError("TRANSPORT", "chat") };

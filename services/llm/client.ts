@@ -6,11 +6,12 @@ import type { ModelSettings } from "./pi/settings.ts";
 import { clientLifetime } from "./lifecycle.ts";
 import { responseJsonLimits } from "./limits.ts";
 import { captureBoundedJson } from "./bounded-json.ts";
+import { validTokenUsage, validWebSearchUsage } from "./usage.ts";
 import { LlmCallError, LlmAuditError, errorDetails, publicError } from "./errors.ts";
 import { captureRequest, captureSearchRequest, compileOutputSchema } from "./schema.ts";
 import type { ValidatedGenerateResponse as LlmGenerateResponse, ValidatedSearchResponse as LlmSearchResponse } from "./contracts.ts";
 import type { LlmClientOptions, LlmGenerateResponseRecord, LlmSearchResponseRecord, LlmGenerateRequest, LlmSearchRequest,
-  LlmMetadata, LlmRequestRecord, LlmResponseRecord, LlmTokenUsage, LlmWebSearchUsage, LlmAuditEntry } from "./types.ts";
+  LlmMetadata, LlmRequestRecord, LlmResponseRecord, LlmAuditEntry } from "./types.ts";
 import type { AuditCallback, JsonValue } from "@lychee-tools/contract";
 import type { PiReply, PreparedRequest } from "./pi/types.ts";
 // Keep native validation identical without allocating an audit identity for unrecorded calls.
@@ -19,23 +20,8 @@ const unrecordedCallId = "00000000-0000-4000-8000-000000000000";
 const publicObjects = { plainObjects: true };
 type Outcome = Pick<LlmGenerateResponseRecord, "operation" | "response"> | Pick<LlmSearchResponseRecord, "operation" | "response">;
 
-function tokenUsage(value: LlmTokenUsage | undefined): LlmTokenUsage | undefined {
-  if (value === undefined) return undefined;
-  const result: LlmTokenUsage = { inputTokens: value.inputTokens, outputTokens: value.outputTokens };
-  for (const key of ["cacheReadTokens", "cacheWriteTokens", "reasoningTokens"] as const) if (value[key] !== undefined) result[key] = value[key];
-  if (Object.values(result).some(n => !Number.isSafeInteger(n) || n < 0)
-    || (result.cacheReadTokens ?? 0) + (result.cacheWriteTokens ?? 0) > result.inputTokens
-    || (result.reasoningTokens ?? 0) > result.outputTokens) throw new Error("Invalid token usage.");
-  return result;
-}
-function webSearchUsage(value: LlmWebSearchUsage | undefined): LlmWebSearchUsage | undefined {
-  if (value === undefined) return undefined;
-  if (!Number.isSafeInteger(value.searchCalls) || value.searchCalls < 0 || typeof value.complete !== "boolean") {
-    throw new Error("Invalid web search usage.");
-  }
-  return { searchCalls: value.searchCalls, complete: value.complete };
-}
-function metadata(reply: Omit<LlmMetadata, "elapsedMs">): { value: Omit<LlmMetadata, "elapsedMs">; error?: Error } {
+function metadata(operation: string, reply: Omit<LlmMetadata, "elapsedMs">) {
+  const usageDiagnostics: NonNullable<LlmResponseRecord["diagnostics"]> = {};
   const result: Omit<LlmMetadata, "elapsedMs"> = {};
   let error: Error | undefined;
   for (const key of ["responseId", "provider", "model"] as const) {
@@ -44,11 +30,16 @@ function metadata(reply: Omit<LlmMetadata, "elapsedMs">): { value: Omit<LlmMetad
       else result[key] = reply[key];
     }
   }
-  try { const tokens = tokenUsage(reply.tokenUsage); if (tokens) result.tokenUsage = tokens; }
-  catch (cause) { error ??= cause instanceof Error ? cause : new Error("Invalid token usage."); }
-  try { const web = webSearchUsage(reply.webSearchUsage); if (web) result.webSearchUsage = web; }
-  catch (cause) { error ??= cause instanceof Error ? cause : new Error("Invalid web search usage."); }
-  return { value: result, ...(error ? { error } : {}) };
+  if (reply.tokenUsage !== undefined) {
+    if (validTokenUsage(reply.tokenUsage)) result.tokenUsage = { ...reply.tokenUsage };
+    else usageDiagnostics.tokenUsageObservationError = errorDetails(new LlmCallError("TRANSPORT", "Invalid token usage."));
+  }
+  const search = reply.webSearchUsage;
+  if (search !== undefined) {
+    if (validWebSearchUsage(operation, search)) result.webSearchUsage = { searchCalls: search.searchCalls, complete: search.complete };
+    else usageDiagnostics.webSearchUsageObservationError = errorDetails(new LlmCallError("TRANSPORT", "Invalid web search usage."));
+  }
+  return { value: result, error, usageDiagnostics };
 }
 
 /** Whole-call deadline, even when transport ignores abort. The SDK's SSE timeout only covers headers. */
@@ -137,9 +128,14 @@ export function createLlmClient(credentials: CredentialStore, settings: ModelSet
     catch (cause) { throw new LlmAuditError("beforeRequest", cause, record); }
     try {
       const reply = await send(prepared, timeoutMs, observe);
-      if (reply.diagnostics) diagnostics = captureBoundedJson(reply.diagnostics, "TRANSPORT", responseJsonLimits.diagnostics) as NonNullable<LlmResponseRecord["diagnostics"]>;
-      const observedResult = metadata(reply);
+      const observedResult = metadata(operation, reply);
       observed = observedResult.value;
+      const { usageDiagnostics } = observedResult;
+      if (Object.keys(usageDiagnostics).length) diagnostics = usageDiagnostics;
+      if (reply.diagnostics) {
+        const captured = captureBoundedJson(reply.diagnostics, "TRANSPORT", responseJsonLimits.diagnostics) as NonNullable<LlmResponseRecord["diagnostics"]>;
+        diagnostics = diagnostics ? captureBoundedJson({ ...captured, ...diagnostics }, "TRANSPORT", responseJsonLimits.diagnostics) as typeof captured : captured;
+      }
       if (observedResult.error) throw observedResult.error;
       if (reply.status === "completed") {
         let output: JsonValue;

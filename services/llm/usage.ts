@@ -28,19 +28,21 @@ const tokenMetrics = Object.freeze(["inputTokens", "outputTokens", "cacheReadTok
 function nonnegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
-/** Check token relationships without treating missing metrics as measured zero. */
-export function checkChatTokenUsage(tokens: TokenUsage | undefined): boolean {
-  return tokens === undefined || (nonnegativeInteger(tokens?.inputTokens) && nonnegativeInteger(tokens.outputTokens)
+function validTokenCounts(tokens: TokenUsage): boolean {
+  return nonnegativeInteger(tokens?.inputTokens) && nonnegativeInteger(tokens.outputTokens)
     && tokenMetrics.every(key => tokens[key] === undefined || nonnegativeInteger(tokens[key]))
     && (tokens.cacheReadTokens ?? 0) + (tokens.cacheWriteTokens ?? 0) <= tokens.inputTokens
-    && (tokens.reasoningTokens ?? 0) <= tokens.outputTokens && Number.isSafeInteger(tokens.inputTokens + tokens.outputTokens));
+    && (tokens.reasoningTokens ?? 0) <= tokens.outputTokens && nonnegativeInteger(tokens.inputTokens + tokens.outputTokens);
 }
-/** Local usage relationships shared by native producers and reducers. */
-export function usageIssue(operation: string, metadata?: Pick<LlmMetadata, "tokenUsage" | "webSearchUsage">): string | undefined {
-  const tokens = metadata?.tokenUsage, search = metadata?.webSearchUsage;
-  if (!checkChatTokenUsage(tokens)) return "Invalid model token usage.";
-  if (search !== undefined && (!nonnegativeInteger(search?.searchCalls)
-    || operation !== "search" && (search.searchCalls !== 0 || !search.complete))) return "Invalid model search usage.";
+const tokenUsageValidator = Compile(Type.Unsafe<TokenUsage>(tokenUsageSchema));
+
+/** Check one measurement, independently of the other usage fields and of business status. */
+export function validTokenUsage(tokens: unknown): tokens is TokenUsage {
+  return tokenUsageValidator.Check(tokens) && validTokenCounts(tokens);
+}
+export function validWebSearchUsage(operation: string, search: LlmMetadata["webSearchUsage"]): boolean {
+  return nonnegativeInteger(search?.searchCalls) && typeof search.complete === "boolean"
+    && (operation === "search" || search.searchCalls === 0 && search.complete);
 }
 
 /** Structural schema of a published Service usage summary. */
@@ -56,7 +58,7 @@ const usageTotals = Compile(Type.Unsafe<LlmUsageTotals>(llmUsageTotalsSchema));
 export function checkLlmUsageTotals(value: unknown): value is LlmUsageTotals {
   if (!usageTotals.Check(value)) return false;
   const { tokenUsage: t, webSearchUsage: s } = value;
-  return checkChatTokenUsage(t) && t.incompleteRequests <= t.requests && s.incompleteRequests <= t.requests
+  return validTokenCounts(t) && t.incompleteRequests <= t.requests && s.incompleteRequests <= t.requests
     && (t.requests > 0 || Object.values(t).every(n => n === 0) && s.searchCalls === 0);
 }
 type Tokens = Partial<Record<typeof tokenMetrics[number], number>>;
@@ -66,7 +68,7 @@ function zeroUsageTotals(): LlmUsageTotals {
   return { tokenUsage: { requests: 0, incompleteRequests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 }, webSearchUsage: { searchCalls: 0, incompleteRequests: 0 } };
 }
 function valid(ok: unknown): asserts ok { if (!ok) throw new TypeError("Invalid model usage facts or unsafe cumulative precision."); }
-function sum(a: number, b: number): number { const n = a + b; valid(Number.isSafeInteger(n) && n >= 0); return n; }
+function sum(a: number, b: number): number { const n = a + b; valid(nonnegativeInteger(n)); return n; }
 type Call = { operation: string; request?: string; response?: string; tokenUsage?: Tokens; webSearchUsage?: Search };
 export class LlmUsageAccumulator {
   // Main Conversation can keep its strict model protocol; Job metering accepts one-sided and unordered evidence.

@@ -69,14 +69,32 @@ test("nested arrays, nulls and repeated plain objects preserve JSON values witho
   assert.ok(result.status === "completed"); assert.deepEqual(result.output, output); assert.notEqual(result.output, output);
 });
 
-test("invalid transport metadata and unknown statuses cannot masquerade as successful inference", async () => {
-  for (const patch of [{ responseId: 1 }, { model: "\ud800" }, { tokenUsage: { inputTokens: -1, outputTokens: 0 } },
-    { tokenUsage: { inputTokens: 1, outputTokens: 0, cacheReadTokens: 2 } }, { tokenUsage: { inputTokens: 1, outputTokens: 1, reasoningTokens: 2 } }, { status: "invented" }]) {
+test("invalid transport identities and unknown statuses cannot masquerade as successful inference", async () => {
+  for (const patch of [{ responseId: 1 }, { model: "\ud800" }, { status: "invented" }]) {
     let saved!: LlmResponseRecord;
     const result = await mockPiClient(preparation(async (): Promise<PiReply> => ({ ...success, ...patch }) as PiReply), {
       audit: async (entry) => { const { event, payload: r } = entry;  if (event === "llm.response") { saved = r; } },
     }).generate(request());
     assert.ok("error" in result); assert.equal(result.error.code, "TRANSPORT"); assert.ok(saved.diagnostics?.error);
+  }
+});
+
+test("invalid adapter measurements do not override an admitted result or its other metadata", async () => {
+  for (const tokenUsage of [
+    { inputTokens: -1, outputTokens: 0 },
+    { inputTokens: 1, outputTokens: 0, cacheReadTokens: 2 },
+    { inputTokens: 1, outputTokens: 1, reasoningTokens: 2 },
+    { inputTokens: Number.MAX_SAFE_INTEGER, outputTokens: 1 },
+  ]) {
+    let saved!: LlmResponseRecord;
+    const result = await mockPiClient(preparation(async (): Promise<PiReply> => ({ ...success, tokenUsage, responseId: "fixture-response", model: "fixture-model" })), {
+      audit: async ({ event, payload }) => { if (event === "llm.response") saved = payload; },
+    }).generate(request());
+    assert.deepEqual(result, success);
+    assert.equal(saved.metadata.responseId, "fixture-response");
+    assert.equal(saved.metadata.model, "fixture-model");
+    assert.equal(saved.metadata.tokenUsage, undefined);
+    assert.equal((saved.diagnostics?.tokenUsageObservationError as { code?: string })?.code, "TRANSPORT");
   }
 });
 
