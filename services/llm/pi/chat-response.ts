@@ -5,7 +5,7 @@ import { LlmCallError, publicError } from "../errors.ts";
 import { responseByteLimits } from "../limits.ts";
 import type { ChatObservations, ChatReply } from "./types.ts";
 import type { LlmErrorCode } from "../types.ts";
-import { tokenUsageFromOpenAiResponse } from "./usage.ts";
+import { observeTokenUsage } from "./usage.ts";
 import type { ModelSettings } from "./settings.ts";
 
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -82,7 +82,7 @@ export async function decodeResponse<Item>(response: Response, signal: AbortSign
       if (!object(event.response) || typeof event.response.id !== "string" || !event.response.id
         || responseId !== undefined && event.response.id !== responseId) invalid("Invalid terminal identity.");
       terminal = event.response; terminalType = event.type;
-      const tokenUsage = tokenUsageFromOpenAiResponse(terminal);
+      const { tokenUsage } = observeTokenUsage(terminal);
       if (tokenUsage) usage = { tokenUsage };
     }
     if (event.type === "error") throw new LlmCallError(upstreamError(event.error ?? event), "Chat stream reported an upstream error.");

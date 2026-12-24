@@ -2,7 +2,7 @@ import { LlmCallError, errorDetails, publicError } from "../errors.ts";
 import { responseByteLimits } from "../limits.ts";
 import type { PiReply } from "./types.ts";
 import { parseOutput } from "./structured-output.ts";
-import { tokenUsageFromOpenAiResponse } from "./usage.ts";
+import { isUsageTerminalEvent, observeTokenUsage } from "./usage.ts";
 
 type ObjectValue = Record<string, unknown>;
 export const isRecord = (value: unknown): value is ObjectValue => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -31,16 +31,11 @@ function selectItem(item: ObjectValue): ObjectValue {
       annotations: array(part.annotations).filter(isRecord).filter(a => a.type === "url_citation").map(source).filter(Boolean),
     })) };
 }
-function meta(response: ObjectValue): Omit<PiReply, "status" | "output" | "error"> {
-  const tokenUsage = tokenUsageFromOpenAiResponse(response);
+function identity(response: ObjectValue) {
   return {
     ...(typeof response.id === "string" ? { responseId: response.id } : {}),
     ...(typeof response.model === "string" ? { model: response.model } : {}),
-    ...(tokenUsage ? { tokenUsage } : {}),
   };
-}
-function safeMeta(response: ObjectValue | undefined): Omit<PiReply, "status" | "output" | "error"> {
-  try { return response ? meta(response) : {}; } catch { return {}; }
 }
 function searchUsage(items: Iterable<ObjectValue>, terminalComplete: boolean, eventIds: Iterable<string>): { searchCalls: number; complete: boolean } | undefined {
   const byId = new Map<string, { count: boolean; incomplete: boolean }>();
@@ -77,14 +72,17 @@ export async function readSearchResponse(response: Response, signal: AbortSignal
   const items = new Map<string, ObjectValue>();
   const searchEvents: ObjectValue[] = [];
   let terminal: ObjectValue | undefined, terminalType = "", partialText = "", total = 0, pending = "", frame: string[] = [];
-  let responseId: string | undefined, outputOrigin = "terminal";
-  let completedItems: ObjectValue[] = [], streamError: ObjectValue | undefined, evidenceComplete = false;
+  let responseId: string | undefined, outputOrigin = "terminal", unboundCompletedItem = false;
+  let completedItems: ObjectValue[] = [], streamError: ObjectValue | undefined;
+  let metadata: ReturnType<typeof identity> & Pick<PiReply, "tokenUsage"> = {};
+  let usageError: LlmCallError | undefined;
   const observedSearchItems: ObjectValue[] = [];
   const eventIds = () => searchEvents.map(event => text(event.item_id));
   const currentWebUsage = (terminalComplete = false) => searchUsage(observedSearchItems, terminalComplete, eventIds());
   const publishWebUsage = (terminalComplete = false) => { const usage = currentWebUsage(terminalComplete); if (usage) onWebSearchUsage?.(usage); return usage; };
   const diagnostics = () => ({ httpStatus: response.status, content: [...items.values()].map(selectItem), completedItems, searchEvents, partialText, outputOrigin, applySearchFacts: observedSearchItems.map(selectItem),
     ...(streamError ? { streamError } : {}),
+    ...(usageError ? { tokenUsageObservationError: errorDetails(usageError) } : {}),
     ...(isRecord(terminal?.error) ? { upstreamError: { code: text(terminal.error.code), message: text(terminal.error.message) } } : {}),
   });
   const handle = (data: string) => {
@@ -104,19 +102,23 @@ export async function readSearchResponse(response: Response, signal: AbortSignal
       if (!isRecord(event.item) || typeof event.item.id !== "string") throw new LlmCallError("INVALID_OUTPUT", "Invalid completed response item.");
       if (items.has(event.item.id)) throw new LlmCallError("INVALID_OUTPUT", "Repeated completed response item.");
       items.set(event.item.id, event.item);
+      if (responseId === undefined) unboundCompletedItem = true;
       if (event.item.type === "web_search_call") { observedSearchItems.push(event.item); publishWebUsage(false); }
     }
-    if (["response.completed", "response.done", "response.incomplete", "response.failed"].includes(event.type)) {
+    if (isUsageTerminalEvent(event.type)) {
       if (!isRecord(event.response)) throw new LlmCallError("INVALID_OUTPUT", "Invalid terminal search response.");
       const candidate = event.response;
       const failedTerminal = ["response.failed", "response.incomplete"].includes(event.type);
-      if (!Array.isArray(candidate.output) && !failedTerminal) throw new LlmCallError("INVALID_OUTPUT", "Missing terminal response output.");
       if (responseId !== undefined && candidate.id !== responseId) throw new LlmCallError("INVALID_OUTPUT", "Search response identity changed.");
       terminal = candidate; terminalType = event.type;
+      const { tokenUsage, error } = observeTokenUsage(candidate);
+      metadata = { ...identity(candidate), ...(tokenUsage ? { tokenUsage } : {}) };
+      usageError = error;
+      if (!Array.isArray(candidate.output) && !failedTerminal) throw new LlmCallError("INVALID_OUTPUT", "Missing terminal response output.");
       completedItems = [...items.values()].map(selectItem);
       // Codex sends complete items before a compact terminal with output: []. Bind reconstruction to that response.
       const fromEvents = !failedTerminal && terminal.status === "completed" && Array.isArray(terminal.output) && !terminal.output.length
-        && responseId !== undefined && terminal.id === responseId;
+        && !unboundCompletedItem && responseId !== undefined && terminal.id === responseId;
       outputOrigin = fromEvents ? "completed_events" : "terminal";
       if (!fromEvents) items.clear();
       for (const item of array(terminal.output)) {
@@ -171,9 +173,12 @@ export async function readSearchResponse(response: Response, signal: AbortSignal
     }
     const content = [...items.values()];
     const details = isRecord(terminal.incomplete_details) ? terminal.incomplete_details : {};
-    evidenceComplete = !signal.aborted && ["response.completed", "response.done"].includes(terminalType) && terminal.status === "completed";
+    // A populated terminal is authoritative; a compact one can only use bound completed items.
+    const evidenceComplete = !signal.aborted && ["response.completed", "response.done"].includes(terminalType)
+      && terminal.status === "completed" && items.size > 0
+      && observedSearchItems.every(item => items.get(text(item.id))?.type === "web_search_call");
     const webSearchUsage = publishWebUsage(evidenceComplete);
-    const base = { ...meta(terminal), ...(webSearchUsage ? { webSearchUsage } : {}),
+    const base = { ...metadata, ...(webSearchUsage ? { webSearchUsage } : {}),
       diagnostics: { ...diagnostics(), stopReason: text(terminal.status), incompleteReason: text(details.reason) } };
     const refused = content.some(item => array(item.content).some(part => isRecord(part) && part.type === "refusal"));
     if (refused || terminal.status === "refused" || details.reason === "content_filter") return { ...base, status: "refused", error: publicError("REFUSED") };
@@ -203,8 +208,8 @@ export async function readSearchResponse(response: Response, signal: AbortSignal
   } catch (error) {
     // Cancel without awaiting an uncooperative stream; the common client bounds even ignored abort signals.
     cancel();
-    const webSearchUsage = publishWebUsage(evidenceComplete && !signal.aborted);
-    return { ...safeMeta(terminal), ...(webSearchUsage ? { webSearchUsage } : {}), status: "failed", error: publicError(signal.aborted ? "TIMEOUT" : error instanceof LlmCallError ? error.code : "TRANSPORT"),
+    const webSearchUsage = publishWebUsage(false);
+    return { ...metadata, ...(webSearchUsage ? { webSearchUsage } : {}), status: "failed", error: publicError(signal.aborted ? "TIMEOUT" : error instanceof LlmCallError ? error.code : "TRANSPORT"),
       diagnostics: { ...diagnostics(), error: errorDetails(error) } };
   } finally { signal.removeEventListener("abort", cancel); reader?.releaseLock(); }
 }

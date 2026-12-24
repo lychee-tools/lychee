@@ -1,38 +1,33 @@
 import { LlmCallError } from "../errors.ts";
 import { responseByteLimits } from "../limits.ts";
 import type { LlmTokenUsage } from "../types.ts";
+import { validTokenUsage } from "../usage.ts";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const has = (value: Record<string, unknown>, key: string) => Object.hasOwn(value, key);
-function safeInteger(value: unknown): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) throw new LlmCallError("TRANSPORT", "Invalid token usage.");
-  return value as number;
-}
-function optionalInteger(target: LlmTokenUsage, key: keyof LlmTokenUsage, source: Record<string, unknown>, sourceKey: string): void {
-  if (has(source, sourceKey)) (target as Record<string, number>)[key] = safeInteger(source[sourceKey]);
+const invalidUsage = () => ({ error: new LlmCallError("TRANSPORT", "Invalid token usage.") });
+
+/** Observe optional usage independently of the terminal business result and identity. */
+export function observeTokenUsage(response: Record<string, unknown>): { tokenUsage?: LlmTokenUsage; error?: LlmCallError } {
+  if (!has(response, "usage") || response.usage === undefined) return {};
+  const usage = response.usage;
+  if (!isRecord(usage)) return invalidUsage();
+  const inputDetails = has(usage, "input_tokens_details") ? usage.input_tokens_details : undefined;
+  const outputDetails = has(usage, "output_tokens_details") ? usage.output_tokens_details : undefined;
+  if (inputDetails !== undefined && !isRecord(inputDetails) || outputDetails !== undefined && !isRecord(outputDetails)) return invalidUsage();
+  const metric = (source: Record<string, unknown> | undefined, from: string, to: string) =>
+    source && has(source, from) ? { [to]: source[from] } : {};
+  const tokens = {
+    inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
+    ...metric(inputDetails, "cached_tokens", "cacheReadTokens"),
+    ...metric(inputDetails, "cache_write_tokens", "cacheWriteTokens"),
+    ...metric(outputDetails, "reasoning_tokens", "reasoningTokens"),
+  };
+  return validTokenUsage(tokens) ? { tokenUsage: tokens } : invalidUsage();
 }
 
-/** Normalize a raw OpenAI Responses usage object without inventing SDK default fields. */
-export function tokenUsageFromOpenAiResponse(response: Record<string, unknown>): LlmTokenUsage | undefined {
-  if (!has(response, "usage")) return undefined;
-  const usage = response.usage;
-  if (usage === undefined) return undefined;
-  if (!isRecord(usage)) throw new LlmCallError("TRANSPORT", "Invalid token usage.");
-  const result: LlmTokenUsage = { inputTokens: safeInteger(usage.input_tokens), outputTokens: safeInteger(usage.output_tokens) };
-  const inputDetails = has(usage, "input_tokens_details") ? usage.input_tokens_details : undefined;
-  if (inputDetails !== undefined) {
-    if (!isRecord(inputDetails)) throw new LlmCallError("TRANSPORT", "Invalid token usage.");
-    optionalInteger(result, "cacheReadTokens", inputDetails, "cached_tokens");
-    optionalInteger(result, "cacheWriteTokens", inputDetails, "cache_write_tokens");
-  }
-  const outputDetails = has(usage, "output_tokens_details") ? usage.output_tokens_details : undefined;
-  if (outputDetails !== undefined) {
-    if (!isRecord(outputDetails)) throw new LlmCallError("TRANSPORT", "Invalid token usage.");
-    optionalInteger(result, "reasoningTokens", outputDetails, "reasoning_tokens");
-  }
-  if ((result.cacheReadTokens ?? 0) + (result.cacheWriteTokens ?? 0) > result.inputTokens
-    || (result.reasoningTokens ?? 0) > result.outputTokens) throw new LlmCallError("TRANSPORT", "Invalid token usage.");
-  return result;
+export function isUsageTerminalEvent(type: unknown): boolean {
+  return type === "response.completed" || type === "response.done" || type === "response.incomplete" || type === "response.failed";
 }
 
 class ResponsesUsageObserver {
@@ -91,12 +86,14 @@ class ResponsesUsageObserver {
         || (this.responseId !== undefined && this.responseId !== event.response.id)) throw new LlmCallError("TRANSPORT", "Invalid response identity.");
       this.responseId = event.response.id;
     }
-    if (!["response.completed", "response.done", "response.incomplete", "response.failed"].includes(event.type)) return;
+    if (!isUsageTerminalEvent(event.type)) return;
     if (!isRecord(event.response) || (this.responseId !== undefined && event.response.id !== this.responseId)) {
       throw new LlmCallError("TRANSPORT", "Invalid terminal response identity.");
     }
     this.terminal = true;
-    this.tokenUsage = tokenUsageFromOpenAiResponse(event.response);
+    const { tokenUsage, error } = observeTokenUsage(event.response);
+    if (error) throw error;
+    this.tokenUsage = tokenUsage;
   }
 }
 

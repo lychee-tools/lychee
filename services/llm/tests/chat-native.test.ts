@@ -67,7 +67,7 @@ test("streamed function calls are associated by index without fabricating an opt
   }
 });
 
-const invalidCases: Record<string, { events: unknown[]; code?: string; request?: ChatRequest }> = {
+const invalidCases: Record<string, { events: unknown[]; request?: ChatRequest }> = {
   duplicateIndex: { events: (() => { const e = chatEvents(); return [e[0], e[1], e[1], e[2]]; })() },
   indexGap: { events: [{ type: "response.created", response: { id: "resp_one" } }, { type: "response.output_item.done", output_index: 1, item: textItem() }, ...chatEvents().slice(-1).map(e => ({ ...e, response: { id: "resp_one", status: "completed", output: [] } }))] },
   wrongIdentity: { events: [{ type: "response.created", response: { id: "different" } }, ...chatEvents().slice(1)] },
@@ -89,12 +89,11 @@ const invalidCases: Record<string, { events: unknown[]; code?: string; request?:
   conflictingStreamCallId: { events: [addedCall({ ...noIdCall, call_id: "different_call" }), ...chatEvents([noIdCall])] },
   conflictingStreamItemId: { events: [addedCall({ ...noIdCall, id: "different_item" }), ...chatEvents([toolItem()])] },
   conflictingTerminalItemId: { events: [...chatEvents([toolItem()]).slice(0, -1), ...chatEvents([toolItem(undefined, "different_item")]).slice(-1)] },
-  invalidUsage: { events: [{ type: "response.completed", response: { id: "resp_one", status: "completed", output: [textItem()], usage: { input_tokens: 1, output_tokens: 2, input_tokens_details: { cached_tokens: 3 } } } }], code: "TRANSPORT" },
 };
 for (const [label, scenario] of Object.entries(invalidCases)) test(`native chat rejects ${label}`, async t => {
   const state = await mockChatHttp(t, () => sse(...scenario.events));
   const result = await (await openChat(undefined, state.credentials)).chat(scenario.request ?? chatRequest());
-  assert.ok(result.status === "failed", JSON.stringify(result)); assert.equal(result.error.code, scenario.code ?? "INVALID_OUTPUT"); assert.equal(state.calls, 1);
+  assert.ok(result.status === "failed", JSON.stringify(result)); assert.equal(result.error.code, "INVALID_OUTPUT"); assert.equal(state.calls, 1);
 });
 
 
@@ -122,6 +121,25 @@ for (const [label, response, expected] of [
   const httpFixture = await mockChatHttp(t, () => sse({ type: "response.completed", response })); const audit: ChatResponseAudit[] = [];
   const result = await (await openChat(async ({ event, payload }) => { if (event === "chat.response") audit.push(payload); }, httpFixture.credentials)).chat(chatRequest());
   assert.equal(result.status, expected); assert.equal("output" in result, false); assert.equal(JSON.stringify(audit).includes(fixtureToken), false);
+});
+
+test("invalid token usage does not override Chat refusal or completion", async t => {
+  let respond!: () => Response;
+  const httpFixture = await mockChatHttp(t, () => respond());
+  const records: ChatResponseAudit[] = [];
+  const client = await openChat(async ({ event, payload }) => { if (event === "chat.response") records.push(payload); }, httpFixture.credentials);
+  for (const [status, output, usage] of [
+    ["refused", [{ ...textItem(), content: [{ type: "refusal", refusal: "synthetic refusal" }] }], { input_tokens: -1, output_tokens: 2 }],
+    ["completed", [textItem()], { input_tokens: 1, output_tokens: 2, input_tokens_details: { cached_tokens: 3 } }],
+    ["completed", [textItem()], { input_tokens: Number.MAX_SAFE_INTEGER, output_tokens: 1 }],
+  ] as const) {
+    respond = () => sse({ type: "response.completed", response: { id: "resp_one", status: "completed", output, usage } });
+    const result = await client.chat(chatRequest());
+    assert.equal(result.status, status);
+    if ("error" in result) assert.equal(result.error.code, "REFUSED");
+    assert.equal(records.at(-1)?.status, status);
+    assert.equal(records.at(-1)?.tokenUsage, undefined);
+  }
 });
 
 test("stream truncation is incomplete and transport corruption/overflow terminate without retries", async t => {

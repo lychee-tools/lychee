@@ -33,6 +33,25 @@ for (const [name, body] of Object.entries({
   });
 }
 
+test("empty terminals without response binding cannot complete prior search evidence", async () => {
+  const done = { type: "response.output_item.done", item: search };
+  const reply = await read(sse(done, end([])));
+  assert.ok(reply.status === "failed" && reply.error.code === "INVALID_OUTPUT");
+  assert.deepEqual(reply.webSearchUsage, { searchCalls: 1, complete: false });
+  assert.equal((await read(sse(end([])))).webSearchUsage, undefined);
+  assert.equal((await read(sse({ type: "response.created", response: { id: "response-1" } }, end([])))).webSearchUsage, undefined);
+  const created = { type: "response.created", response: { id: "response-1" } };
+  assert.deepEqual((await read(sse(done, created, end([])))).webSearchUsage, { searchCalls: 1, complete: false });
+  const bound = await read(sse(created, done,
+    { type: "response.output_item.done", item: answer }, end([])));
+  assert.equal(bound.status, "completed");
+  assert.deepEqual(bound.webSearchUsage, { searchCalls: 1, complete: true });
+  const unlinked = await read(sse(done, end([{ ...search, id: "other-search" }, answer])));
+  assert.equal(unlinked.status, "completed");
+  assert.deepEqual(unlinked.webSearchUsage, { searchCalls: 2, complete: false });
+  assert.deepEqual((await read(sse(end([answer])))).webSearchUsage, { searchCalls: 0, complete: true });
+});
+
 test("generation usage observation rejects foreign or repeated terminal responses", async () => {
   for (const events of [
     [{ type: "response.created", response: { id: "other" } }, end()],
