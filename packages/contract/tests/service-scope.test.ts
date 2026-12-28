@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createServiceScope, defineService, isService, type ServiceClientContext, type ServiceContext } from "@lychee-tools/contract";
+import { createServiceScope, createService, isService, type ServiceClientContext, type ServiceContext, type ServiceDefinition } from "@lychee-tools/contract";
 
 const audits = { request: { description: "Starting work." }, response: { description: "Finishing work." } } as const;
 const noOp = () => Promise.resolve();
@@ -19,7 +19,7 @@ test("direct scopes isolate failures, prevent caught ACK errors from reporting s
   } });
   const gate = Promise.withResolvers<void>();
   let released = 0, started = 0, signalled = false;
-  const business = defineService({ description: "Business operations.", audits, createClient({ audit, signal }) {
+  const business = createService({ description: "Business operations.", audits, createClient({ audit, signal }) {
     signal.addEventListener("abort", () => { signalled = true; }, { once: true });
     return Promise.resolve({
       run(request: { number: number }) {
@@ -30,7 +30,7 @@ test("direct scopes isolate failures, prevent caught ACK errors from reporting s
       async [Symbol.asyncDispose]() { released++; },
     });
   } });
-  const trigger = defineService({ description: "Audit gate.", audits, async createClient({ audit }) {
+  const trigger = createService({ description: "Audit gate.", audits, async createClient({ audit }) {
     return { async run() {
       try { await audit({ event: "request" }); }
       catch (cause) { assert.equal(cause, secret); }
@@ -83,7 +83,7 @@ test("source aliases keep the factory audit binding, raw receiver, and one clien
     };
   };
   const definition = { description: "Aliased roots.", audits, createClient: factory };
-  const service = defineService(definition);
+  const service = createService(definition);
   definition.createClient = () => { throw new Error("Factory snapshot changed."); };
   await using scope = createServiceScope({ audit(source, entry) { seen.push(`${source}:${entry.event}`); return noOp(); } });
   const first = await service.createClient(scope.createContext("owner")), second = await service.createClient(scope.createContext("alias"));
@@ -102,18 +102,50 @@ test("source aliases keep the factory audit binding, raw receiver, and one clien
   assert.equal(released, 1);
 });
 
+test("a raw typed definition can be reused and can supply a test variant", async () => {
+  type Client = { read(): Promise<number> };
+  const events = { read: { description: "Read the counter." } } as const;
+  const definition = {
+    description: "Counter",
+    audits: events,
+    async createClient({ audit }) {
+      return { async read() { await audit({ event: "read" }); return 1; } };
+    },
+  } as const satisfies ServiceDefinition<Client, typeof events>;
+  const original = createService(definition);
+  const reused = createService(definition);
+  const variant = createService({
+    ...definition,
+    async createClient({ audit }) {
+      return { async read() { await audit({ event: "read" }); return 2; } };
+    },
+  });
+
+  assert.notEqual(original, reused);
+  assert.ok(!isService(definition));
+  const seen: string[] = [];
+  await using scope = createServiceScope({ audit(source, entry) {
+    seen.push(`${source}:${entry.event}`); return noOp();
+  } });
+  for (const [service, source, result] of [[original, "original", 1], [reused, "reused", 1], [variant, "variant", 2]] as const) {
+    const client = await service.createClient(scope.createContext(source));
+    assert.equal(await client.read(), result);
+  }
+  assert.deepEqual(seen, ["original:read", "reused:read", "variant:read"]);
+});
+
 test("close waits on late factories, drains disposer audit, and never reissues a client", { timeout: 4_000 }, async () => {
   const handoff = Promise.withResolvers<void>(), disposed = Promise.withResolvers<void>();
   const auditEntered = Promise.withResolvers<void>(), ack = Promise.withResolvers<void>();
   let released = 0;
   const scope = createServiceScope({ audit() { auditEntered.resolve(); return ack.promise; } });
-  const delayed = defineService({ description: "Slow creation.", audits, async createClient({ audit, signal }) {
+  const delayed = createService({ description: "Slow creation.", audits, async createClient({ audit, signal }) {
     await handoff.promise;
     return { async [Symbol.asyncDispose]() {
       released++; await audit({ event: "response" }); disposed.resolve(); assert.equal(signal.aborted, false);
     } };
   } });
-  const waitsForCleanup = defineService({ description: "Independent creation.", audits: {}, async createClient() {
+  const waitsForCleanup = createService({ description: "Independent creation.", audits: {}, async createClient() {
     await disposed.promise;
     return {};
   } });
@@ -137,7 +169,7 @@ test("close waits on late factories, drains disposer audit, and never reissues a
 test("first rejected ACK wins a race and subsequent sink errors do not reveal their cause", async () => {
   const a = Promise.withResolvers<void>(), b = Promise.withResolvers<void>();
   const scope = createServiceScope({ audit: source => source === "a" ? a.promise : b.promise });
-  const service = defineService({ description: "Collect ACKs.", audits, async createClient({ audit }) {
+  const service = createService({ description: "Collect ACKs.", audits, async createClient({ audit }) {
     return { audit: () => audit({ event: "request" }) };
   } });
   const ca = await service.createClient(scope.createContext("a")), cb = await service.createClient(scope.createContext("b"));
@@ -159,7 +191,7 @@ for (const phase of ["request", "response"] as const) test(`failed ${phase} ACK 
     seen.push(entry.event);
     return entry.event === phase ? Promise.reject(secret) : noOp();
   } });
-  const service = defineService({ description: "A side effect between ACKs.", audits, async createClient({ audit, signal }) {
+  const service = createService({ description: "A side effect between ACKs.", audits, async createClient({ audit, signal }) {
     return {
       cancel: () => Promise.reject(new DOMException("Cancelled by a caller", "AbortError")),
       async apply() {
@@ -188,10 +220,10 @@ for (const phase of ["request", "response"] as const) test(`failed ${phase} ACK 
 test("client disposal does not close siblings, but a real disposer ACK failure faults their scope", async () => {
   const secret = new Error("final record failed");
   const scope = createServiceScope({ audit: () => Promise.reject(secret) });
-  const silent = defineService({ description: "No audit events.", audits: {}, async createClient({ signal }) {
+  const silent = createService({ description: "No audit events.", audits: {}, async createClient({ signal }) {
     return { read() { return Promise.resolve(signal.aborted); } };
   } });
-  const resource = defineService({ description: "Final record.", audits, async createClient({ audit }) {
+  const resource = createService({ description: "Final record.", audits, async createClient({ audit }) {
     return { [Symbol.asyncDispose]: () => audit({ event: "response" }) };
   } });
   const a = await silent.createClient(scope.createContext("a")), b = await silent.createClient(scope.createContext("b"));
@@ -208,7 +240,7 @@ test("client disposal does not close siblings, but a real disposer ACK failure f
 test("rejected factory audit blocks handoff even when caught; acquired resources still close", async () => {
   const scope = createServiceScope({ audit: () => Promise.reject(new Error("failed request")) });
   let disposed = 0;
-  const service = defineService({ description: "Catches factory ACK rejection.", audits, async createClient({ audit }) {
+  const service = createService({ description: "Catches factory ACK rejection.", audits, async createClient({ audit }) {
     try { await audit({ event: "request" }); } catch { /* Mimic a business path translating failure. */ }
     return { async [Symbol.asyncDispose]() { disposed++; } };
   } });
@@ -224,7 +256,7 @@ test("only issued contexts and native Promise factories and calls are admitted",
   const hostile = { get then() { return trap(); } };
   assert.equal("for" in scope, false);
   const token = scope.createContext("service");
-  const service = defineService({ description: "Runtime checks.", audits: {}, async createClient() {
+  const service = createService({ description: "Runtime checks.", audits: {}, async createClient() {
     calls++;
     return { run: (() => hostile) as unknown as () => Promise<never>, throwing(): Promise<void> { throw new Error("sync business throw"); } };
   } });
@@ -233,7 +265,7 @@ test("only issued contexts and native Promise factories and calls are admitted",
   }
   assert.equal(calls, 0);
   for (const fake of [hostile, Object.create(Promise.prototype), new Proxy(Promise.resolve({}), { get: trap })]) {
-    const invalid = defineService({ description: "Invalid factory result.", audits: {}, createClient: () => fake as Promise<object> });
+    const invalid = createService({ description: "Invalid factory result.", audits: {}, createClient: () => fake as Promise<object> });
     await assert.rejects(invalid.createClient(token), TypeError);
   }
   const client = await service.createClient(token);
@@ -250,7 +282,7 @@ test("only descriptors are read; valid disposers on malformed client roots still
   const definition = { description: "Descriptor checks.", audits: {}, async createClient() {
     return { get run() { return trap() as () => Promise<void>; }, async [Symbol.asyncDispose]() { disposed++; } };
   }, get unused() { return trap(); } };
-  const service = defineService(definition);
+  const service = createService(definition);
   assert.equal(Object.getOwnPropertyDescriptor(service, "unused")?.get, Object.getOwnPropertyDescriptor(definition, "unused")?.get);
   {
     await using scope = createServiceScope({ audit: noOp });
@@ -270,9 +302,9 @@ test("distinct physical package copies recognize managed Services and share issu
   const entry = join(temporary, "entry.mjs");
   await writeFile(entry, 'export * from "@lychee-tools/contract";');
   const copy: typeof import("@lychee-tools/contract") = await import(pathToFileURL(entry).href);
-  assert.notEqual(copy.defineService, defineService);
+  assert.notEqual(copy.createService, createService);
   await using scope = createServiceScope({ audit: noOp });
-  const service = copy.defineService({ description: "Other physical instance.", audits: {}, async createClient() {
+  const service = copy.createService({ description: "Other physical instance.", audits: {}, async createClient() {
     return { read: () => Promise.resolve(7) };
   } });
   assert.ok(isService(service));

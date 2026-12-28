@@ -49,7 +49,7 @@ type CheckedClient<C> = {
       : never;
 };
 
-/** The author supplies a factory and metadata; only defineService makes them executable as a Service. */
+/** The author supplies a factory and metadata; only createService makes them executable as a Service. */
 export type ServiceDefinition<C extends object, A extends AuditEvents = NoAuditEvents> = ServiceMetadata<C, A> & {
   readonly createClient: (this: void, context: ServiceContext<AuditEntryOf<A>>) => Promise<C & CheckedClient<NoInfer<C>> & Partial<AsyncDisposable>>;
 };
@@ -103,7 +103,7 @@ type CheckedAuditEvents<A extends AuditEvents> = keyof A extends never ? NoAudit
 type CheckClientFactory<C> = [C] extends [CheckedClient<C>] ? unknown : { readonly createClient: never };
 
 /** Check declarations and capture the factory in a managed Service. Infer generics for literal declarations. */
-export function defineService<
+export function createService<
   C extends object, const A extends AuditEvents = NoAuditEvents,
   const O extends object = never, const D extends object = Record<never, never>,
 >(service: {
@@ -113,9 +113,9 @@ export function defineService<
   readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<NoInfer<A>>>;
   readonly operations?: O & CheckedOperations<NoInfer<C>, NoInfer<O>>;
 } & D & NoInfer<{ readonly audits: A }> & NoInfer<CheckClientFactory<C>>): Readonly<Omit<D, "createClient">> & Omit<Service<C, A>, Exclude<keyof D, "createClient">>;
-export function defineService(definition: object): unknown {
+export function createService(definition: object): unknown {
   if (definition === null || typeof definition !== "object" || isService(definition)) {
-    throw new TypeError("Pass a Service definition, not an executable Service, to defineService.");
+    throw new TypeError("Pass a Service definition, not an executable Service, to createService.");
   }
   const descriptors = Object.getOwnPropertyDescriptors(definition);
   const factory = descriptors.createClient;

@@ -9,20 +9,20 @@ Build AI apps fast from plug-and-play services.
 
 A **Service** is an execution capability supplied to an executor. It defines how to create a scoped client, what [audit evidence](#service-audit) it emits, and optionally how to [summarize](#pure-summaries) that evidence. A Service used as a conversation model also follows the [Chat model contract](#chat-model-service).
 
-Install with `npm install @lychee-tools/contract`. The browser-safe entry exports the Service and Operation types, `defineService`, JSON Schema types, audit helpers, and the [chat model contract](#chat-model-service). Contract has no dependencies or peers. The consuming project's tsconfig `lib` must include `esnext` or `esnext.disposable` for `AsyncDisposable` and `Symbol.asyncDispose`. The package ships ESM and TypeScript declarations for browsers and Node.js 24 or later.
+Install with `npm install @lychee-tools/contract`. The browser-safe entry exports the Service and Operation types, `createService`, JSON Schema types, audit helpers, and the [chat model contract](#chat-model-service). Contract has no dependencies or peers. The consuming project's tsconfig `lib` must include `esnext` or `esnext.disposable` for `AsyncDisposable` and `Symbol.asyncDispose`. The package ships ESM and TypeScript declarations for browsers and Node.js 24 or later.
 
 ## Service and Client
 
-A `ServiceDefinition` describes a Service and provides its author-side `createClient(context)` factory. `defineService(definition)` is the only supported way to turn it into an executable `Service`. It creates a new, frozen Service, captures the factory without invoking it, and retains metadata by shallow descriptor copy; it does not copy or validate nested schemas. Prefer inference for literal declarations. `isService(value)` distinguishes a managed Service from an author definition or a structural copy. Metadata-only use (for example, reading schemas or reducing recorded entries) does not require a client.
+A `ServiceDefinition` describes a Service and provides its author-side `createClient(context)` factory. `createService(definition)` is the only supported way to turn it into an executable `Service`. It creates a new, frozen Service, captures the factory without invoking it, and retains metadata by shallow descriptor copy; it does not copy or validate nested schemas. Prefer inference for literal declarations. `isService(value)` distinguishes a managed Service from an author definition or a structural copy. Metadata-only use (for example, reading schemas or reducing recorded entries) does not require a client.
 
 ### How a Service is used
 
 A host chooses the audit source names and scope lifetime. It acquires a managed client only through `service.createClient(scope.createContext(source))`. An author factory receives a different value, the read-only `ServiceContext` with `audit(entry)` and a cooperative `signal`. The author never binds a source name or has to guard individual methods.
 
 ```ts
-import { createServiceScope, defineService } from "@lychee-tools/contract";
+import { createServiceScope, createService } from "@lychee-tools/contract";
 
-const counter = defineService({
+const counter = createService({
   description: "A scoped counter.",
   audits: { "counter.read": { description: "The counter was read." } },
   async createClient({ audit }) {
@@ -72,7 +72,7 @@ const inputSchema = {
 type Request = SchemaValue<typeof inputSchema>; // { name: string; loud?: boolean }
 ```
 
-`defineService` checks that the object shape projected from the input is assignable to the method's request parameter and that the awaited result is assignable to the projected output. `SchemaValue` projects primitive types, literal `const`/`enum`, object `properties`/`required`, dictionaries, homogeneous arrays, and `anyOf`/`oneOf` branches. It is a structural approximation, not a validator or an exact TypeScript encoding of closed objects, bounds, formats, or combined constraints. Tuple items, references, and untyped parts use broader JSON types; deeper subtrees also fall back to JSON types. For a complex request, accept the projected shape at the client boundary, then narrow to the specific business type with a runtime check. No schema builder or validator type is part of this interface.
+`createService` checks that the object shape projected from the input is assignable to the method's request parameter and that the awaited result is assignable to the projected output. `SchemaValue` projects primitive types, literal `const`/`enum`, object `properties`/`required`, dictionaries, homogeneous arrays, and `anyOf`/`oneOf` branches. It is a structural approximation, not a validator or an exact TypeScript encoding of closed objects, bounds, formats, or combined constraints. Tuple items, references, and untyped parts use broader JSON types; deeper subtrees also fall back to JSON types. For a complex request, accept the projected shape at the client boundary, then narrow to the specific business type with a runtime check. No schema builder or validator type is part of this interface.
 
 ## Service audit
 
@@ -94,10 +94,10 @@ This rule governs what authors retain; it does not require the executor to trace
 
 Every Service definition has an `audits` object, independent of its operations. Key it by exact, nonblank event names. Each `AuditEvent` has a nonblank `description` and, for events with a payload, a draft-07 `payloadSchema`. Use a schema object that [projects](#operation-schemas) to a JSON object or a union of object shapes. With a schema, the payload is required, even if the schema permits `{}`. Omit `payloadSchema` for an event that carries no payload. Use `audits: {}` only when the Service emits no events; its callback then accepts no entries. A Service can emit audits without defining `summarizeAudit`.
 
-`defineService` uses the same event-discriminated union for the callback in `createClient` and the stream in `summarizeAudit`. Keep the declaration narrow when sharing it: use `as const satisfies AuditEvents`. Use `AuditEntryOf<typeof audits>` to name the union for separately typed producers or reducers. For example, if TypeScript needs an explicit factory signature alongside `operations`, annotate its context as `ServiceContext<AuditEntryOf<typeof audits>>` and supply the client return type.
+`createService` uses the same event-discriminated union for the callback in `createClient` and the stream in `summarizeAudit`. Keep the declaration narrow when sharing it: use `as const satisfies AuditEvents`. Use `AuditEntryOf<typeof audits>` to name the union for separately typed producers or reducers. For example, if TypeScript needs an explicit factory signature alongside `operations`, annotate its context as `ServiceContext<AuditEntryOf<typeof audits>>` and supply the client return type.
 
 ```ts
-import { defineService, type AuditEvents } from "@lychee-tools/contract";
+import { createService, type AuditEvents, type ServiceDefinition } from "@lychee-tools/contract";
 
 const audits = {
   "meter.read": {
@@ -111,7 +111,8 @@ const audits = {
   "meter.closed": { description: "The meter client was closed." },
 } as const satisfies AuditEvents;
 
-const service = defineService({
+type MeterClient = { read(): Promise<number> };
+const definition = {
   description: "Read a scoped byte meter.",
   audits,
   async createClient({ audit }) {
@@ -132,10 +133,13 @@ const service = defineService({
     }
     return { observedBytes };
   },
-});
+} as const satisfies ServiceDefinition<MeterClient, typeof audits>;
+
+const service = createService(definition);
+const testVariant = createService({ ...definition, description: "Read the test byte meter." });
 ```
 
-When explicitly typing a definition, use `ServiceDefinition<Client, typeof audits>` to retain the declaration and derive both callback types from it. The returned `Service<Client, typeof audits>` instead takes an opaque `ServiceClientContext` from the host. Omitting the audit generic describes a declaration with no events and still requires `audits: {}`.
+Use `as const satisfies ServiceDefinition<Client, typeof audits>` to type the callbacks and keep the definition’s literal metadata. To reuse a factory or derive a variant, start from that raw definition and call `createService` with the resulting definition, rather than copying or rewrapping a managed Service. The returned `Service<Client, typeof audits>` instead takes an opaque `ServiceClientContext` from the host. Omitting the audit generic describes a declaration with no events and still requires `audits: {}`.
 
 The declaration describes facts and enables structural type checking. It does not by itself validate runtime values or historical records, change acknowledgement policy, or authorize exposing audit data or descriptions to a model. For Runner's checks, see [Service registration and audit sources](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources).
 

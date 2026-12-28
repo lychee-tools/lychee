@@ -1,4 +1,4 @@
-import { createServiceScope, defineService, type Service, type ServiceContext, type ServiceDefinition, type SchemaValue } from "@lychee-tools/contract";
+import { createServiceScope, createService, type Service, type ServiceContext, type ServiceDefinition, type SchemaValue } from "@lychee-tools/contract";
 const audits = { read: { description: "Observed read.", payloadSchema: {
   type: "object", properties: { count: { type: "number" } }, required: ["count"],
 } } } as const;
@@ -21,7 +21,7 @@ const input = { type: "object", required: ["id"], properties: { id: { type: "str
 const output = { type: "object", required: ["text"], properties: { text: { type: "string" } } } as const;
 const valid = { kind:"read", description:"Read", inputSchema: input, outputSchema: output } as const;
 const def = { description: "Test", audits, createClient };
-const good = defineService({ ...def, summarizeAudit: async entries => { for await (const e of entries) { const only: "read" = e.event; void only; } return {count:1}; },
+const good = createService({ ...def, summarizeAudit: async entries => { for await (const e of entries) { const only: "read" = e.event; void only; } return {count:1}; },
   operations: { read: valid,
     write: { kind:"write", description:"Write", inputSchema: { type: "object", required: ["count"], properties: {count:{ type: "number" }} } as const, outputSchema: { type: "boolean" } as const },
     two: { kind:"read", description:"Two", inputSchema: { type: "object", required: ["count"], properties: {count:{ type: "number" }} } as const, outputSchema: { type: "boolean" } as const },
@@ -34,7 +34,7 @@ const scoped: Client = await good.createClient(scope.createContext("read"));
 void scoped; void count; void typedInput;
 
 // Inline Promise methods with operation schemas retain their inferred return types.
-const inline = defineService({ description: "Inferred inline methods", audits: {},
+const inline = createService({ description: "Inferred inline methods", audits: {},
   async createClient() {
     return {
       async read({ id }: { id: string }) { return { text: id }; },
@@ -59,11 +59,11 @@ function checkAuditTypes() {
   void invalidEntry;
   const badFactory = async (audit: (entry: { event: "read"; payload: number }) => Promise<void>) => { void audit; return client; };
   // @ts-expect-error a custom Service cannot declare a scalar audit payload
-  defineService({ ...def, createClient: badFactory });
+  createService({ ...def, createClient: badFactory });
 }
 void checkAuditTypes;
 // No signature is supplied to the members of the returned object by the schemas.
-defineService({description:"No contextual client methods", audits: {},
+createService({description:"No contextual client methods", audits: {},
   async createClient() { return {
     // @ts-expect-error implicit any; annotate the client parameter independently
     async read(x) { return {text:String(x)}; },
@@ -75,84 +75,84 @@ defineService({description:"No contextual client methods", audits: {},
   },
 });
 function negatives() {
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error unknown key
     reaad: valid,
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error symbol keys are not operations
     [Symbol.asyncDispose]: { kind:"read",description:"Lifecycle only",inputSchema:{ type: "object", properties: {} } as const,outputSchema:{ not: {} } as const },
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error kind is a closed union
     read: {...valid,kind:"query"},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error a schema must be an object
     read: {...valid,inputSchema:"an arbitrary string"},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error input type wider/wrong
     read: {...valid, inputSchema: { type: "object", required: ["id"], properties: {id:{ type: "boolean" }} } as const},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error a union is checked as a whole
     read: {...valid, inputSchema: { type: "object", required: ["id"], properties: {id:{ anyOf: [{ type: "string" },{ type: "boolean" }] }} } as const},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error Ajv's nullable keyword allows null, which Client.read does not accept
     read: {...valid, inputSchema: { ...input, properties: { id: { type: "string", nullable: true } }}},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error output narrows actual result incorrectly
     read: {...valid,outputSchema:{ type: "object", required: ["text"], properties: {text:{ type: "string", const: "fixed" }} } as const},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error properties are optional unless listed in required
     read: {...valid,inputSchema:{type:"object",properties:{id:{type:"string"}}}},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error a result must be a schema object, not a boolean root
     read: {...valid,outputSchema:true},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error the request must declare an object root
     read: {...valid,inputSchema:{ type: "string" }},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error root $ref is only supported in the result document
     read: {...valid,inputSchema:{ ...input, $ref: "#" }},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error the result lacks a required field, even though extra fields would be accepted
     read: {...valid,outputSchema:{ type: "object", properties: { message: { type: "string" } }, required: ["message"] }},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error lifecycle of a no-args method is not the one-object ABI
     zero: {...valid,outputSchema:{ type: "boolean" } as const},
   } });
-  defineService({ ...def, operations: {
+  createService({ ...def, operations: {
     // @ts-expect-error a second required argument
     extra: {...valid,outputSchema:{ type: "boolean" } as const,inputSchema:{ type: "object", required: ["count"], properties: {count:{ type: "number" }} } as const},
   } });
 }
 // Specifying only the client type cannot erase the operation map's validation.
 function explicitClient() {
-  defineService<Client>({ description: "Programmatic client", audits: {}, async createClient() { return client; } });
+  createService<Client>({ description: "Programmatic client", audits: {}, async createClient() { return client; } });
   const explicit = { description: "Explicit client", audits: {}, async createClient() { return client; } };
-  defineService<Client>({ ...explicit,
+  createService<Client>({ ...explicit,
     // @ts-expect-error an explicit partial generic list cannot supply an unchecked map
     operations: { reaad: valid },
   });
-  defineService<Client>({ ...explicit,
+  createService<Client>({ ...explicit,
     // @ts-expect-error symbol keys are not operations
     operations: { [Symbol.asyncDispose]: valid },
   });
-  defineService<Client>({ ...explicit,
+  createService<Client>({ ...explicit,
     // @ts-expect-error this input and output do not match Client.read
     operations: { read: { ...valid, inputSchema: { type: "object", required: ["id"], properties: { id: { type: "boolean" } } } as const, outputSchema: { type: "number" } as const } },
   });
-  defineService<Client>({ ...explicit,
+  createService<Client>({ ...explicit,
     // @ts-expect-error operation entries must be declarations
     operations: { read: false },
   });
@@ -160,7 +160,7 @@ function explicitClient() {
 void negatives; void explicitClient;
 
 function managedBoundary() {
-  const silent = defineService({ description: "No runtime audit needed.", audits: {},
+  const silent = createService({ description: "No runtime audit needed.", audits: {},
     async createClient(context) {
       context.signal satisfies AbortSignal;
       // @ts-expect-error the author cannot replace the scope signal
@@ -169,11 +169,11 @@ function managedBoundary() {
     },
   });
   const definition = { description: "Bare definition", audits: {}, async createClient() { return {}; } };
-  const managed = defineService(definition);
+  const managed = createService(definition);
   // @ts-expect-error the managed Service is frozen, even if the definition is mutable
   managed.description = "Update";
   // @ts-expect-error a data member is not an executable client method, whether listed as an Operation or not
-  defineService({ ...definition, async createClient() { return { value: "not callable" }; } });
+  createService({ ...definition, async createClient() { return { value: "not callable" }; } });
   // @ts-expect-error raw definitions are not executable Service registrations
   const notManaged: Service<object> = definition;
   // @ts-expect-error callers cannot pass a bare callback
@@ -181,11 +181,11 @@ function managedBoundary() {
   // @ts-expect-error the author context is not a source binding
   void silent.createClient({ audit: () => Promise.resolve(), signal: new AbortController().signal });
   // @ts-expect-error supplying an Operation inventory is not required for rejecting sync methods
-  defineService({ ...definition, async createClient() { return { run: () => 42 }; } });
+  createService({ ...definition, async createClient() { return { run: () => 42 }; } });
   // @ts-expect-error explicit Client type does not waive Promise-only business methods
-  defineService<{ run(): number }>({ ...definition, async createClient() { return { run: () => 42 }; } });
+  createService<{ run(): number }>({ ...definition, async createClient() { return { run: () => 42 }; } });
   // @ts-expect-error a PromiseLike is not a Promise-returning public business method
-  defineService({ ...definition, async createClient() { return { run: (): PromiseLike<number> => Promise.resolve(42) }; } });
+  createService({ ...definition, async createClient() { return { run: (): PromiseLike<number> => Promise.resolve(42) }; } });
   // @ts-expect-error explicit ServiceDefinition also requires Promise-only methods
   const badDefinition: ServiceDefinition<{ run(): number }> = { ...definition, async createClient() { return { run: () => 42 }; } };
   void notManaged; void badDefinition;

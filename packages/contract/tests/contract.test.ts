@@ -54,19 +54,21 @@ function typeTest(name: string, source: Fixture["source"], roots: string[] = [])
 }
 
 typeTest("Operation inventory is authored separately from native wire declarations", [/* ts-fixture: .. */ `
-import { defineService, type Operation, type Service, type ServiceDefinition } from '@lychee-tools/contract';
+import { createService, type Operation, type Service, type ServiceDefinition } from '@lychee-tools/contract';
+// @ts-expect-error the old constructor is not exported
+import { defineService } from '@lychee-tools/contract';
 const op = { description: 'Read one', kind: 'read', inputSchema: { type: 'object' }, outputSchema: { type: 'integer' } } as const satisfies Operation;
 type Client = { read(args: object): Promise<number>; [Symbol.asyncDispose](): Promise<void> };
 const definition = {
   description: 'One scoped client', audits: {}, operations: { read: op },
   async createClient() { return { async read(_args: object) { return 1; }, async [Symbol.asyncDispose]() {} }; },
 } satisfies ServiceDefinition<Client>;
-const service: Service<Client> = defineService(definition);
+const service: Service<Client> = createService(definition);
 // @ts-expect-error a Service definition must describe itself
 const unnamed: ServiceDefinition<{ [Symbol.asyncDispose](): Promise<void> }> = { audits: {}, async createClient() { return { async [Symbol.asyncDispose]() {} }; } };
 // @ts-expect-error operation names belong to the client and host registry
 const named: Operation = { ...op, name: 'read' };
-void service; void unnamed; void named;
+void service; void unnamed; void named; void defineService;
 `], [resolve(import.meta.dirname, "operation-types.ts")]);
 
 typeTest("native wire declarations carry opaque parameter documents, not operation policy", [/* ts-fixture: .. */ `
@@ -141,14 +143,14 @@ void request; void cancelled; void completed; void failed; void missing; void ex
 
 typeTest("Service audit declarations drive the producer and reducer types", [], [resolve(import.meta.dirname, "audit-types.ts")]);
 
-test("defineService preserves audit declarations without runtime processing", async () => {
-  const { defineService, isService } = await import("@lychee-tools/contract");
+test("createService preserves audit declarations without runtime processing", async () => {
+  const { createService, isService } = await import("@lychee-tools/contract");
   const audits = { closed: { description: "Client closed." } } as const;
   const definition = {
     description: "A scoped client.", audits,
-    async createClient() { throw new Error("defineService must not create a client"); },
+    async createClient() { throw new Error("createService must not create a client"); },
   };
-  const service = defineService(definition);
+  const service = createService(definition);
   assert.notEqual(service, definition);
   assert.notEqual(service.createClient, definition.createClient);
   assert.ok(isService(service));
@@ -156,6 +158,9 @@ test("defineService preserves audit declarations without runtime processing", as
   assert.ok(!isService({ ...service }));
   assert.equal(service.audits, audits);
   assert.equal(Object.isFrozen(audits), false);
+  assert.throws(() => Reflect.apply(createService, undefined, [service]), {
+    name: "TypeError", message: "Pass a Service definition, not an executable Service, to createService.",
+  });
 });
 
 typeTest("Service contract README snippets typecheck independently against the public entry", async () => {
@@ -186,7 +191,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
     assert.doesNotMatch(source, /\b(?:process|Buffer|fetch|require)\b/, `${name}: server/network dependency`);
   }
   const root = await import("@lychee-tools/contract");
-  assert.deepEqual(Object.keys(root).sort(), ["chatParameterLimits", "createServiceScope", "defineService", "isService"]);
+  assert.deepEqual(Object.keys(root).sort(), ["chatParameterLimits", "createService", "createServiceScope", "isService"]);
   assert.deepEqual(root.chatParameterLimits, { bytes: 1_000_000, depth: 128, nodes: 100_000 });
   assert.ok(Object.isFrozen(root.chatParameterLimits));
   const manifest = JSON.parse(await readFile(resolve(directory, "package.json"), "utf8"));
