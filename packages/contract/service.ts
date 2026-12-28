@@ -1,10 +1,17 @@
 /** Contract for managed clients, operations, audit capture, and pure summaries. */
 import type { JsonSchemaObject, SchemaValue } from "./schema.js";
-import { openBoundClient, type ServiceClientContext, type ServiceContext } from "./service-scope.js";
+import { openScopedClient, type AuditScope } from "./audit-scope.js";
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-/** Awaited, identity-bound client audit capture, separate from application logging. */
+/** Durable business evidence, separate from application logging. */
 export type AuditEntry = Readonly<{ event: string; payload?: Record<string, unknown> }>;
+/** Entry-only callback for code that needs acknowledgement but not the scope's signal. */
 export type AuditCallback<TEntry extends AuditEntry = AuditEntry> = (this: void, entry: TEntry) => Promise<void>;
+/** A source-bound audit function issued to an author factory. */
+export interface Audit<TEntry extends AuditEntry = AuditEntry> {
+  (this: void, entry: TEntry): Promise<void>;
+  /** Aborts on audit acknowledgement failure, not on normal closure. */
+  readonly signal: AbortSignal;
+}
 /** A named audit fact, with a schema only when the entry carries a payload. */
 export interface AuditEvent {
   readonly description: string;
@@ -51,14 +58,14 @@ type CheckedClient<C> = {
 
 /** The author supplies a factory and metadata; only createService makes them executable as a Service. */
 export type ServiceDefinition<C extends object, A extends AuditEvents = NoAuditEvents> = ServiceMetadata<C, A> & {
-  readonly createClient: (this: void, context: ServiceContext<AuditEntryOf<A>>) => Promise<C & CheckedClient<NoInfer<C>> & Partial<AsyncDisposable>>;
+  readonly createClient: (this: void, audit: Audit<AuditEntryOf<A>>) => Promise<C & CheckedClient<NoInfer<C>> & Partial<AsyncDisposable>>;
 };
 
 const managedService: unique symbol = Symbol.for("@lychee-tools/contract/service/1");
 /** A managed Service with one public client creation entry point. */
 export type Service<C extends object, A extends AuditEvents = NoAuditEvents> = ServiceMetadata<C, A> & {
   readonly [managedService]: true;
-  readonly createClient: (this: void, context: ServiceClientContext) => Promise<{ [Symbol.asyncDispose](): Promise<void> } & C & CheckedClient<C>>;
+  readonly createClient: (this: void, scope: AuditScope, source: string) => Promise<{ [Symbol.asyncDispose](): Promise<void> } & C & CheckedClient<C>>;
 };
 
 /** Nominal runtime check independent of the loaded copy. Not a security boundary. */
@@ -109,7 +116,7 @@ export function createService<
 >(service: {
   readonly description: string;
   readonly audits: A & CheckedAuditEvents<NoInfer<A>>;
-  readonly createClient: (this: void, context: ServiceContext<AuditEntryOf<NoInfer<A>>>) => Promise<C & Partial<AsyncDisposable>>;
+  readonly createClient: (this: void, audit: Audit<AuditEntryOf<NoInfer<A>>>) => Promise<C & Partial<AsyncDisposable>>;
   readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<NoInfer<A>>>;
   readonly operations?: O & CheckedOperations<NoInfer<C>, NoInfer<O>>;
 } & D & NoInfer<{ readonly audits: A }> & NoInfer<CheckClientFactory<C>>): Readonly<Omit<D, "createClient">> & Omit<Service<C, A>, Exclude<keyof D, "createClient">>;
@@ -123,7 +130,7 @@ export function createService(definition: object): unknown {
     throw new TypeError("A Service definition requires an own enumerable createClient factory.");
   }
   const create = factory.value;
-  descriptors.createClient = { enumerable: true, value: (context: ServiceClientContext) => openBoundClient(context, create) };
+  descriptors.createClient = { enumerable: true, value: (scope: AuditScope, source: string) => openScopedClient(scope, source, create) };
   const service = Object.defineProperties(Object.create(null), descriptors) as object;
   Object.defineProperty(service, managedService, { value: service });
   return Object.freeze(service);

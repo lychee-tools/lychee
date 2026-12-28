@@ -1,4 +1,4 @@
-import { createServiceScope, createService, type Service, type ServiceContext, type ServiceDefinition, type SchemaValue } from "@lychee-tools/contract";
+import { createAuditScope, createService, type Service, type Audit, type ServiceDefinition, type SchemaValue } from "@lychee-tools/contract";
 const audits = { read: { description: "Observed read.", payloadSchema: {
   type: "object", properties: { count: { type: "number" } }, required: ["count"],
 } } } as const;
@@ -15,7 +15,7 @@ const client: Client = {
   write({ count }) { return Promise.resolve(count > 0); }, async zero() { return false; },
   async extra({count}) { return count > 0; }, async two({count}) { return count > 0; },
 };
-const createClient = async ({ audit }: ServiceContext<Entry>): Promise<Client> => { await audit({event:"read",payload:{ count: 1 }}); return client; };
+const createClient = async (audit: Audit<Entry>): Promise<Client> => { await audit({event:"read",payload:{ count: 1 }}); return client; };
 const input = { type: "object", required: ["id"], properties: { id: { type: "string" } }, additionalProperties:false } as const;
 // Open result: valid structural widening and the extra detail is JSON-valid.
 const output = { type: "object", required: ["text"], properties: { text: { type: "string" } } } as const;
@@ -29,8 +29,8 @@ const good = createService({ ...def, summarizeAudit: async entries => { for awai
 });
 const count: Promise<{count:number}> = good.summarizeAudit((async function*(): AsyncIterable<Entry> {})());
 const typedInput: SchemaValue<NonNullable<typeof good.operations>["read"]["inputSchema"]> = {id:"1"};
-await using scope = createServiceScope({ audit: () => Promise.resolve() });
-const scoped: Client = await good.createClient(scope.createContext("read"));
+await using scope = createAuditScope({ audit: () => Promise.resolve() });
+const scoped: Client = await good.createClient(scope, "read");
 void scoped; void count; void typedInput;
 
 // Inline Promise methods with operation schemas retain their inferred return types.
@@ -44,7 +44,7 @@ const inline = createService({ description: "Inferred inline methods", audits: {
   operations: { read: valid, readWithPromise: valid },
 });
 async function checkInlineOperations() {
-  const client = await inline.createClient(scope.createContext("inline"));
+  const client = await inline.createClient(scope, "inline");
   const read: Promise<{ text: string }> = client.read({ id: "async" });
   const promised: Promise<{ text: string }> = client.readWithPromise({ id: "promise" });
   // @ts-expect-error the original request type is retained
@@ -161,10 +161,12 @@ void negatives; void explicitClient;
 
 function managedBoundary() {
   const silent = createService({ description: "No runtime audit needed.", audits: {},
-    async createClient(context) {
-      context.signal satisfies AbortSignal;
+    async createClient(audit) {
+      audit.signal satisfies AbortSignal;
       // @ts-expect-error the author cannot replace the scope signal
-      context.signal = new AbortController().signal;
+      audit.signal = new AbortController().signal;
+      // @ts-expect-error the author cannot delete the scope signal
+      delete audit.signal;
       return { run: (value: string) => Promise.resolve(value.length) };
     },
   });
@@ -177,9 +179,15 @@ function managedBoundary() {
   // @ts-expect-error raw definitions are not executable Service registrations
   const notManaged: Service<object> = definition;
   // @ts-expect-error callers cannot pass a bare callback
-  void silent.createClient(() => Promise.resolve());
-  // @ts-expect-error the author context is not a source binding
-  void silent.createClient({ audit: () => Promise.resolve(), signal: new AbortController().signal });
+  void silent.createClient(() => Promise.resolve(), "test");
+  // @ts-expect-error a scope must come from createAuditScope
+  void silent.createClient({ auditFailure: undefined, [Symbol.asyncDispose]: () => Promise.resolve() }, "test");
+  // @ts-expect-error a source is required
+  void silent.createClient(scope);
+  // @ts-expect-error a source is a string
+  void silent.createClient(scope, 1);
+  // @ts-expect-error the scope has no public source-binding method
+  void scope.createContext("test");
   // @ts-expect-error supplying an Operation inventory is not required for rejecting sync methods
   createService({ ...definition, async createClient() { return { run: () => 42 }; } });
   // @ts-expect-error explicit Client type does not waive Promise-only business methods

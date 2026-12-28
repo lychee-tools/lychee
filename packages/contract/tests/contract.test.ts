@@ -57,6 +57,16 @@ typeTest("Operation inventory is authored separately from native wire declaratio
 import { createService, type Operation, type Service, type ServiceDefinition } from '@lychee-tools/contract';
 // @ts-expect-error the old constructor is not exported
 import { defineService } from '@lychee-tools/contract';
+// @ts-expect-error no old scope constructor
+import { createServiceScope } from '@lychee-tools/contract';
+// @ts-expect-error no old scope type
+import type { ServiceScope } from '@lychee-tools/contract';
+// @ts-expect-error no old scope options
+import type { ServiceScopeOptions } from '@lychee-tools/contract';
+// @ts-expect-error acquisition takes the audit scope and source directly
+import type { ServiceClientContext } from '@lychee-tools/contract';
+// @ts-expect-error factories receive a callable Audit
+import type { ServiceContext } from '@lychee-tools/contract';
 const op = { description: 'Read one', kind: 'read', inputSchema: { type: 'object' }, outputSchema: { type: 'integer' } } as const satisfies Operation;
 type Client = { read(args: object): Promise<number>; [Symbol.asyncDispose](): Promise<void> };
 const definition = {
@@ -68,7 +78,7 @@ const service: Service<Client> = createService(definition);
 const unnamed: ServiceDefinition<{ [Symbol.asyncDispose](): Promise<void> }> = { audits: {}, async createClient() { return { async [Symbol.asyncDispose]() {} }; } };
 // @ts-expect-error operation names belong to the client and host registry
 const named: Operation = { ...op, name: 'read' };
-void service; void unnamed; void named; void defineService;
+void service; void unnamed; void named; void defineService; void createServiceScope;
 `], [resolve(import.meta.dirname, "operation-types.ts")]);
 
 typeTest("native wire declarations carry opaque parameter documents, not operation policy", [/* ts-fixture: .. */ `
@@ -183,7 +193,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
       const isType = ts.isImportDeclaration(statement) ? statement.importClause?.isTypeOnly : statement.isTypeOnly;
       if (specifier.text.startsWith("./")) {
         assert.match(specifier.text, /^\.\/[\w-]+\.js$/, `${name}: portable local specifier`);
-        if (!isType) assert.ok(["./service.js", "./service-scope.js", "./chat.js"].includes(specifier.text), `${name}: local runtime edge`);
+        if (!isType) assert.ok(["./service.js", "./audit-scope.js", "./chat.js"].includes(specifier.text), `${name}: local runtime edge`);
       } else {
         assert.fail(`${name}: unexpected dependency ${specifier.text}`);
       }
@@ -191,7 +201,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
     assert.doesNotMatch(source, /\b(?:process|Buffer|fetch|require)\b/, `${name}: server/network dependency`);
   }
   const root = await import("@lychee-tools/contract");
-  assert.deepEqual(Object.keys(root).sort(), ["chatParameterLimits", "createService", "createServiceScope", "isService"]);
+  assert.deepEqual(Object.keys(root).sort(), ["chatParameterLimits", "createAuditScope", "createService", "isService"]);
   assert.deepEqual(root.chatParameterLimits, { bytes: 1_000_000, depth: 128, nodes: 100_000 });
   assert.ok(Object.isFrozen(root.chatParameterLimits));
   const manifest = JSON.parse(await readFile(resolve(directory, "package.json"), "utf8"));

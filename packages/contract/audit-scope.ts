@@ -1,38 +1,31 @@
 /** Source binding, shared admission, and client ownership. No host-specific IO or validation. */
-import type { AuditCallback, AuditEntry } from "./service.js";
+import type { Audit, AuditEntry } from "./service.js";
 
-/** The capability given to a definition's factory, not to its consumer. */
-export interface ServiceContext<E extends AuditEntry = AuditEntry> {
-  readonly audit: AuditCallback<E>;
-  readonly signal: AbortSignal;
-}
+declare const auditScope: unique symbol;
 
-declare const clientContext: unique symbol;
-/** Opaque source binding obtained from a ServiceScope. */
-export interface ServiceClientContext { readonly [clientContext]: true }
-
-export interface ServiceScopeOptions {
+export interface AuditScopeOptions {
   readonly audit: (this: void, source: string, entry: AuditEntry) => Promise<void>;
 }
-export interface ServiceScope extends AsyncDisposable {
-  createContext(source: string): ServiceClientContext;
+/** Host-owned audit fault domain and lifetime for the clients it acquires. */
+export interface AuditScope extends AsyncDisposable {
+  readonly [auditScope]: true;
   [Symbol.asyncDispose](): Promise<void>;
-  /** Owner-only evidence; clients and author contexts do not expose this. */
+  /** Owner-only evidence; the author audit function does not expose this. */
   readonly auditFailure: Readonly<{ source: string; cause: unknown }> | undefined;
 }
 
-type Factory = (this: void, context: ServiceContext) => Promise<object>;
-type Create = (factory: Factory) => Promise<object>;
+type Factory = (this: void, audit: Audit) => Promise<object>;
+type Create = (source: string, factory: Factory) => Promise<object>;
 
-// A versioned, realm-local weak registry shares issued tokens across loaded copies. A binding
-// has no public dispatch method and a lookalike cannot intercept the author factory.
-const scopeRegistry = Symbol.for("@lychee-tools/contract/service-scope/1");
-const realm = globalThis as typeof globalThis & { [scopeRegistry]?: WeakMap<ServiceClientContext, Create> };
-const bindings = realm[scopeRegistry] ?? new WeakMap<ServiceClientContext, Create>();
-if (!realm[scopeRegistry]) Object.defineProperty(realm, scopeRegistry, { value: bindings });
+// Compatible copies share issued scopes in this realm. A scope has no public dispatch
+// method, and looking it up by identity never calls into a lookalike.
+const scopeRegistry = Symbol.for("@lychee-tools/contract/audit-scope/1");
+const realm = globalThis as typeof globalThis & { [scopeRegistry]?: WeakMap<AuditScope, Create> };
+const scopes = realm[scopeRegistry] ?? new WeakMap<AuditScope, Create>();
+if (!realm[scopeRegistry]) Object.defineProperty(realm, scopeRegistry, { value: scopes });
 
-function closed() { return new Error("Service context is closed."); }
-function failed() { return new Error("Service scope audit acknowledgement failed."); }
+function closed() { return new Error("Audit scope or service client is closed."); }
+function failed() { return new Error("Audit scope acknowledgement failed."); }
 function invalid(message: string): never { throw new TypeError(message); }
 
 // Intrinsic `then` checks the Promise brand, without reading `then` on arbitrary values.
@@ -53,11 +46,12 @@ async function drain(pending: Set<Promise<unknown>>): Promise<void> {
   while (pending.size) await Promise.allSettled(pending);
 }
 
-export function openBoundClient(context: ServiceClientContext, factory: Factory): Promise<object> {
+export function openScopedClient(scope: AuditScope, source: string, factory: Factory): Promise<object> {
   try {
-    const create = bindings.get(context);
-    if (!create) invalid("Pass a source binding from scope.createContext(source) to createClient.");
-    return create(factory);
+    const create = scopes.get(scope);
+    if (!create) invalid("Pass a scope from createAuditScope to createClient.");
+    if (typeof source !== "string" || !source.length) invalid("A nonempty service source is required.");
+    return create(source, factory);
   } catch (cause) { return Promise.reject(cause); }
 }
 
@@ -71,13 +65,13 @@ type Client = {
   invalid?: boolean;
 };
 
-/** Create a shared execution scope. An audit sink, including a deliberate no-op, is required. */
-export function createServiceScope(options: ServiceScopeOptions): ServiceScope {
+/** Create a shared audit scope. An audit sink, including a deliberate no-op, is required. */
+export function createAuditScope(options: AuditScopeOptions): AuditScope {
   const sink = options.audit;
   if (typeof sink !== "function") invalid("A service audit sink is required.");
   const controller = new AbortController();
   let accepting = true, closing: Promise<void> | undefined;
-  let failure: ServiceScope["auditFailure"];
+  let failure: AuditScope["auditFailure"];
   const creating = new Set<Promise<unknown>>();
   const recording = new Set<Promise<unknown>>();
   const owned = new Map<object, Client>();
@@ -87,8 +81,8 @@ export function createServiceScope(options: ServiceScopeOptions): ServiceScope {
     if (failure) throw failed();
   }
 
-  function contextFor(source: string, binding: AuditBinding): ServiceContext {
-    return Object.freeze({ signal: controller.signal, audit(...args: [AuditEntry]) {
+  function bindAudit(source: string, binding: AuditBinding): Audit {
+    function audit(...args: [AuditEntry]): Promise<void> {
       return track<void>(binding.pending, (resolve, reject) => {
         if (!binding.open) throw closed();
         if (args.length !== 1) invalid("Audit requires exactly one entry.");
@@ -107,7 +101,8 @@ export function createServiceScope(options: ServiceScopeOptions): ServiceScope {
         });
         void ack.then(resolve, reject);
       });
-    } });
+    }
+    return Object.freeze(Object.defineProperty(audit, "signal", { value: controller.signal })) as Audit;
   }
 
   function release(client: Client): Promise<void> {
@@ -169,7 +164,7 @@ export function createServiceScope(options: ServiceScopeOptions): ServiceScope {
       const binding: AuditBinding = { open: true, pending: new Set() };
       const onReject = (cause: unknown) => { binding.open = false; reject(cause); };
       try {
-        observe<object>(factory(contextFor(source, binding)), raw => {
+        observe<object>(factory(bindAudit(source, binding)), raw => {
           try {
             const view = own(raw, binding);
             admit();
@@ -187,13 +182,7 @@ export function createServiceScope(options: ServiceScopeOptions): ServiceScope {
     });
   }
 
-  return Object.freeze({
-    createContext(source: string): ServiceClientContext {
-      if (typeof source !== "string" || !source.length) invalid("A nonempty service source is required.");
-      const token = Object.freeze(Object.create(null)) as ServiceClientContext;
-      bindings.set(token, factory => create(source, factory));
-      return token;
-    },
+  const scope = Object.freeze({
     get auditFailure() { return failure; },
     [Symbol.asyncDispose]() {
       if (!closing) {
@@ -205,12 +194,14 @@ export function createServiceScope(options: ServiceScopeOptions): ServiceScope {
           owned.clear();
           await drain(recording);
           const errors = results.flatMap(result => result.status === "rejected" ? [result.reason as unknown] : []);
-          if (errors.length) throw new AggregateError(failure ? [failed(), ...errors] : errors, "Service scope finalization failed.");
+          if (errors.length) throw new AggregateError(failure ? [failed(), ...errors] : errors, "Audit scope finalization failed.");
           if (failure) throw failed();
         });
         void closing.catch(() => {});
       }
       return closing;
     },
-  });
+  }) as AuditScope;
+  scopes.set(scope, create);
+  return scope;
 }

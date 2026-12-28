@@ -1,4 +1,4 @@
-import { createService, type AuditCallback, type AuditEntryOf, type AuditEvents, type Service, type ServiceContext, type ServiceDefinition } from "@lychee-tools/contract";
+import { createService, type Audit, type AuditCallback, type AuditEntryOf, type AuditEvents, type Service, type ServiceDefinition } from "@lychee-tools/contract";
 
 const audits = {
   "meter.read": {
@@ -13,10 +13,16 @@ interface MeterClient extends AsyncDisposable { read(request: object): Promise<n
 const service = createService({
   description: "A scoped meter.",
   audits,
-  async createClient({ audit }: ServiceContext<MeterEntry>): Promise<MeterClient> {
+  async createClient(audit: Audit<MeterEntry>): Promise<MeterClient> {
+    const emit: AuditCallback<MeterEntry> = audit;
+    // @ts-expect-error a plain callback lacks the signal
+    const missingSignal: Audit<MeterEntry> = () => Promise.resolve();
+    // @ts-expect-error the issued function does not take a receiver
+    void audit.call({}, { event: "meter.closed" });
+    void missingSignal;
     return {
       async read() {
-        await audit({ event: "meter.read", payload: { bytes: 5 } });
+        await emit({ event: "meter.read", payload: { bytes: 5 } });
         await audit({ event: "meter.read", payload: { bytes: 5, cached: true } });
         // @ts-expect-error unknown audit event
         await audit({ event: "meter.wrote" });
@@ -62,7 +68,7 @@ typed.audits["meter.read"].payloadSchema.required satisfies readonly ["bytes"];
 createService<object, typeof audits>({
   description: "An explicitly typed Service.",
   audits,
-  async createClient({ audit }) {
+  async createClient(audit) {
     await audit({ event: "meter.closed" });
     // @ts-expect-error explicit type arguments do not erase the declared payload
     await audit({ event: "meter.read" });
@@ -72,7 +78,7 @@ createService<object, typeof audits>({
 const exactDefinition: ServiceDefinition<object, typeof audits> = {
   description: "A definition with the same audit declaration.",
   audits,
-  async createClient({ audit }) {
+  async createClient(audit) {
     await audit({ event: "meter.read", payload: { bytes: 1 } });
     // @ts-expect-error a Service factory cannot emit an undeclared event
     await audit({ event: "meter.wrote" });
@@ -88,8 +94,9 @@ createService(exactDefinition);
 const silent = createService({
   description: "A service with no audit events.",
   audits: {},
-  async createClient({ audit }) {
-    audit satisfies AuditCallback<never>;
+  async createClient(audit) {
+    audit satisfies Audit<never>;
+    audit.signal satisfies AbortSignal;
     // @ts-expect-error an empty declaration permits no emissions
     await audit({ event: "unexpected" });
     return {};
@@ -105,7 +112,7 @@ const inline = createService({
       { type: "object", properties: { status: { const: "failed" }, code: { type: "string" } }, required: ["status", "code"] },
     ] } },
   },
-  async createClient({ audit }) {
+  async createClient(audit) {
     await audit({ event: "response", payload: { status: "completed" } });
     // @ts-expect-error a failed response needs a code
     await audit({ event: "response", payload: { status: "failed" } });
@@ -117,7 +124,7 @@ inline.audits.response.payloadSchema.anyOf[0].properties.status.const satisfies 
 const inferred = createService({
   description: "Both callbacks are inferred from the same declaration.",
   audits,
-  async createClient({ audit }) {
+  async createClient(audit) {
     return { async read() {
       await audit({ event: "meter.read", payload: { bytes: 1 } });
       // @ts-expect-error not a declared event
@@ -145,7 +152,7 @@ void inferred; void sameEntries;
 createService({
   description: "A service whose one payload may be an empty object.",
   audits: { ready: { description: "Ready.", payloadSchema: { type: "object", additionalProperties: false } } },
-  async createClient({ audit }) {
+  async createClient(audit) {
     await audit({ event: "ready", payload: {} });
     // @ts-expect-error an empty object payload is distinct from no payload
     await audit({ event: "ready" });
@@ -169,7 +176,7 @@ const absent: Service<object> = { ...managed, audits: undefined };
 const erased: ServiceDefinition<object> = { ...programmatic, audits };
 const fromTypedDefinition: ServiceDefinition<object> = {
   ...programmatic, audits: {},
-  async createClient({ audit }) {
+  async createClient(audit) {
     // @ts-expect-error a typed silent Service cannot emit an event
     await audit({ event: "unexpected" });
     return {};
@@ -219,7 +226,7 @@ createService<object>({ ...programmatic,
 });
 createService({ ...programmatic, audits,
   // @ts-expect-error a factory cannot emit an undeclared event
-  async createClient({ audit }: ServiceContext<{ event: "meter.wrote" }>) { void audit; return {}; },
+  async createClient(audit: Audit<{ event: "meter.wrote" }>) { void audit; return {}; },
 });
 createService({ ...programmatic, audits,
   // @ts-expect-error a reducer must accept the full declared stream
