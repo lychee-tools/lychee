@@ -1,6 +1,6 @@
-/** Check public contracts and the README example link without writing fixtures into the repo. */
+/** Check public contracts and README snippets without writing fixtures into the repo. */
 import assert from "node:assert/strict";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -54,13 +54,16 @@ function typeTest(name: string, source: Fixture["source"], roots: string[] = [])
 }
 
 typeTest("Operation inventory is authored separately from native wire declarations", [/* ts-fixture: .. */ `
-import type { Operation, Service } from '@lychee-tools/contract';
-const op: Operation = { description: 'Read one', kind: 'read', inputSchema: { type: 'object' }, outputSchema: { type: 'integer' } };
-const service: Service<{ read(args: object): number; [Symbol.asyncDispose](): Promise<void> }> = {
-  description: 'One scoped client', audits: {}, operations: { read: op }, async createClient() { return { read: () => 1, async [Symbol.asyncDispose]() {} }; },
-};
-// @ts-expect-error a Service must describe itself
-const unnamed: Service<{ [Symbol.asyncDispose](): Promise<void> }> = { audits: {}, async createClient() { return { async [Symbol.asyncDispose]() {} }; } };
+import { defineService, type Operation, type Service, type ServiceDefinition } from '@lychee-tools/contract';
+const op = { description: 'Read one', kind: 'read', inputSchema: { type: 'object' }, outputSchema: { type: 'integer' } } as const satisfies Operation;
+type Client = { read(args: object): Promise<number>; [Symbol.asyncDispose](): Promise<void> };
+const definition = {
+  description: 'One scoped client', audits: {}, operations: { read: op },
+  async createClient() { return { async read(_args: object) { return 1; }, async [Symbol.asyncDispose]() {} }; },
+} satisfies ServiceDefinition<Client>;
+const service: Service<Client> = defineService(definition);
+// @ts-expect-error a Service definition must describe itself
+const unnamed: ServiceDefinition<{ [Symbol.asyncDispose](): Promise<void> }> = { audits: {}, async createClient() { return { async [Symbol.asyncDispose]() {} }; } };
 // @ts-expect-error operation names belong to the client and host registry
 const named: Operation = { ...op, name: 'read' };
 void service; void unnamed; void named;
@@ -139,24 +142,27 @@ void request; void cancelled; void completed; void failed; void missing; void ex
 typeTest("Service audit declarations drive the producer and reducer types", [], [resolve(import.meta.dirname, "audit-types.ts")]);
 
 test("defineService preserves audit declarations without runtime processing", async () => {
-  const { defineService } = await import("@lychee-tools/contract");
+  const { defineService, isService } = await import("@lychee-tools/contract");
   const audits = { closed: { description: "Client closed." } } as const;
   const definition = {
     description: "A scoped client.", audits,
     async createClient() { throw new Error("defineService must not create a client"); },
   };
   const service = defineService(definition);
-  assert.equal(service, definition);
+  assert.notEqual(service, definition);
+  assert.notEqual(service.createClient, definition.createClient);
+  assert.ok(isService(service));
+  assert.ok(!isService(definition));
+  assert.ok(!isService({ ...service }));
   assert.equal(service.audits, audits);
   assert.equal(Object.isFrozen(audits), false);
 });
 
-test("Service contract README links to the runnable counter Service", async () => {
+typeTest("Service contract README snippets typecheck independently against the public entry", async () => {
   const markdown = await readFile(resolve(import.meta.dirname, "../README.md"), "utf8");
-  const links = [...markdown.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map(([, href]) => href);
-  const file = "examples/basic/counter.ts";
-  assert.ok(links.includes(`https://github.com/lychee-tools/lychee/blob/main/${file}`), `README.md should link to ${file}`);
-  assert.ok((await stat(resolve(import.meta.dirname, "../../..", file))).isFile(), file);
+  const snippets = [...markdown.matchAll(/```ts\n([\s\S]*?)\n```/g)].map(([, source]) => source);
+  assert.ok(snippets.some(source => source.includes("await using scope")));
+  return snippets;
 });
 
 test("Service contract single entry stays browser-safe and exports only runtime contract helpers", async () => {
@@ -172,7 +178,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
       const isType = ts.isImportDeclaration(statement) ? statement.importClause?.isTypeOnly : statement.isTypeOnly;
       if (specifier.text.startsWith("./")) {
         assert.match(specifier.text, /^\.\/[\w-]+\.js$/, `${name}: portable local specifier`);
-        if (!isType) assert.ok(["./service.js", "./chat.js"].includes(specifier.text), `${name}: local runtime edge`);
+        if (!isType) assert.ok(["./service.js", "./service-scope.js", "./chat.js"].includes(specifier.text), `${name}: local runtime edge`);
       } else {
         assert.fail(`${name}: unexpected dependency ${specifier.text}`);
       }
@@ -180,7 +186,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
     assert.doesNotMatch(source, /\b(?:process|Buffer|fetch|require)\b/, `${name}: server/network dependency`);
   }
   const root = await import("@lychee-tools/contract");
-  assert.deepEqual(Object.keys(root).sort(), ["chatParameterLimits", "defineService"]);
+  assert.deepEqual(Object.keys(root).sort(), ["chatParameterLimits", "createServiceScope", "defineService", "isService"]);
   assert.deepEqual(root.chatParameterLimits, { bytes: 1_000_000, depth: 128, nodes: 100_000 });
   assert.ok(Object.isFrozen(root.chatParameterLimits));
   const manifest = JSON.parse(await readFile(resolve(directory, "package.json"), "utf8"));

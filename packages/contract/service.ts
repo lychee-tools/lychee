@@ -1,5 +1,6 @@
-/** Structural contract for scoped clients, operations, audit capture, and pure summaries. */
+/** Contract for managed clients, operations, audit capture, and pure summaries. */
 import type { JsonSchemaObject, SchemaValue } from "./schema.js";
+import { openBoundClient, type ServiceClientContext, type ServiceContext } from "./service-scope.js";
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 /** Awaited, identity-bound client audit capture, separate from application logging. */
 export type AuditEntry = Readonly<{ event: string; payload?: Record<string, unknown> }>;
@@ -31,13 +32,39 @@ export interface Operation<TInput extends JsonSchemaObject = JsonSchemaObject, T
   readonly inputSchema: TInput;
   readonly outputSchema: TOutput;
 }
-/** A configured definition creates a scoped client; statistics remain pure. */
-export interface Service<TClient extends object, A extends AuditEvents = NoAuditEvents> {
+type ServiceMetadata<TClient extends object, A extends AuditEvents> = {
   readonly description: string;
   readonly audits: A & CheckedAuditEvents<A>;
-  readonly createClient: (this: void, audit: AuditCallback<AuditEntryOf<A>>) => Promise<TClient & Partial<AsyncDisposable>>;
   readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<A>>;
   readonly operations?: { readonly [K in keyof TClient & string]?: Operation };
+};
+
+type CheckedClient<C> = {
+  [K in keyof C as K extends typeof Symbol.asyncDispose ? never : K]:
+    K extends string | number ? K extends "then" ? never
+      : IsAny<C[K]> extends true ? never
+        : Exclude<C[K], undefined> extends (...args: never[]) => infer R
+          ? IsAny<R> extends true ? never : [R] extends [Promise<unknown>] ? C[K] : never
+          : never
+      : never;
+};
+
+/** The author supplies a factory and metadata; only defineService makes them executable as a Service. */
+export type ServiceDefinition<C extends object, A extends AuditEvents = NoAuditEvents> = ServiceMetadata<C, A> & {
+  readonly createClient: (this: void, context: ServiceContext<AuditEntryOf<A>>) => Promise<C & CheckedClient<NoInfer<C>> & Partial<AsyncDisposable>>;
+};
+
+const managedService: unique symbol = Symbol.for("@lychee-tools/contract/service/1");
+/** A managed Service with one public client creation entry point. */
+export type Service<C extends object, A extends AuditEvents = NoAuditEvents> = ServiceMetadata<C, A> & {
+  readonly [managedService]: true;
+  readonly createClient: (this: void, context: ServiceClientContext) => Promise<{ [Symbol.asyncDispose](): Promise<void> } & C & CheckedClient<C>>;
+};
+
+/** Nominal runtime check independent of the loaded copy. Not a security boundary. */
+export function isService(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  return Object.getOwnPropertyDescriptor(value, managedService)?.value === value;
 }
 
 type IsAny<T> = 0 extends (1 & T) ? true : false;
@@ -71,15 +98,29 @@ type CheckedAuditEvents<A extends AuditEvents> = keyof A extends never ? NoAudit
       : never;
   };
 
-/** Check declarations and return the exact definition unchanged. Infer generic arguments when declaring operations or audit events. */
+/** Check declarations and capture the factory in a managed Service. Infer generics for literal declarations. */
 export function defineService<
   C extends object, const A extends AuditEvents = NoAuditEvents,
   const O extends object = never, const D extends object = Record<never, never>,
 >(service: {
   readonly description: string;
   readonly audits: A & CheckedAuditEvents<NoInfer<A>>;
-  readonly createClient: Service<C, NoInfer<A>>["createClient"];
+  readonly createClient: ServiceDefinition<C, NoInfer<A>>["createClient"];
   readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<NoInfer<A>>>;
   readonly operations?: O & CheckedOperations<NoInfer<C>, NoInfer<O>>;
-} & D & NoInfer<{ readonly audits: A }>): D & Omit<Service<C, A>, keyof D>;
-export function defineService(service: unknown): unknown { return service; }
+} & D & NoInfer<{ readonly audits: A }>): Readonly<Omit<D, "createClient">> & Omit<Service<C, A>, Exclude<keyof D, "createClient">>;
+export function defineService(definition: object): unknown {
+  if (definition === null || typeof definition !== "object" || isService(definition)) {
+    throw new TypeError("Pass a Service definition, not an executable Service, to defineService.");
+  }
+  const descriptors = Object.getOwnPropertyDescriptors(definition);
+  const factory = descriptors.createClient;
+  if (!factory || !factory.enumerable || !("value" in factory) || typeof factory.value !== "function") {
+    throw new TypeError("A Service definition requires an own enumerable createClient factory.");
+  }
+  const create = factory.value;
+  descriptors.createClient = { enumerable: true, value: (context: ServiceClientContext) => openBoundClient(context, create) };
+  const service = Object.defineProperties(Object.create(null), descriptors) as object;
+  Object.defineProperty(service, managedService, { value: service });
+  return Object.freeze(service);
+}

@@ -13,22 +13,46 @@ Install with `npm install @lychee-tools/contract`. The browser-safe entry export
 
 ## Service and Client
 
-A Service has a nonempty description and a factory `createClient(audit)` that returns a client object asynchronously. A client may provide `[Symbol.asyncDispose]()` with the standard asynchronous-disposable signature. Use ordinary or null-prototype objects with own enumerable data properties for definitions and string-keyed client methods. The disposer must be an own data property but need not be enumerable. Symbol lifecycle accessors and inherited disposers are invalid; other symbol client members are unsupported.
-
-`defineService` checks types and returns the supplied definition unchanged. It does not open a client, capture or validate schemas, or add execution policy. Let it infer the definition when declaring operations or audit events.
+A `ServiceDefinition` describes a Service and provides its author-side `createClient(context)` factory. `defineService(definition)` is the only supported way to turn it into an executable `Service`. It creates a new, frozen Service, captures the factory without invoking it, and retains metadata by shallow descriptor copy; it does not copy or validate nested schemas. Prefer inference for literal declarations. `isService(value)` distinguishes a managed Service from an author definition or a structural copy. Metadata-only use (for example, reading schemas or reducing recorded entries) does not require a client.
 
 ### How a Service is used
 
-- **Service author:** Keep clients short-lived and expect the same factory to be called repeatedly. Open resources on demand and keep mutable client state separate. The factory cleans up any resources it has not handed over to an acquired client. Omit the disposer for a resource-free client; otherwise, use it to release resources and drain work the client started, including awaiting acknowledgement of final audit entries. Follow the [audit acknowledgement obligations](#audit-acknowledgement) before reporting operation success.
-- **Executor:** Choose the registration name and when each client scope begins and ends. Capture an independent snapshot while preserving the original receiver for calls. Invoke each acquired client's captured disposer once at the end of its scope, skipping clients without one. Bind the audit callback to the source and acknowledge entries under the [audit rules](#audit-acknowledgement). A direct caller manages its own client scope and callback.
+A host chooses the audit source names and scope lifetime. It acquires a managed client only through `service.createClient(scope.for(source))`. An author factory receives a different value, the read-only `ServiceContext` with `audit(entry)` and a cooperative `signal`. The author never binds a source name or has to guard individual methods.
 
-For Runner's specific scopes, see [Job execution](https://github.com/lychee-tools/lychee/blob/main/packages/runner/JOB.md#execution-interface-and-lifecycle) and [Conversation dependencies](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#conversation-dependencies-and-primary-model).
+```ts
+import { createServiceScope, defineService } from "@lychee-tools/contract";
+
+const counter = defineService({
+  description: "A scoped counter.",
+  audits: { "counter.read": { description: "The counter was read." } },
+  async createClient({ audit }) {
+    return {
+      async read() {
+        await audit({ event: "counter.read" });
+        return 1;
+      },
+    };
+  },
+});
+
+// This host explicitly opts out of audit retention. A recording host supplies
+// `audit(source, entry)` and resolves it only when the entry is durably recorded.
+await using scope = createServiceScope({ audit: () => Promise.resolve() });
+const counts = await counter.createClient(scope.for("counts"));
+const count = await counts.read();
+```
+
+Use ordinary or null-prototype client objects with own enumerable string methods, and return a native `Promise` from the factory and every business method. No `async` keyword is required (for example, `read: () => Promise.resolve(1)`). Managed methods retain the original receiver and start synchronously at admission, even if extracted from the client. Synchronous throws and denied admission reject the returned Promise. Use `audits: {}` and omit calls to `audit` for a Service with no audit evidence.
+
+Every managed client can be closed early with `[Symbol.asyncDispose]()`; otherwise its scope closes it. Authors may omit the native disposer on a resource-free client. A supplied native disposer must be an own data property, but need not be enumerable. It coordinates resources and any background work not returned to the host; it can still await acknowledgements while closing. A failed factory cleans up anything it has not handed over. Scope shutdown stops new acquisitions and calls, starts disposal without waiting for in-flight calls that may depend on cleanup, and waits for in-flight acquisition, operations, disposal, and all admitted audits. Disposers are captured and invoked once, including for late handoffs. Closing one client does not close the scope. Normal shutdown drains without aborting its signal.
+
+Within a scope, registrations returning the same client root share one managed view and disposal. An audit keeps the source of the factory context it used, which need not be the registration used to call the method. Factories should not reuse a client root across independent scopes. Compatible Contract copies in the same JavaScript realm share source bindings through a versioned weak registry. This is a cooperating-code API, not an in-process sandbox. Hosts still own source policy, registration/schema validation, and any host-specific checks (such as Proxy detection in Node); the portable API does not claim to detect Proxies.
 
 ## Operations
 
 An **Operation** describes one string-keyed client method offered for model use. Its key is the client method name; symbol keys, including `Symbol.asyncDispose`, never become operations. Omit `operations` for a programmatic-only Service. Each operation has a description, a `read` or `write` kind, and [JSON Schema documents](#operation-schemas) for one object request and the business result. Supply the method's TypeScript signature independently of these schemas. An operation is neither a provider wire tool nor an approval.
 
-Declaring an operation does not wrap the method; on programmatic calls, the client owns validation. For model use, see Runner's [tool binding](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#conversation-configuration-and-tool-binding), [schema admission and validation](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#operation-schema-validation), and [write approval](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#write-tools-and-user-approval) policies.
+All client methods use the same managed Promise boundary, with or without an Operation declaration. The client owns programmatic input validation. For model use, see Runner's [tool binding](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#conversation-configuration-and-tool-binding), [schema admission and validation](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#operation-schema-validation), and [write approval](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#write-tools-and-user-approval) policies.
 
 ### Operation schemas
 
@@ -70,7 +94,7 @@ This rule governs what authors retain; it does not require the executor to trace
 
 Every Service definition has an `audits` object, independent of its operations. Key it by exact, nonblank event names. Each `AuditEvent` has a nonblank `description` and, for events with a payload, a draft-07 `payloadSchema`. Use a schema object that [projects](#operation-schemas) to a JSON object or a union of object shapes. With a schema, the payload is required, even if the schema permits `{}`. Omit `payloadSchema` for an event that carries no payload. Use `audits: {}` only when the Service emits no events; its callback then accepts no entries. A Service can emit audits without defining `summarizeAudit`.
 
-`defineService` uses the same event-discriminated union for the callback in `createClient` and the stream in `summarizeAudit`. Keep the declaration narrow when sharing it: use `as const satisfies AuditEvents`. Use `AuditEntryOf<typeof audits>` to name the union for separately typed producers or reducers. For example, if TypeScript needs an explicit factory signature alongside `operations`, annotate its audit parameter as `AuditCallback<AuditEntryOf<typeof audits>>` and supply the client return type.
+`defineService` uses the same event-discriminated union for the callback in `createClient` and the stream in `summarizeAudit`. Keep the declaration narrow when sharing it: use `as const satisfies AuditEvents`. Use `AuditEntryOf<typeof audits>` to name the union for separately typed producers or reducers. For example, if TypeScript needs an explicit factory signature alongside `operations`, annotate its context as `ServiceContext<AuditEntryOf<typeof audits>>` and supply the client return type.
 
 ```ts
 import { defineService, type AuditEvents } from "@lychee-tools/contract";
@@ -90,7 +114,7 @@ const audits = {
 const service = defineService({
   description: "Read a scoped byte meter.",
   audits,
-  async createClient(audit) {
+  async createClient({ audit }) {
     return {
       async read() {
         await audit({ event: "meter.read", payload: { bytes: 5 } });
@@ -111,13 +135,17 @@ const service = defineService({
 });
 ```
 
-When explicitly typing a definition, use `Service<Client, typeof audits>` to retain the declaration and derive both callback types from it. `Service<Client>` describes a Service with no events and still requires `audits: {}`.
+When explicitly typing a definition, use `ServiceDefinition<Client, typeof audits>` to retain the declaration and derive both callback types from it. The returned `Service<Client, typeof audits>` instead takes an opaque `ServiceClientContext` from the host. Omitting the audit generic describes a declaration with no events and still requires `audits: {}`.
 
 The declaration describes facts and enables structural type checking. It does not by itself validate runtime values or historical records, change acknowledgement policy, or authorize exposing audit data or descriptions to a model. For Runner's checks, see [Service registration and audit sources](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources).
 
 ### Audit acknowledgement
 
-The Service awaits `audit` before reporting operation success. When recording, the executor acknowledges an entry only after it is durably stored. Acknowledgement attests to recording, not to transmission, billing, or any other side effect. Some Services, such as [Chat](#chat-audit), also use request acknowledgement as a gate before external work. A rejected acknowledgement is a recording failure, not a rollback. A direct caller that deliberately opts out of retention can supply a no-op callback; that does not create durable evidence. See the runnable [counter Service](https://github.com/lychee-tools/lychee/blob/main/examples/basic/counter.ts) for an operation that waits for acknowledgement before returning.
+The Service awaits `audit` before reporting operation success. When recording, the host acknowledges an entry only after it is durably stored. Acknowledgement attests to recording, not to transmission, billing, or any other side effect. Some Services, such as [Chat](#chat-audit), also use request acknowledgement as a gate before external work. A rejected acknowledgement is a recording failure, not a rollback. Do not assume that a missing response entry means there were no effects, and do not blindly retry.
+
+The first failed sink acknowledgement faults the scope and aborts the cooperative signal with a generic reason. The originating audit call rejects with its cause; unrelated clients do not get the entry or underlying cause through admission or the signal. The scope owner can inspect `scope.auditFailure` for the first source and cause. New business calls and acquisitions reject; any in-flight call or factory that would otherwise fulfill after the fault rejects as well, even if author code caught the failed acknowledgement. A business rejection does not itself fault the scope. Scope disposal rejects if recording failed, even when every business caller caught its error.
+
+Record finalization is separate from business admission. Audit from admitted work and cleanup can reach the sink until its client lifetime ends. The sink decides what final evidence it can actually accept, including after a fault. The wrapper never retries an audit, fakes an acknowledgement, or exposes a later sink failure's underlying cause to another client.
 
 ### Schema evolution
 
