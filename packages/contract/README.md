@@ -17,7 +17,7 @@ A `ServiceDefinition` describes a Service and provides its author-side `createCl
 
 ### How a Service is used
 
-A host chooses the audit source names and scope lifetime. It acquires a managed client only through `service.createClient(scope.for(source))`. An author factory receives a different value, the read-only `ServiceContext` with `audit(entry)` and a cooperative `signal`. The author never binds a source name or has to guard individual methods.
+A host chooses the audit source names and scope lifetime. It acquires a managed client only through `service.createClient(scope.createContext(source))`. An author factory receives a different value, the read-only `ServiceContext` with `audit(entry)` and a cooperative `signal`. The author never binds a source name or has to guard individual methods.
 
 ```ts
 import { createServiceScope, defineService } from "@lychee-tools/contract";
@@ -38,7 +38,7 @@ const counter = defineService({
 // This host explicitly opts out of audit retention. A recording host supplies
 // `audit(source, entry)` and resolves it only when the entry is durably recorded.
 await using scope = createServiceScope({ audit: () => Promise.resolve() });
-const counts = await counter.createClient(scope.for("counts"));
+const counts = await counter.createClient(scope.createContext("counts"));
 const count = await counts.read();
 ```
 

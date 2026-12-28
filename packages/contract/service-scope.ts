@@ -15,7 +15,7 @@ export interface ServiceScopeOptions {
   readonly audit: (this: void, source: string, entry: AuditEntry) => Promise<void>;
 }
 export interface ServiceScope extends AsyncDisposable {
-  for(source: string): ServiceClientContext;
+  createContext(source: string): ServiceClientContext;
   [Symbol.asyncDispose](): Promise<void>;
   /** Owner-only evidence; clients and author contexts do not expose this. */
   readonly auditFailure: Readonly<{ source: string; cause: unknown }> | undefined;
@@ -56,7 +56,7 @@ async function drain(pending: Set<Promise<unknown>>): Promise<void> {
 export function openBoundClient(context: ServiceClientContext, factory: Factory): Promise<object> {
   try {
     const create = bindings.get(context);
-    if (!create) invalid("Pass a source binding from scope.for(source) to createClient.");
+    if (!create) invalid("Pass a source binding from scope.createContext(source) to createClient.");
     return create(factory);
   } catch (cause) { return Promise.reject(cause); }
 }
@@ -188,7 +188,7 @@ export function createServiceScope(options: ServiceScopeOptions): ServiceScope {
   }
 
   return Object.freeze({
-    for(source: string): ServiceClientContext {
+    createContext(source: string): ServiceClientContext {
       if (typeof source !== "string" || !source.length) invalid("A nonempty service source is required.");
       const token = Object.freeze(Object.create(null)) as ServiceClientContext;
       bindings.set(token, factory => create(source, factory));

@@ -30,7 +30,7 @@ const good = defineService({ ...def, summarizeAudit: async entries => { for awai
 const count: Promise<{count:number}> = good.summarizeAudit((async function*(): AsyncIterable<Entry> {})());
 const typedInput: SchemaValue<NonNullable<typeof good.operations>["read"]["inputSchema"]> = {id:"1"};
 await using scope = createServiceScope({ audit: () => Promise.resolve() });
-const scoped: Client = await good.createClient(scope.for("read"));
+const scoped: Client = await good.createClient(scope.createContext("read"));
 void scoped; void count; void typedInput;
 function checkAuditTypes() {
   // @ts-expect-error a default audit callback accepts an object payload, not an array
