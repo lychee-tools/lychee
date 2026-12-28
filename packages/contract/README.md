@@ -17,7 +17,7 @@ A `ServiceDefinition` describes a Service and provides its author-side `createCl
 
 ### How a Service is used
 
-A host creates an `AuditScope` with `createAuditScope({ audit(source, entry) { … } })` and acquires a managed client only through `service.createClient(scope, source)`, where `source` is a nonempty string chosen by the host. The scope owns client lifetime and shares admission and audit fault state. An author factory receives neither the scope nor the source. It receives a callable `Audit<TEntry>`: await `audit(entry)` for acknowledgement, and pass its read-only `audit.signal` to work that can stop cooperatively on audit failure. Pass `audit` directly to helpers that need it. An entry-only helper can accept `AuditCallback<TEntry>`, which does not require a signal; the host's two-argument sink is specified by `AuditScopeOptions["audit"]`.
+A host creates an `AuditScope` with `createAuditScope({ async record(source, entry) { … } })` and acquires a managed client only through `service.createClient(scope, source)`, where `source` is a nonempty string chosen by the host. The scope owns client lifetime and shares admission and audit fault state. An author factory receives neither the scope nor the source. It receives a callable `Audit<TEntry>`: await `audit(entry)` for acknowledgement, and pass its read-only `audit.signal` to work that can stop cooperatively on audit failure. Pass `audit` directly to helpers that need it. An entry-only helper can accept `AuditCallback<TEntry>`, which does not require a signal; the host's only option is the required two-argument `record` callback (`AuditScopeOptions["record"]`).
 
 ```ts
 import { createAuditScope, createService } from "@lychee-tools/contract";
@@ -36,8 +36,8 @@ const counter = createService({
 });
 
 // This host explicitly opts out of audit retention. A recording host supplies
-// `audit(source, entry)` and resolves it only when the entry is durably recorded.
-await using scope = createAuditScope({ audit: () => Promise.resolve() });
+// `record(source, entry)` and resolves it only when the entry is durably recorded.
+await using scope = createAuditScope({ record: () => Promise.resolve() });
 const counts = await counter.createClient(scope, "counts");
 const count = await counts.read();
 ```

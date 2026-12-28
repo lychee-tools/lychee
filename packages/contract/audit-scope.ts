@@ -4,7 +4,7 @@ import type { Audit, AuditEntry } from "./service.js";
 declare const auditScope: unique symbol;
 
 export interface AuditScopeOptions {
-  readonly audit: (this: void, source: string, entry: AuditEntry) => Promise<void>;
+  readonly record: (this: void, source: string, entry: AuditEntry) => Promise<void>;
 }
 /** Host-owned audit fault domain and lifetime for the clients it acquires. */
 export interface AuditScope extends AsyncDisposable {
@@ -67,8 +67,8 @@ type Client = {
 
 /** Create a shared audit scope. An audit sink, including a deliberate no-op, is required. */
 export function createAuditScope(options: AuditScopeOptions): AuditScope {
-  const sink = options.audit;
-  if (typeof sink !== "function") invalid("A service audit sink is required.");
+  const record = options?.record;
+  if (typeof record !== "function") invalid("createAuditScope requires a record(source, entry) callback.");
   const controller = new AbortController();
   let accepting = true, closing: Promise<void> | undefined;
   let failure: AuditScope["auditFailure"];
@@ -96,7 +96,7 @@ export function createAuditScope(options: AuditScopeOptions): AuditScope {
             refuse(cause);
           }
           try {
-            observe(sink(source, args[0]), () => accept(), onReject);
+            observe(record(source, args[0]), () => accept(), onReject);
           } catch (cause) { onReject(cause); }
         });
         void ack.then(resolve, reject);

@@ -29,7 +29,7 @@ const good = createService({ ...def, summarizeAudit: async entries => { for awai
 });
 const count: Promise<{count:number}> = good.summarizeAudit((async function*(): AsyncIterable<Entry> {})());
 const typedInput: SchemaValue<NonNullable<typeof good.operations>["read"]["inputSchema"]> = {id:"1"};
-await using scope = createAuditScope({ audit: () => Promise.resolve() });
+await using scope = createAuditScope({ record: () => Promise.resolve() });
 const scoped: Client = await good.createClient(scope, "read");
 void scoped; void count; void typedInput;
 
@@ -160,6 +160,12 @@ function explicitClient() {
 void negatives; void explicitClient;
 
 function managedBoundary() {
+  // @ts-expect-error record is required
+  createAuditScope({});
+  // @ts-expect-error the author-side name is not a host option
+  createAuditScope({ audit: () => Promise.resolve() });
+  // @ts-expect-error a record callback must return a Promise
+  createAuditScope({ record() {} });
   const silent = createService({ description: "No runtime audit needed.", audits: {},
     async createClient(audit) {
       audit.signal satisfies AbortSignal;
