@@ -13,7 +13,7 @@ Install with `npm install @lychee-tools/contract`. The browser-safe entry export
 
 ## Service and Client
 
-A `ServiceDefinition` describes a Service and provides its author-side `createClient(audit)` factory. `createService(definition)` is the only supported way to turn it into an executable `Service`. It creates a new, frozen Service, captures the factory without invoking it, and retains metadata by shallow descriptor copy; it does not copy or validate nested schemas. Prefer inference for literal declarations. `isService(value)` distinguishes a managed Service from an author definition or a structural copy. Metadata-only use (for example, reading schemas or reducing recorded entries) does not require a client.
+A `ServiceDefinition` describes a Service and provides its author-side `clientFactory(audit)` factory. `createService(definition)` is the only supported way to turn it into an executable `Service`. It captures the own enumerable `clientFactory` function without invoking it or changing the definition. The new, frozen Service exposes only the managed `createClient` for acquisition; it does not expose `clientFactory`. Keep `createClient` reserved for the managed Service. Metadata is retained by shallow descriptor copy; nested schemas are not copied or validated. Prefer inference for literal declarations. `isService(value)` distinguishes a managed Service from an author definition or a structural copy. Metadata-only use (for example, reading schemas or reducing recorded entries) does not require a client.
 
 ### How a Service is used
 
@@ -25,7 +25,7 @@ import { createAuditScope, createService } from "@lychee-tools/contract";
 const counter = createService({
   description: "A scoped counter.",
   audits: { "counter.read": { description: "The counter was read." } },
-  async createClient(audit) {
+  async clientFactory(audit) {
     return {
       async read() {
         await audit({ event: "counter.read" });
@@ -94,7 +94,7 @@ This rule governs what authors retain; it does not require the executor to trace
 
 Every Service definition has an `audits` object, independent of its operations. Key it by exact, nonblank event names. Each `AuditEvent` has a nonblank `description` and, for events with a payload, a draft-07 `payloadSchema`. Use a schema object that [projects](#operation-schemas) to a JSON object or a union of object shapes. With a schema, the payload is required, even if the schema permits `{}`. Omit `payloadSchema` for an event that carries no payload. Use `audits: {}` only when the Service emits no events; its callback then accepts no entries. A Service can emit audits without defining `summarizeAudit`.
 
-`createService` uses the same event-discriminated union for the callback in `createClient` and the stream in `summarizeAudit`. Keep the declaration narrow when sharing it: use `as const satisfies AuditEvents`. Use `AuditEntryOf<typeof audits>` to name the union for separately typed producers or reducers. For example, if TypeScript needs an explicit factory signature alongside `operations`, annotate its parameter as `Audit<AuditEntryOf<typeof audits>>` and supply the client return type.
+`createService` uses the same event-discriminated union for the callback in `clientFactory` and the stream in `summarizeAudit`. Keep the declaration narrow when sharing it: use `as const satisfies AuditEvents`. Use `AuditEntryOf<typeof audits>` to name the union for separately typed producers or reducers. For example, if TypeScript needs an explicit factory signature alongside `operations`, annotate its parameter as `Audit<AuditEntryOf<typeof audits>>` and supply the client return type.
 
 ```ts
 import { createService, type AuditEvents, type ServiceDefinition } from "@lychee-tools/contract";
@@ -115,7 +115,7 @@ type MeterClient = { read(): Promise<number> };
 const definition = {
   description: "Read a scoped byte meter.",
   audits,
-  async createClient(audit) {
+  async clientFactory(audit) {
     return {
       async read() {
         await audit({ event: "meter.read", payload: { bytes: 5 } });

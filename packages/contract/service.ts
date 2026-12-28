@@ -58,7 +58,8 @@ type CheckedClient<C> = {
 
 /** The author supplies a factory and metadata; only createService makes them executable as a Service. */
 export type ServiceDefinition<C extends object, A extends AuditEvents = NoAuditEvents> = ServiceMetadata<C, A> & {
-  readonly createClient: (this: void, audit: Audit<AuditEntryOf<A>>) => Promise<C & CheckedClient<NoInfer<C>> & Partial<AsyncDisposable>>;
+  readonly clientFactory: (this: void, audit: Audit<AuditEntryOf<A>>) => Promise<C & CheckedClient<NoInfer<C>> & Partial<AsyncDisposable>>;
+  readonly createClient?: never;
 };
 
 const managedService: unique symbol = Symbol.for("@lychee-tools/contract/service/1");
@@ -107,7 +108,13 @@ type CheckedAuditEvents<A extends AuditEvents> = keyof A extends never ? NoAudit
 
 // Validate the inferred client separately from the factory's contextual return type.
 // Reading method result types during return inference can make inline methods circular.
-type CheckClientFactory<C> = [C] extends [CheckedClient<C>] ? unknown : { readonly createClient: never };
+type CheckClientFactory<C> = [C] extends [CheckedClient<C>] ? unknown : { readonly clientFactory: never };
+
+// Preserve precise metadata, not the raw factory or an index that could reintroduce a reserved key.
+type DefinitionMetadata<D> = {
+  readonly [K in keyof D as "clientFactory" extends K ? never : "createClient" extends K ? never
+    : number extends K ? never : symbol extends K ? never : K]: D[K];
+};
 
 /** Check declarations and capture the factory in a managed Service. Infer generics for literal declarations. */
 export function createService<
@@ -116,20 +123,25 @@ export function createService<
 >(service: {
   readonly description: string;
   readonly audits: A & CheckedAuditEvents<NoInfer<A>>;
-  readonly createClient: (this: void, audit: Audit<AuditEntryOf<NoInfer<A>>>) => Promise<C & Partial<AsyncDisposable>>;
+  readonly clientFactory: (this: void, audit: Audit<AuditEntryOf<NoInfer<A>>>) => Promise<C & Partial<AsyncDisposable>>;
+  readonly createClient?: never;
   readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<NoInfer<A>>>;
   readonly operations?: O & CheckedOperations<NoInfer<C>, NoInfer<O>>;
-} & D & NoInfer<{ readonly audits: A }> & NoInfer<CheckClientFactory<C>>): Readonly<Omit<D, "createClient">> & Omit<Service<C, A>, Exclude<keyof D, "createClient">>;
+} & D & NoInfer<{ readonly audits: A }> & NoInfer<CheckClientFactory<C>>): DefinitionMetadata<D> & Omit<Service<C, A>, keyof DefinitionMetadata<D>>;
 export function createService(definition: object): unknown {
   if (definition === null || typeof definition !== "object" || isService(definition)) {
     throw new TypeError("Pass a Service definition, not an executable Service, to createService.");
   }
   const descriptors = Object.getOwnPropertyDescriptors(definition);
-  const factory = descriptors.createClient;
+  if (Object.hasOwn(descriptors, "createClient")) {
+    throw new TypeError("A Service definition reserves createClient for the managed Service; supply clientFactory instead.");
+  }
+  const factory = Object.hasOwn(descriptors, "clientFactory") ? descriptors.clientFactory : undefined;
   if (!factory || !factory.enumerable || !("value" in factory) || typeof factory.value !== "function") {
-    throw new TypeError("A Service definition requires an own enumerable createClient factory.");
+    throw new TypeError("A Service definition requires an own enumerable clientFactory function.");
   }
   const create = factory.value;
+  delete descriptors.clientFactory;
   descriptors.createClient = { enumerable: true, value: (scope: AuditScope, source: string) => openScopedClient(scope, source, create) };
   const service = Object.defineProperties(Object.create(null), descriptors) as object;
   Object.defineProperty(service, managedService, { value: service });

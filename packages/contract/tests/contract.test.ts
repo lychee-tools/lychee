@@ -71,11 +71,11 @@ const op = { description: 'Read one', kind: 'read', inputSchema: { type: 'object
 type Client = { read(args: object): Promise<number>; [Symbol.asyncDispose](): Promise<void> };
 const definition = {
   description: 'One scoped client', audits: {}, operations: { read: op },
-  async createClient() { return { async read(_args: object) { return 1; }, async [Symbol.asyncDispose]() {} }; },
+  async clientFactory() { return { async read(_args: object) { return 1; }, async [Symbol.asyncDispose]() {} }; },
 } satisfies ServiceDefinition<Client>;
 const service: Service<Client> = createService(definition);
 // @ts-expect-error a Service definition must describe itself
-const unnamed: ServiceDefinition<{ [Symbol.asyncDispose](): Promise<void> }> = { audits: {}, async createClient() { return { async [Symbol.asyncDispose]() {} }; } };
+const unnamed: ServiceDefinition<{ [Symbol.asyncDispose](): Promise<void> }> = { audits: {}, async clientFactory() { return { async [Symbol.asyncDispose]() {} }; } };
 // @ts-expect-error operation names belong to the client and host registry
 const named: Operation = { ...op, name: 'read' };
 void service; void unnamed; void named; void defineService; void createServiceScope;
@@ -153,24 +153,60 @@ void request; void cancelled; void completed; void failed; void missing; void ex
 
 typeTest("Service audit declarations drive the producer and reducer types", [], [resolve(import.meta.dirname, "audit-types.ts")]);
 
-test("createService preserves audit declarations without runtime processing", async () => {
+test("createService captures the raw factory without mutating the definition or exposing the factory", async () => {
   const { createService, isService } = await import("@lychee-tools/contract");
   const audits = { closed: { description: "Client closed." } } as const;
-  const definition = {
+  let calls = 0;
+  const definition = Object.freeze({
     description: "A scoped client.", audits,
-    async createClient() { throw new Error("createService must not create a client"); },
-  };
+    async clientFactory() { calls++; return {}; },
+  });
+  const original = Object.getOwnPropertyDescriptors(definition);
   const service = createService(definition);
+  const spread = { ...service };
+  assert.equal(calls, 0);
+  assert.deepEqual(Object.getOwnPropertyDescriptors(definition), original);
   assert.notEqual(service, definition);
-  assert.notEqual(service.createClient, definition.createClient);
+  assert.notEqual(service.createClient, definition.clientFactory);
+  assert.equal(Object.getOwnPropertyDescriptor(service, "clientFactory"), undefined);
+  assert.equal("clientFactory" in service, false);
+  assert.equal("clientFactory" in spread, false);
+  assert.equal(spread.createClient, service.createClient);
   assert.ok(isService(service));
   assert.ok(!isService(definition));
-  assert.ok(!isService({ ...service }));
+  assert.ok(!isService(spread));
   assert.equal(service.audits, audits);
   assert.equal(Object.isFrozen(audits), false);
   assert.throws(() => Reflect.apply(createService, undefined, [service]), {
     name: "TypeError", message: "Pass a Service definition, not an executable Service, to createService.",
   });
+  assert.throws(() => Reflect.apply(createService, undefined, [spread]), /reserves createClient/);
+});
+
+test("createService rejects invalid factory descriptors and reserved raw createClient members", async () => {
+  const { createService } = await import("@lychee-tools/contract");
+  const trap = () => assert.fail("a raw accessor or factory was invoked");
+  const metadata = { description: "Raw input.", audits: {} };
+  for (const definition of [
+    metadata,
+    { ...metadata, get clientFactory() { return trap(); } },
+    { ...metadata, clientFactory: 42 },
+    Object.defineProperty({ ...metadata }, "clientFactory", { value: trap }),
+    Object.assign(Object.create({ clientFactory: trap }), metadata),
+  ]) {
+    assert.throws(() => Reflect.apply(createService, undefined, [definition]), {
+      name: "TypeError", message: "A Service definition requires an own enumerable clientFactory function.",
+    });
+  }
+  for (const definition of [
+    { ...metadata, createClient: trap },
+    { ...metadata, clientFactory: trap, get createClient() { return trap(); } },
+    Object.defineProperty({ ...metadata, clientFactory: trap }, "createClient", { value: undefined }),
+  ]) {
+    assert.throws(() => Reflect.apply(createService, undefined, [definition]), {
+      name: "TypeError", message: "A Service definition reserves createClient for the managed Service; supply clientFactory instead.",
+    });
+  }
 });
 
 typeTest("Service contract README snippets typecheck independently against the public entry", async () => {
