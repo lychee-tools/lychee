@@ -38,6 +38,6 @@
   },
   "devDependencies": {
     "@lychee-tools/contract": "^0.3.0",
-    "typebox": "1.4.10"
+    "typebox": "1.4.12"
   }
 }

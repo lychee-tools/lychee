@@ -34,11 +34,11 @@
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-ai": "1.12.0",
     "@types/json-schema": "7.0.15",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
-    "typebox": "^1.4.10"
+    "typebox": "^1.4.12"
   },
   "peerDependencies": {
     "@lychee-tools/contract": "^0.3.0"

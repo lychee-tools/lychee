@@ -34,7 +34,7 @@
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
   },
   "dependencies": {
-    "typebox": "^1.4.10"
+    "typebox": "^1.4.12"
   },
   "peerDependencies": {
     "@lychee-tools/contract": "^0.3.0"

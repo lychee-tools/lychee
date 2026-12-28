@@ -45,6 +45,6 @@
   "dependencies": {
     "html-to-text": "10.0.1",
     "iconv-lite": "0.7.3",
-    "typebox": "^1.4.10"
+    "typebox": "^1.4.12"
   }
 }
