@@ -98,6 +98,10 @@ type CheckedAuditEvents<A extends AuditEvents> = keyof A extends never ? NoAudit
       : never;
   };
 
+// Validate the inferred client separately from the factory's contextual return type.
+// Reading method result types during return inference can make inline methods circular.
+type CheckClientFactory<C> = [C] extends [CheckedClient<C>] ? unknown : { readonly createClient: never };
+
 /** Check declarations and capture the factory in a managed Service. Infer generics for literal declarations. */
 export function defineService<
   C extends object, const A extends AuditEvents = NoAuditEvents,
@@ -105,10 +109,10 @@ export function defineService<
 >(service: {
   readonly description: string;
   readonly audits: A & CheckedAuditEvents<NoInfer<A>>;
-  readonly createClient: ServiceDefinition<C, NoInfer<A>>["createClient"];
+  readonly createClient: (this: void, context: ServiceContext<AuditEntryOf<NoInfer<A>>>) => Promise<C & Partial<AsyncDisposable>>;
   readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<NoInfer<A>>>;
   readonly operations?: O & CheckedOperations<NoInfer<C>, NoInfer<O>>;
-} & D & NoInfer<{ readonly audits: A }>): Readonly<Omit<D, "createClient">> & Omit<Service<C, A>, Exclude<keyof D, "createClient">>;
+} & D & NoInfer<{ readonly audits: A }> & NoInfer<CheckClientFactory<C>>): Readonly<Omit<D, "createClient">> & Omit<Service<C, A>, Exclude<keyof D, "createClient">>;
 export function defineService(definition: object): unknown {
   if (definition === null || typeof definition !== "object" || isService(definition)) {
     throw new TypeError("Pass a Service definition, not an executable Service, to defineService.");

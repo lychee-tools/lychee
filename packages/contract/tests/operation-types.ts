@@ -32,6 +32,27 @@ const typedInput: SchemaValue<NonNullable<typeof good.operations>["read"]["input
 await using scope = createServiceScope({ audit: () => Promise.resolve() });
 const scoped: Client = await good.createClient(scope.createContext("read"));
 void scoped; void count; void typedInput;
+
+// Inline Promise methods with operation schemas retain their inferred return types.
+const inline = defineService({ description: "Inferred inline methods", audits: {},
+  async createClient() {
+    return {
+      async read({ id }: { id: string }) { return { text: id }; },
+      readWithPromise({ id }: { id: string }) { return Promise.resolve({ text: id }); },
+    };
+  },
+  operations: { read: valid, readWithPromise: valid },
+});
+async function checkInlineOperations() {
+  const client = await inline.createClient(scope.createContext("inline"));
+  const read: Promise<{ text: string }> = client.read({ id: "async" });
+  const promised: Promise<{ text: string }> = client.readWithPromise({ id: "promise" });
+  // @ts-expect-error the original request type is retained
+  void client.read({ id: 1 });
+  void read; void promised;
+}
+void checkInlineOperations;
+
 function checkAuditTypes() {
   // @ts-expect-error a default audit callback accepts an object payload, not an array
   const invalidEntry: import("@lychee-tools/contract").AuditEntry = {event:"read", payload: []};
