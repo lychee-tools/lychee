@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { readdir, rename } from "node:fs/promises";
 import { posix } from "node:path";
-import { defineService, type AuditCallback, type AuditEntryOf } from "@lychee-tools/contract";
+import { createService, type AuditCallback, type Service } from "@lychee-tools/contract";
 import { audits, type FileSystemAuditEntry } from "./audit.js";
 import { createDirectory } from "./create-directory.js";
 import { directory, fileSystemError, metadata, resolveDirectory, sameIdentity } from "./files.js";
@@ -80,11 +80,8 @@ function entry(path: string, stat: BigIntStats): FileSystemEntry {
   return { path, type, size, mtime: formatTime(stat.mtimeNs), ctime: formatTime(stat.ctimeNs) };
 }
 
-type FileSystemService = {
-  readonly description: string;
+type FileSystemService = Pick<Service<FileSystemClient, typeof audits>, "description" | "audits" | "clientFactory"> & {
   readonly operations: typeof operations;
-  readonly audits: typeof audits;
-  readonly createClient: (audit: AuditCallback<FileSystemAuditEntry>) => Promise<FileSystemClient>;
   readonly summarizeAudit: typeof summarizeFileSystemAudit;
 };
 
@@ -141,12 +138,12 @@ export function createFileSystemService(rootPath: string): FileSystemService {
     return { trashed: true };
   }
 
-  return defineService({
+  return createService({
     description: "List file metadata, create directories, move items, and send items to the user Trash under a host-selected directory.",
     operations,
     audits,
     summarizeAudit: summarizeFileSystemAudit,
-    async createClient(audit: AuditCallback<AuditEntryOf<typeof audits>>): Promise<FileSystemClient> {
+    async clientFactory(audit: AuditCallback<FileSystemAuditEntry>): Promise<FileSystemClient> {
       async function run<T>(call: AuditedCall, work: () => Promise<T>, project: (result: T) => Completed): Promise<T> {
         const callId = randomUUID();
         try { await audit({ event: "file-system.request", payload: { callId, ...call.request } }); }

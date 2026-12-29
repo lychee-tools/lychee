@@ -28,6 +28,20 @@ const pdf = createPdfService("/home/operator/documents");
 // In Runner: services: { pdf }
 ```
 
+A standalone host acquires a managed client from Contract. Every business method returns a Promise.
+
+```ts
+import { createAuditScope, createClient } from "@lychee-tools/contract";
+
+// This host explicitly opts out of audit retention. A recording host supplies
+// record(source, entry) that resolves only after durable storage.
+await using scope = createAuditScope({ async record() {} });
+await using client = await createClient({ service: pdf, scope, source: "pdf" });
+const info = await client.countPages({ path: "source.pdf" });
+```
+
+Declare the scope first so the client is disposed before the scope. The Service's `clientFactory(audit)` is the low-level author factory, not the host entry point.
+
 The factory resolves the absolute POSIX root once and pins its resolved directory path and identity, including when the configured root is reached through a symlink. Afterwards, file paths are relative to that directory. Each segment is well-formed Unicode, nonempty, no more than 255 UTF-8 bytes, and excludes `.`, `..`, control and format characters. Paths use `/` and may include existing subdirectories. Sources are regular files; the service checks path components with `lstat` and rejects symlink traversal on a best-effort basis. Use file names and directories controlled by trusted writers: the path checks do not make the service a sandbox against concurrent replacements.
 
 ## Operations
@@ -66,6 +80,8 @@ Sources are **never removed**. Use the [File System Service](https://github.com/
 Write responses include `effects: { created, uncertain }`. `effects.created` contains confirmed output references (`{ path, ctime }`); `effects.uncertain` names outputs with an unconfirmed publication attempt. Programmatic clients can check `error instanceof PdfError` and read `error.effects`, a deeply frozen snapshot when evidence is available. The response audit's `effects` is the persisted record. To identify other destinations, compare the request with both lists; this does not establish that a name is unused. Missing evidence does not prove no effects.
 
 For its [audit evidence](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit), the Service emits `pdf.request` before I/O and `pdf.response` afterwards for each validated call, paired by `callId`. Both acknowledgements are awaited. Audit keeps relative requests, status, error codes, and compact metadata or write evidence, never absolute paths, raw platform errors, PDF contents, or base64. An unacknowledged response does not undo an already published output.
+
+A failed acknowledgement faults the host's audit scope, even if the caller catches the operation error. The scope rejects new managed work and rejects on disposal. See [Contract acknowledgement rules](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#audit-acknowledgement).
 
 The Service's `audits` exposes the request and response payload schemas for these records. The schemas describe what is recorded, separate from operation validation and acknowledgement; the exported summary also accepts raw audit streams.
 

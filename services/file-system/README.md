@@ -26,6 +26,20 @@ const files = createFileSystemService("/Users/example/Documents/Receipts");
 // Register files under a host-chosen name, e.g. services: { files }.
 ```
 
+A standalone host acquires a managed client from Contract. Every business method returns a Promise.
+
+```ts
+import { createAuditScope, createClient } from "@lychee-tools/contract";
+
+// This host explicitly opts out of audit retention. A recording host supplies
+// record(source, entry) that resolves only after durable storage.
+await using scope = createAuditScope({ async record() {} });
+await using client = await createClient({ service: files, scope, source: "files" });
+const entries = await client.list({ path: "" });
+```
+
+Declare the scope first so the client is disposed before the scope. The Service's `clientFactory(audit)` is the low-level author factory, not the host entry point.
+
 The factory takes an absolute POSIX path to an existing directory. It resolves the path once at construction, including any symlinks in the root or its ancestors, and pins the resolved path and directory identity. Retargeting the original link does not redirect the service. If the directory at the pinned path is replaced, operations fail rather than use the replacement. The root cannot be a write target. The package exports the Service factory, its client/request/result and audit types, and `FileSystemError` and `FileSystemErrorCode`. The JSON Schemas are available on the returned Service's `operations`.
 
 ## Operations
@@ -69,6 +83,8 @@ The service reserves each name exclusively and renames over its own empty reserv
 | `UNSUPPORTED_PLATFORM` | The host is neither macOS nor Linux. |
 
 Each validated request emits `file-system.request` before operation I/O. After I/O it emits one `file-system.response` for success or failure. Both are awaited, and the same `callId` and operation name pair the records. Requests include validated relative paths and any supplied `ctime` or `parents`; responses record status and a failure code or compact success evidence (such as the list count or new move `ctime`). Directory creation responses include `effects: { created, uncertain }`. Audit contains no absolute paths, file contents, raw platform errors, or listing results.
+
+A failed acknowledgement faults the host's audit scope, even if the caller catches the operation error. The scope rejects new managed work and rejects on disposal; existing writes are not replayed or rolled back. See [Contract acknowledgement rules](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#audit-acknowledgement).
 
 The Service's `audits` exposes the request and response payload schemas for these records. The schemas describe what is recorded, separate from operation validation and acknowledgement; the exported summary also accepts raw audit streams.
 
