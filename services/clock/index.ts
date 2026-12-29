@@ -80,7 +80,8 @@ export function createClockService(options: ClockServiceOptions) {
     operations: {
       now: { description: "Return a fresh clock snapshot. " + guidance, kind: "read" as const, inputSchema, outputSchema },
     },
-    async clientFactory(_audit: AuditCallback<never>): Promise<ClockClient> {
+    async clientFactory(audit: AuditCallback<never>): Promise<ClockClient> {
+      void audit;
       return {
         async now(request) {
           if (!Check(inputSchema, request) || ![null, Object.prototype].includes(Object.getPrototypeOf(request))

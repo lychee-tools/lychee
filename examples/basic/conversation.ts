@@ -25,7 +25,7 @@ export async function checkOperations(recordDirectory: string) {
   const meter = createService({
     description: "Double a small integer.",
     audits: {},
-    async clientFactory(_audit) {
+    async clientFactory() {
       return { async double({ value }: { value: number }) { invoked.push(value); return { doubled: 2 * value }; } };
     },
     operations: { double: {
