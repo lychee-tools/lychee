@@ -11,13 +11,17 @@ Supply nonblank `instructions`, nonempty ordered `input`, and explicit `tools` (
 `parameters` accepts a schema under the [shared tool contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-model-service). The adapter uses the [strict generation subset](SCHEMAS.md#strict-generation-subset) and sends a strict declaration if the original schema already complies or can be projected. Otherwise, it sends the original parameter schema without `strict`, subject to the [Chat request budgets](#request-and-response-budgets). This decision is the same whether the caller omits `strict` or supplies either boolean value. The adapter decides whether to fall back before submission. The tool executor validates arguments against the original schema; Runner follows its [call admission rules](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#model-call-admission-and-history-validation).
 
 ```ts
-import { createChatService, type CredentialStore, type LlmChatAuditEntry, type LlmModelConfig } from "@lychee-tools/service-llm";
+import { createAuditScope, createClient, type AuditEntry } from "@lychee-tools/contract";
+import { createChatService, type CredentialStore, type LlmModelConfig } from "@lychee-tools/service-llm";
 declare const credentials: CredentialStore;
 declare const model: LlmModelConfig;
 declare const timeoutMs: number;
-declare function savePrivateAudit(entry: LlmChatAuditEntry): Promise<void>;
+// Resolves only after the private record has been saved.
+declare function savePrivateAudit(source: string, entry: AuditEntry): Promise<void>;
 
-await using client = await createChatService({ credentials, model, timeoutMs }).createClient(savePrivateAudit);
+await using scope = createAuditScope({ record: savePrivateAudit });
+const service = createChatService({ credentials, model, timeoutMs });
+await using client = await createClient({ service, scope, source: "chat" });
 const response = await client.chat({
   instructions: "Reply in one sentence.",
   input: [{ role: "user", content: "Hello." }],

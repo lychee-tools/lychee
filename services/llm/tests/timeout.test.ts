@@ -1,3 +1,5 @@
+import { createClient } from "@lychee-tools/contract";
+import { testAuditScope } from "./fixtures/audit-scope.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createChatService, createLlmService, type JsonSchema, type LlmAuditEntry, type LlmChatAuditEntry } from "../index.ts";
@@ -41,14 +43,16 @@ for (const operation of ["generate", "search", "chat"] as const) test(`${operati
     cancel() { cancelled = true; },
   }, { highWaterMark: 0 }), { headers: { "content-type": "text/event-stream" } }));
   const options = { credentials: wire.credentials, model, timeoutMs };
-  const service = operation === "chat" ? createChatService(options) : createLlmService(options);
+  const chatService = createChatService(options), llmService = createLlmService(options);
   options.timeoutMs = 1;
   const events: (LlmAuditEntry | LlmChatAuditEntry)[] = [];
-  await using client = await service.createClient(async entry => {
+  await using scope = testAuditScope<LlmAuditEntry | LlmChatAuditEntry>(async entry => {
     events.push(entry);
     if (entry.event === "llm.request" || entry.event === "chat.request") await before.promise;
     else { responseAudit.resolve(); await after.promise; }
   });
+  await using client = operation === "chat" ? await createClient({ service: chatService, scope, source: "chat" })
+    : await createClient({ service: llmService, scope, source: "llm" });
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const call = "chat" in client ? client.chat(chatRequest()) : operation === "generate"
     ? client.generate({ instructions: "Return JSON.", input: "Synthetic", outputSchema })

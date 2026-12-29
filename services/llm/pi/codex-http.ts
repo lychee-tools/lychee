@@ -1,5 +1,6 @@
 /** Shared official Codex OAuth/HTTP boundary for native search and chat. No provider routing or retries. */
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
+import { modelAbortCode } from "../request-abort.ts";
 import { responseByteLimits } from "../limits.ts";
 import { LlmCallError, errorDetails, publicError } from "../errors.ts";
 import type { JsonObject, LlmError } from "../types.ts";
@@ -66,7 +67,7 @@ export async function openCodexResponse(runtime: CodexRuntime, model: Model<Api>
     }
     return { response, redact };
   } catch (error) {
-    const code = signal.aborted ? "TIMEOUT" : error instanceof LlmCallError ? error.code : phase === "authentication" ? "AUTHENTICATION" : "TRANSPORT";
+    const code = signal.aborted ? modelAbortCode(signal) : error instanceof LlmCallError ? error.code : phase === "authentication" ? "AUTHENTICATION" : "TRANSPORT";
     const detail = phase === "authentication" ? { name: "Error", message: publicError(code).message } : errorDetails(error);
     return { failure: { status: "failed", error: publicError(code), diagnostics: { phase,
       error: Object.fromEntries(Object.entries(detail).map(([key, value]) => [key, redact(value)])) } } };

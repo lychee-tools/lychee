@@ -1,4 +1,5 @@
 /** Runs with either an empty or polluted environment; every provider call is synthetic. */
+import { createAuditScope, createClient } from "@lychee-tools/contract";
 import assert from "node:assert/strict";
 import { zstdDecompressSync } from "node:zlib";
 import { createChatService, createLlmService, type LlmGenerateRequest } from "../../index.ts";
@@ -17,8 +18,9 @@ globalThis.fetch = async (url, init) => {
   sends++;
   return JSON.parse(body).text ? jsonResponse({}) : sse(...chatEvents());
 };
-await using llm = await createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async () => {});
-await using chat = await createChatService({ credentials, model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 }).createClient(async () => {});
+await using scope = createAuditScope({ record: async () => {} });
+await using llm = await createClient({ service: createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: 'llm' });
+await using chat = await createClient({ service: createChatService({ credentials, model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 }), scope, source: 'chat' });
 for (const result of [await llm.generate(generate), await chat.chat(chatRequest())]) {
   assert.equal(result.status, "failed");
   assert.ok("error" in result && result.error.code === "AUTHENTICATION");

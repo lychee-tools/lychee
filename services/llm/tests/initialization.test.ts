@@ -1,3 +1,6 @@
+import { createAuditScope, createClient } from "@lychee-tools/contract";
+import type { LlmAuditEntry } from "../index.ts";
+import { testAuditScope } from "./fixtures/audit-scope.ts";
 import { emptyCredentials } from "./fixtures/credentials.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -43,7 +46,7 @@ test("public client performs no IO at construction, initializes after audit and 
     order.push("auth");
     return read(...args);
   });
-  const client = await createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async (entry) => {
+  await using scope = testAuditScope<LlmAuditEntry>(async (entry) => {
     const { event, payload: r } = entry;
     if (event === "llm.request") {
       order.push("audit");
@@ -52,6 +55,7 @@ test("public client performs no IO at construction, initializes after audit and 
       records.push(r);
     }
   });
+  await using client = await createClient({ service: createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   assert.deepEqual(order, []);
   assert.equal((await client.generate(request)).status, "completed");
   assert.equal((await client.generate(request)).status, "completed");
@@ -68,7 +72,8 @@ test("public PDF generation keeps native input_file and strict schema through pi
     assert.equal(body.text.format.strict, true); assert.deepEqual(body.text.format.schema, request.outputSchema);
     return jsonResponse({ label: "fixture" });
   });
-  await using client = await createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async () => {});
+  await using scope = createAuditScope({ record: async () => {} });
+  await using client = await createClient({ service: createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   assert.equal((await client.generate({ ...request, input })).status, "completed");
   assert.equal(http.calls, 1);
 });
@@ -87,7 +92,7 @@ test("text, PDF and hosted search use GPT-6 Luna medium in native requests and p
     ] } });
   });
   const before: LlmRequestRecord[] = [], after: LlmResponseRecord[] = [];
-  const client = await createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async (entry) => {
+  await using scope = testAuditScope<LlmAuditEntry>(async (entry) => {
     const { event, payload: record } = entry;
     if (event === "llm.request") {
       before.push(record);
@@ -96,6 +101,7 @@ test("text, PDF and hosted search use GPT-6 Luna medium in native requests and p
       after.push(record);
     }
   });
+  await using client = await createClient({ service: createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   assert.equal((await client.generate(request)).status, "completed");
   assert.equal((await client.generate({ ...request, input: { filename: "fixture.pdf", dataBase64: Buffer.from("%PDF-1.4\nfixture").toString("base64") } })).status, "completed");
   const searched = await client.search({ query: "public fixture", outputSchema: request.outputSchema });
@@ -117,7 +123,8 @@ test("a late native HTTP response cannot revive a timed-out public LLM call or e
     entered(); return new Promise<Response>(resolve => { finish = resolve; });
   });
   const records: LlmResponseRecord[] = [];
-  const client = await createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async (entry) => { const { event, payload: record } = entry;  if (event === "llm.response") { records.push(record); } });
+  await using scope = testAuditScope<LlmAuditEntry>(async (entry) => { const { event, payload: record } = entry;  if (event === "llm.response") { records.push(record); } });
+  await using client = await createClient({ service: createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const pending = client.generate(request); await started;
   t.mock.timers.tick(300_000);
@@ -132,9 +139,12 @@ test("preflight and failed audit never read injected credentials", async t => {
   const credentials = emptyCredentials();
   t.mock.method(credentials, "read", async () => assert.fail("must not read credentials"));
   t.mock.method(globalThis, "fetch", async () => assert.fail("must not send HTTP"));
-  const client = await createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async ({ event }) => { if (event === "llm.request") { throw new Error("audit"); } });
+  const scope = testAuditScope<LlmAuditEntry>(async ({ event }) => { if (event === "llm.request") { throw new Error("audit"); } });
+  await using client = await createClient({ service: createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   assert.equal((await client.generate({ ...request, instructions: "" })).status, "failed");
-  await assert.rejects(client.generate(request), LlmAuditError);
+  await assert.rejects(client.generate(request), error => error instanceof LlmAuditError && error.phase === "beforeRequest");
+  await client[Symbol.asyncDispose]();
+  await assert.rejects(scope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/);
 });
 
 test("authorization depends on the injected store, not empty or polluted process environments", () => {
@@ -160,7 +170,8 @@ test("missing, unreadable, or API-key credentials fail as authentication without
     async () => ({ type: "api_key" as const, key: "!PRIVATE_TOKEN" })]) {
     const mock = t.mock.method(http.credentials, "read", read);
     let saved!: LlmResponseRecord;
-    await using client = await createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async (entry) => { const { event, payload: r } = entry;  if (event === "llm.response") { saved = r; } });
+    await using scope = testAuditScope<LlmAuditEntry>(async (entry) => { const { event, payload: r } = entry;  if (event === "llm.response") { saved = r; } });
+    await using client = await createClient({ service: createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
     const result = await client.generate(request);
     assert.ok("error" in result); assert.equal(result.error.code, "AUTHENTICATION");
     assert.doesNotMatch(JSON.stringify(saved), /PRIVATE_TOKEN/);

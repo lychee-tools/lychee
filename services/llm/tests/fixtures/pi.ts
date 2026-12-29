@@ -1,5 +1,6 @@
 /** Offline test helpers for the concrete Pi SDK and synchronous request-preparation boundaries. */
 import { mock } from "node:test";
+import { isProxy } from "node:util/types";
 import { emptyCredentials } from "./credentials.ts";
 import type { Model, Models } from "@earendil-works/pi-ai";
 import { PiClient, piRuntime } from "../../pi/client.ts";
@@ -7,7 +8,7 @@ import { createLlmClient } from "../../client.ts";
 import type { ModelSettings } from "../../pi/settings.ts";
 
 const settings: ModelSettings = { provider: "openai-codex", model: "gpt-6-luna", thinking: "medium", reasoning: "medium" };
-import type { LlmClient, LlmClientOptions } from "../../types.ts";
+import type { LlmAuditEntry, LlmClient, LlmClientOptions } from "../../types.ts";
 
 export type PiPreparation = Pick<PiClient, "prepare">;
 
@@ -28,8 +29,15 @@ export function mockSdk(load: (signal: AbortSignal) => Promise<{
  * synchronous capture/preparation, then disappear before audit/IO awaits; concurrent clients remain isolated.
  * Production has no constructor argument or configurable factory for these test doubles.
  */
-export function mockPiClient(preparation: PiPreparation, options: LlmClientOptions = {}, timeoutMs = 300_000): LlmClient {
-  const client = createLlmClient(emptyCredentials(), settings, timeoutMs, options);
+export function mockPiClient(preparation: PiPreparation, options: { audit?: (entry: LlmAuditEntry) => Promise<void> } = {}, timeoutMs = 300_000): LlmClient {
+  // Only adapt an ordinary callback. Keep malformed options/descriptors for the real validator.
+  const descriptor = options && typeof options === "object" && !isProxy(options) ? Object.getOwnPropertyDescriptor(options, "audit") : undefined;
+  const audit = descriptor?.value as typeof options.audit;
+  const configured = typeof audit === "function" && !isProxy(audit)
+    ? Object.create(Object.getPrototypeOf(options), { ...Object.getOwnPropertyDescriptors(options),
+      audit: { ...descriptor, value: Object.assign((entry: LlmAuditEntry) => audit(entry), { signal: new AbortController().signal }) } }) as LlmClientOptions
+    : options as LlmClientOptions;
+  const client = createLlmClient(emptyCredentials(), settings, timeoutMs, configured);
   const prepare = preparation.prepare.bind(preparation);
   function invoke<T>(call: () => T): T {
     const structured = mock.method(PiClient.prototype, "prepare", prepare);

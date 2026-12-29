@@ -1,3 +1,6 @@
+import { createClient } from "@lychee-tools/contract";
+import type { LlmAuditEntry } from "../index.ts";
+import { testAuditScope } from "./fixtures/audit-scope.ts";
 import { emptyCredentials } from "./fixtures/credentials.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -382,8 +385,13 @@ test("search audit snapshots resist mutation and after-audit failure preserves t
 
 test("the public Service exposes search with operation-specific audit without initializing on preflight rejection", async t => {
   t.mock.method(fs, "readFile", async () => assert.fail("must not initialize"));
-  const client = await createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async (entry) => { const { event, payload: r } = entry;  if (event === "llm.request") { assert.equal(r.operation, "search"); throw new Error("stop"); } });
-  await assert.rejects(client.search(request()), LlmAuditError);
+  const scope = testAuditScope<LlmAuditEntry>(async (entry) => { const { event, payload: r } = entry;  if (event === "llm.request") { assert.equal(r.operation, "search"); throw new Error("stop"); } });
+  await using client = await createClient({ service: createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
+  await assert.rejects(client.search(request()), error => error instanceof LlmAuditError
+    && error.phase === "beforeRequest" && error.record.operation === "search"
+    && error.cause instanceof Error && error.cause.message === "stop");
+  await client[Symbol.asyncDispose]();
+  await assert.rejects(scope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/);
 });
 
 test("search deadlines bound an uncooperative transport and mixed operations retain independent audits", async t => {

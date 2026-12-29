@@ -1,7 +1,8 @@
+import { createAuditScope, createClient } from "@lychee-tools/contract";
 import { emptyCredentials } from "./fixtures/credentials.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createLlmService } from "../index.ts";
+import { createChatService, createLlmService } from "../index.ts";
 import { sse } from "./fixtures/http.ts";
 import { chatEvents, chatFixture, chatRequest, mockChatHttp, openChat, textItem } from "./fixtures/chat.ts";
 import { mockPiClient } from "./fixtures/pi.ts";
@@ -13,13 +14,13 @@ for (const phase of ["beforeRequest", "afterResponse"] as const) test(`LLM dispo
   const operation = client.chat(chatRequest()); await entered.promise;
   const closing = client[Symbol.asyncDispose](); assert.equal(client[Symbol.asyncDispose](), closing);
   let done = false; void closing.then(() => { done = true; });
-  await assert.rejects(client.chat(chatRequest()), { code: "CONTEXT_CLOSED" }); assert.equal(done, false);
+  await assert.rejects(client.chat(chatRequest()), /Service client is closed/); assert.equal(done, false);
   gate.resolve(); assert.equal((await operation).status, "completed"); await closing;
 });
 test("LLM dispose drains a real owned transport after chat cancellation without duplicate audit or late inference", async t => {
   const entered = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>(); let responses = 0;
   const httpFixture = await mockChatHttp(t, async () => { entered.resolve(); await gate.promise; return sse(...chatEvents()); });
-  const client = await openChat(async ({ event }) => { if (event === "chat.response") { responses++; } }, httpFixture.credentials), controller = new AbortController();
+  const client = await openChat(t, async ({ event }) => { if (event === "chat.response") { responses++; } }, httpFixture.credentials), controller = new AbortController();
   const operation = client.chat({ ...chatRequest(), signal: controller.signal });
   await entered.promise; controller.abort(); const reply = await operation;
   assert(reply.status === "failed" && reply.error.code === "TRANSPORT");
@@ -72,7 +73,10 @@ for (const cleanupFails of [false, true]) test(`LLM owns a reentrant background 
   const load = piRuntime.load;
   let observe: NonNullable<Parameters<typeof load>[2]> | undefined;
   t.mock.method(piRuntime, "load", (...args: Parameters<typeof load>) => { observe = args[2]; return load(...args); });
-  const client = await openChat(undefined, httpFixture.credentials); assert.equal((await client.chat(chatRequest())).status, "completed"); assert.ok(observe);
+  await using scope = createAuditScope({ record: async () => {} });
+  const service = createChatService({ credentials: httpFixture.credentials, model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 });
+  const client = await createClient({ service, scope, source: "chat" });
+  assert.equal((await client.chat(chatRequest())).status, "completed"); assert.ok(observe);
   const gate = Promise.withResolvers<void>(); let closing: Promise<void> | undefined, disposed = false;
   const work = observe(() => {
     closing = client[Symbol.asyncDispose](); void closing.then(() => { disposed = true; }, () => { disposed = true; });
@@ -90,10 +94,18 @@ for (const cleanupFails of [false, true]) test(`LLM owns a reentrant background 
   assert.equal(client[Symbol.asyncDispose](), closing);
 });
 test("LLM disposal distinguishes business rejection from a caught audit failure", async () => {
-  const ordinary = await createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async () => {});
-  assert.equal((await ordinary.generate({} as never)).status, "failed"); await ordinary[Symbol.asyncDispose]();
-  const broken = await createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async ({ event }) => { if (event === "llm.response") { throw new Error("fixture audit"); } });
-  await assert.rejects(broken.generate({} as never)); await assert.rejects(broken[Symbol.asyncDispose](), AggregateError);
+  const service = createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 });
+  await using healthy = createAuditScope({ record: async () => {} });
+  await using ordinary = await createClient({ service, scope: healthy, source: "ordinary" });
+  assert.equal((await ordinary.generate({} as never)).status, "failed");
+  assert.equal(healthy.auditFailure, undefined);
+  const cause = new Error("fixture audit");
+  const faulty = createAuditScope({ async record(_source, { event }) { if (event === "llm.response") throw cause; } });
+  await using broken = await createClient({ service, scope: faulty, source: "broken" });
+  await assert.rejects(broken.generate({} as never), { name: "LlmAuditError", phase: "afterResponse", cause });
+  assert.deepEqual(faulty.auditFailure, { source: "broken", cause });
+  await broken[Symbol.asyncDispose]();
+  await assert.rejects(faulty[Symbol.asyncDispose](), /Audit scope acknowledgement failed/);
 });
 
 test("Chat synchronous capture and reentrant disposal own audit and transport until both drain", async t => {

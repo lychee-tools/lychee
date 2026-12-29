@@ -1,5 +1,6 @@
 /** Fixed Pi SDK/Codex execution. Local preparation precedes audit; authentication and IO follow it. */
 import type { AssistantMessage, Context, CredentialStore } from "@earendil-works/pi-ai";
+import { modelAbortCode } from "../request-abort.ts";
 import { LlmCallError, errorDetails, publicError } from "../errors.ts";
 import type { LlmPdfInput } from "../types.ts";
 import type { StructuredCall, PreparedRequest, PreparedChat, PiReply, ChatObservations, ChatReply } from "./types.ts";
@@ -146,14 +147,14 @@ export class PiClient {
           const reply = { ...meta, diagnostics };
           if (result.rawStopReason === "incomplete.content_filter" || result.rawStopReason === "refused") return finish({ ...reply, status: "refused", error: publicError("REFUSED") });
           if (["length", "pending", "deferred"].includes(result.stopReason)) return finish({ ...reply, status: "incomplete", error: publicError("INCOMPLETE") });
-          if (result.stopReason === "aborted") return finish({ ...reply, status: "failed", error: publicError(signal.aborted ? "TIMEOUT" : "TRANSPORT") });
+          if (result.stopReason === "aborted") return finish({ ...reply, status: "failed", error: publicError(signal.aborted ? modelAbortCode(signal) : "TRANSPORT") });
           if (result.stopReason === "error") return finish({ ...reply, status: "failed", error: publicError(failureCode(undefined, httpStatus)) });
           if (result.stopReason !== "stop" || result.content.some(block => block.type === "toolCall")) return finish({ ...reply, status: "failed", error: publicError("INVALID_OUTPUT") });
           const answer = result.content.filter(block => block.type === "text").at(-1);
           try { return finish({ ...reply, status: "completed", output: parseOutput(answer?.text ?? "") }); }
           catch { return finish({ ...reply, status: "failed", error: publicError("INVALID_OUTPUT") }); }
         } catch (error) {
-          const code = signal.aborted ? "TIMEOUT" : error instanceof LlmCallError ? error.code : failureCode(error, httpStatus);
+          const code = signal.aborted ? modelAbortCode(signal) : error instanceof LlmCallError ? error.code : failureCode(error, httpStatus);
           return finish({ status: "failed", error: publicError(code), provider: settings.provider, model: settings.model,
             diagnostics: { phase, ...(httpStatus === undefined ? {} : { httpStatus }), error: errorDetails(error) } });
         }
@@ -174,7 +175,7 @@ export class PiClient {
           return await decodeResponse(connection.response, signal, connection.redact,
             partial => { observed = partial; }, settings, decode);
         } catch (cause) {
-          const code = signal.aborted ? "TIMEOUT" : cause instanceof LlmCallError ? cause.code : "TRANSPORT";
+          const code = signal.aborted ? modelAbortCode(signal) : cause instanceof LlmCallError ? cause.code : "TRANSPORT";
           return { ...observed, status: "failed", error: publicError(code, "chat") };
         }
       },

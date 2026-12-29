@@ -37,13 +37,16 @@ record.metadata.tokenUsage?.reasoningTokens satisfies number | undefined;
 record.metadata.webSearchUsage?.complete satisfies boolean | undefined;
 // @ts-expect-error old metadata name is removed
 record.metadata.usage;
-const client = await createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async ({ event, payload }) => {
+import { createAuditScope, createClient } from '@lychee-tools/contract';
+await using scope = createAuditScope({ async record(source, { event, payload }) {
+  source satisfies string;
   if (event !== 'llm.response') return;
   const record = payload as LlmResponseRecord;
   const tokenUsage = record.metadata.tokenUsage;
   if (tokenUsage) tokenUsage.inputTokens satisfies number;
   record.metadata.webSearchUsage?.searchCalls satisfies number | undefined;
-});
+} });
+await using client = await createClient({ service: createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: 'llm' });
 const result = await client.search({ query: 'fixture', outputSchema: { type: 'object' } });
 // @ts-expect-error usage is audit-only, not a business result field
 result.tokenUsage;
@@ -57,6 +60,7 @@ test("public request/response types stay neutral and require explicit narrowing 
   typecheck(/* ts-fixture: .. */ `
 import { createLlmService } from "./index.ts";
 import * as Llm from "./index.ts";
+import { createAuditScope, createClient, type Service } from '@lychee-tools/contract';
 import type { JsonSchema, LlmClient, LlmPdfInput, LlmGenerateRequest, LlmGenerateResponse, LlmSearchRequest, LlmSearchResponse, LlmRequestRecord, LlmResponseRecord } from "./index.ts";
 // @ts-expect-error Old generation names have been replaced, not kept as aliases.
 import type { LlmRequest, LlmResponse, LlmOutcome } from "./index.ts";
@@ -108,16 +112,26 @@ createLlmService({ credentials, timeoutMs: 300_000 });
 // @ts-expect-error the host must set the deadline.
 createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" } });
 const service = createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 });
-const neutral: LlmClient = await service.createClient(async () => {});
-// @ts-expect-error Client creation requires a callback.
-service.createClient();
-// @ts-expect-error Audit goes directly to createClient, not inside an options object.
-service.createClient({ audit: () => {} });
+service satisfies Service<LlmClient, typeof service.audits>;
+await using scope = createAuditScope({ record: async () => {} });
+await using neutral: LlmClient = await createClient({ service, scope, source: 'llm' });
+neutral.generate(request) satisfies Promise<LlmGenerateResponse>;
+neutral.search(searchRequest) satisfies Promise<LlmSearchResponse>;
+// @ts-expect-error The old Service-level acquisition method was removed.
+service.createClient(async () => {});
+// @ts-expect-error Managed client creation requires a scope.
+createClient({ service, source: 'llm' });
+// @ts-expect-error Managed client creation requires a source.
+createClient({ service, scope });
+// @ts-expect-error Author callbacks are callable, not options objects.
+service.clientFactory({ audit: async () => {} });
+// @ts-expect-error A bare callback lacks the audit signal.
+service.clientFactory(async () => {});
 // @ts-expect-error The chat profile cannot be set on the auxiliary Service.
 createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000, profile: "conversation" });
 // @ts-expect-error Profile is a fixed server use, not a model or arbitrary route.
 createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000, profile: "gpt-6.1-terra" });
-const audited: LlmClient = await service.createClient(async ({ payload }) => { payload satisfies unknown; });
+await using audited: LlmClient = await service.clientFactory(scope.createAudit('llm-raw'));
 // @ts-expect-error Backend-specific constructors are not public.
 Llm.PiClient;
 // @ts-expect-error Internal preflight/transport exceptions are not public.
@@ -133,7 +147,7 @@ createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" },
 // @ts-expect-error Caller cannot supply a transport.
 createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000, adapter: {} });
 // @ts-expect-error Former two-argument composition is not supported.
-service.createClient(async () => {}, { audit: undefined });
+service.clientFactory(scope.createAudit('llm'), { audit: undefined });
 const response: LlmGenerateResponse = await client.generate(request);
 // @ts-expect-error Generation has no native search sources.
 response.sources;
@@ -197,14 +211,19 @@ test("native Chat Service exposes the shared Open Responses subset without the a
   typecheck(/* ts-fixture: .. */ `
 import type { ChatInputItem, ChatFunctionTool } from "@lychee-tools/contract";
 import { createChatService, createLlmService, type ChatRequest, type CredentialStore, type LlmChatAuditEntry } from "./index.ts";
-import type { AuditCallback, AuditEntryOf, ChatAuditEntry } from "@lychee-tools/contract";
+import { createAuditScope, createClient, type AuditCallback, type AuditEntryOf, type ChatAuditEntry } from "@lychee-tools/contract";
 type Definition = ReturnType<typeof createChatService>;
 type Declared = AuditEntryOf<Definition['audits']>;
 declare const entry: Declared;
 entry satisfies ChatAuditEntry;
 entry satisfies LlmChatAuditEntry;
-declare const callback: Parameters<Definition['createClient']>[0];
+declare const callback: Parameters<Definition['clientFactory']>[0];
 callback satisfies AuditCallback<Declared>;
+callback.signal satisfies AbortSignal;
+// @ts-expect-error The scope signal is read-only.
+callback.signal = new AbortController().signal;
+// @ts-expect-error The author callback accepts only declared events and payloads.
+callback({ event: 'chat.unknown' });
 declare const stream: Parameters<Definition['summarizeAudit']>[0];
 stream satisfies AsyncIterable<Declared>;
 // @ts-expect-error failures require a safe error
@@ -226,12 +245,22 @@ const request: ChatRequest = { instructions: "policy", input, tools, signal: new
 const withModel: ChatRequest = { ...request, model: "other" };
 // @ts-expect-error The deadline is set at Service creation, not per request.
 const withTimeout: ChatRequest = { ...request, timeoutMs: 300_000 };
-const chat = await createChatService({ credentials, model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 }).createClient(async (entry: LlmChatAuditEntry) => {
+const service = createChatService({ credentials, model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 });
+// @ts-expect-error The old Service-level acquisition method was removed.
+service.createClient(async () => {});
+// @ts-expect-error A bare callback lacks the audit signal.
+service.clientFactory(async () => {});
+await using scope = createAuditScope({ async record(source, envelope) {
+  source satisfies string;
+  const entry = envelope as LlmChatAuditEntry;
   if (entry.event === "chat.request") entry.payload.toolsSha256 satisfies string;
   // @ts-expect-error no published request or output bodies
   entry.payload.request;
-});
-const result = await chat.chat(request);
+} });
+await using chat = await createClient({ service, scope, source: 'chat' });
+const call = chat.chat(request);
+call satisfies Promise<import('./index.ts').ChatResult>;
+const result = await call;
 if (result.status === "completed") for (const item of result.output) {
   if (item.type === "message") item.content[0].type satisfies "output_text";
   if (item.type === "function_call") {
@@ -259,7 +288,7 @@ chat.generate;
 // @ts-expect-error old transcript is not a request
 chat.chat({ messages: [], tools: [] });
 // @ts-expect-error auxiliary Service clients do not expose chat
-(await createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async () => {})).chat;
+(await createClient({ service: createLlmService({ credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: 'llm' })).chat;
 // @ts-expect-error removed protocol type
 import type { LlmChatRequest } from "./index.ts";
 `);
@@ -302,7 +331,14 @@ const hookOutput: Equal<LlmGenerateResponseRecord, SchemaValue<typeof generateRe
 const hookSearchOutput: Equal<LlmSearchResponseRecord, SchemaValue<typeof searchResponseRecordSchema>> = true;
 type Definition = ReturnType<typeof createLlmService>;
 type Declared = AuditEntryOf<Definition['audits']>;
-const callback: Equal<Parameters<Definition['createClient']>[0], AuditCallback<Declared>> = true;
+type Callback = Parameters<Definition['clientFactory']>[0];
+const callback: Equal<Callback, AuditCallback<Declared>> = true;
+declare const audit: Callback;
+audit.signal satisfies AbortSignal;
+// @ts-expect-error The LLM audit callback cannot be rebound to another signal.
+audit.signal = new AbortController().signal;
+// @ts-expect-error Declared LLM event requires its complete payload.
+audit({ event: 'llm.request', payload: { callId: 'fixture' } });
 const reducer: Equal<Parameters<Definition['summarizeAudit']>[0], AsyncIterable<Declared>> = true;
 declare const incoming: unknown;
 if (compile(generateRequestRecordSchema).Check(incoming)) {

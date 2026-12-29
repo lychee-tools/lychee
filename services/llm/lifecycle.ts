@@ -1,5 +1,5 @@
 /** Own accepted invocations and their transport/cleanup work until disposal. */
-export function clientLifetime(auditFailure: (cause: unknown) => boolean) {
+export function clientLifetime() {
   let accepting = true, disposal: Promise<void> | undefined;
   const pending = new Set<Promise<unknown>>(), background = new Set<Promise<unknown>>(), faults: unknown[] = [];
   function observe<T>(invoke: () => Promise<T>, cleanup = false): Promise<T> {
@@ -21,7 +21,7 @@ export function clientLifetime(auditFailure: (cause: unknown) => boolean) {
       pending.add(completion.promise);
       promise = invoke();
     } catch (cause) { promise = Promise.reject(cause); }
-    void promise.then(settled, cause => { if (auditFailure(cause)) faults.push(cause); settled(); });
+    void promise.then(settled, settled);
     return promise;
   }
   function dispose(): Promise<void> {
@@ -31,7 +31,7 @@ export function clientLifetime(auditFailure: (cause: unknown) => boolean) {
       // Cancelled/deadline responses can precede transport, initialization and credential cleanup.
       // Those paths may register child work while draining; wait to quiescence, without cancelling IO.
       while (background.size) await Promise.allSettled([...background]);
-      if (faults.length) throw new AggregateError(faults, "LLM audit or resource cleanup failed.");
+      if (faults.length) throw new AggregateError(faults, "LLM resource cleanup failed.");
     })();
   }
   return { track, observe, dispose };

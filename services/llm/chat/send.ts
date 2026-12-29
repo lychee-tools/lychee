@@ -1,11 +1,11 @@
 /** Per-invocation cancellation/deadline arbitration; late transport results never produce a second result. */
 import type { ChatObservations, ChatReply, PreparedChat } from "../pi/types.ts";
 import { LlmCallError, publicError } from "../errors.ts";
-import { onAbort } from "../request-abort.ts";
+import { onAbort, onAuditFailure } from "../request-abort.ts";
 import { captureChatJson } from "./input.ts";
 import { responseJsonLimits } from "../limits.ts";
 export async function sendChat<Item>(prepared: PreparedChat<Item>, timeoutMs: number, abortSignal?: AbortSignal,
-  observe: <T>(invoke: () => Promise<T>) => Promise<T> = invoke => invoke()): Promise<ChatReply<Item>> {
+  observe: <T>(invoke: () => Promise<T>) => Promise<T> = invoke => invoke(), auditSignal?: AbortSignal): Promise<ChatReply<Item>> {
   const controller = new AbortController();
   let stopped: "cancelled" | "timeout" | undefined, settled = false;
   let resolve!: (reply: ChatReply<Item>) => void, reject!: (reason: unknown) => void;
@@ -29,6 +29,7 @@ export async function sendChat<Item>(prepared: PreparedChat<Item>, timeoutMs: nu
     });
   }
   const dispose = onAbort(abortSignal, () => stop("cancelled"));
+  const unlisten = onAuditFailure(auditSignal, controller);
   const timer = setTimeout(() => stop("timeout"), timeoutMs);
   const pending = observe(() => Promise.resolve().then(() => {
     controller.signal.throwIfAborted();
@@ -38,5 +39,5 @@ export async function sendChat<Item>(prepared: PreparedChat<Item>, timeoutMs: nu
     if (settled || stopped) return; settled = true; resolve(reply);
   }, cause => { if (settled || stopped) return; settled = true; reject(cause); });
   try { return await result; }
-  finally { dispose(); clearTimeout(timer); }
+  finally { dispose(); unlisten(); clearTimeout(timer); }
 }

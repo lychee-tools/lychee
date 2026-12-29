@@ -1,4 +1,7 @@
 /** Strict-compatible tool schemas pass through unchanged; synthetic HTTP proves transport, not provider acceptance. */
+import { createAuditScope, createClient } from "@lychee-tools/contract";
+import type { LlmAuditEntry } from "../index.ts";
+import { testAuditScope } from "./fixtures/audit-scope.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -90,7 +93,7 @@ test("native transport preserves caller-prepared return hints in description wit
     assert.deepEqual(Object.keys(sent).sort(), ["description", "name", "parameters", "strict", "type"]);
     return sse(...chatEvents([callItem({})]));
   });
-  const client = await openChat(async (entry) => { const { event, payload: record } = entry;  if (event === "chat.request") { requests.push(record); } }, state.credentials);
+  const client = await openChat(t, async (entry) => { const { event, payload: record } = entry;  if (event === "chat.request") { requests.push(record); } }, state.credentials);
   const input = request(parameters); input.tools[0].description = description;
   assert.equal((await client.chat(input)).status, "completed");
   assert.equal(state.calls, 1);
@@ -104,7 +107,7 @@ test("strict signed-zero enum is preserved on HTTP and the request hashes bind t
   const input = { ...request(parameters), instructions: "Signed zero: 🦊" };
   const audits: ChatRequestAudit[] = [];
   const wire = await mockChatHttp(t, () => sse(...chatEvents()));
-  const client = await openChat(async ({ event, payload }) => { if (event === "chat.request") audits.push(payload); }, wire.credentials);
+  const client = await openChat(t, async ({ event, payload }) => { if (event === "chat.request") audits.push(payload); }, wire.credentials);
   assert.equal((await client.chat(input)).status, "completed");
   assert.equal(wire.calls, 1);
   const [sent] = wire.requests;
@@ -126,7 +129,7 @@ test("native chat never compiles tool parameters across turns, clients or curren
     return sse(...chatEvents([{ ...toolItem(JSON.stringify(args), `fc_${state.calls}`, `call_${state.calls}`), name: "inspect" }]));
   });
   const compile = t.mock.method(Ajv.prototype, "compile"); // Call through: count real Ajv compilation, including any hidden transport use.
-  const audit: import("@lychee-tools/contract").AuditCallback<LlmChatAuditEntry> = async (entry) => {
+  const audit: (entry: LlmChatAuditEntry) => Promise<void> = async (entry) => {
     const { event, payload: record } = entry;
     if (event === "chat.request") {
       requests.push(record);
@@ -135,7 +138,7 @@ test("native chat never compiles tool parameters across turns, clients or curren
       records.push(record);
     }
   };
-  const client = await openChat(audit, state.credentials);
+  const client = await openChat(t, audit, state.credentials);
   async function turn(active = client) {
     const before = state.calls, expected = structuredClone(args);
     const result = await active.chat(input);
@@ -155,7 +158,7 @@ test("native chat never compiles tool parameters across turns, clients or curren
   parameters.description = "Changed current declaration";
   await turn();
   parameters.required.pop(); strict = false;
-  await turn(await openChat(audit, state.credentials));
+  await turn(await openChat(t, audit, state.credentials));
   assert.equal(state.calls, 4); assert.equal(requests.length, 4); assert.equal(records.length, 4);
 });
 
@@ -163,7 +166,7 @@ test("native tool parameters preserve nested object/array anyOf without changing
   const before = structuredClone(nested);
   let args: JsonValue = {};
   const state = await mockChatHttp(t, body => { assertToolBody(body, before); return sse(...chatEvents([callItem(args)])); });
-  const client = await openChat(undefined, state.credentials);
+  const client = await openChat(t, undefined, state.credentials);
   const valid: JsonValue[] = [{ value: { id: "a", rows: [{ title: "kept" }, { title: "excluded", ignored: false }] } },
     { value: [{ amount: null }, { amount: 1 }] }];
   const invalid: JsonValue[] = [{}, { value: { id: "a", rows: [{ title: "bad", ignored: null }] } }, { value: [{ amount: 1, extra: true }] }];
@@ -188,7 +191,7 @@ test("strict-compatible constraints, local $defs, order, null and closed omissio
     assert.equal(requests.length, state.calls, "beforeRequest precedes each explicit HTTP call");
     assertToolBody(body, before); return sse(...chatEvents([callItem(args)]));
   });
-  const client = await openChat(async (entry) => { const { event, payload: record } = entry;  if (event === "chat.request") { requests.push(record); } }, state.credentials);
+  const client = await openChat(t, async (entry) => { const { event, payload: record } = entry;  if (event === "chat.request") { requests.push(record); } }, state.credentials);
   for (const value of [validArguments, { ...validArguments, mode: "detailed", note: "long", choice: "ok", optionalBusiness: { memo: "present" } },
     { ...validArguments, optionalBusiness: { memo: null } }]) {
     assert.equal(check(value), true, JSON.stringify(check.errors)); args = value;
@@ -222,7 +225,7 @@ test("schema-mismatching native arguments complete unchanged with only usage and
   let args: JsonValue = {};
   const state = await mockChatHttp(t, body => { assertToolBody(body, before); return sse(...chatEvents([callItem(args)])); });
   const records: ChatResponseAudit[] = [];
-  const client = await openChat(async (entry) => { const { event, payload: record } = entry;  if (event === "chat.response") { records.push(record); } }, state.credentials);
+  const client = await openChat(t, async (entry) => { const { event, payload: record } = entry;  if (event === "chat.response") { records.push(record); } }, state.credentials);
   for (const value of invalid) {
     const untouched = structuredClone(value);
     assert.equal(check(value), false, JSON.stringify(value)); args = value;
@@ -245,7 +248,7 @@ test("guarded recursive local declarations remain exact while nested argument mi
   const before = structuredClone(parameters);
   let args: JsonValue = { head: { label: "first", next: { label: "last", next: null } } };
   const state = await mockChatHttp(t, body => { assertToolBody(body, before); return sse(...chatEvents([callItem(args)])); });
-  const client = await openChat(undefined, state.credentials);
+  const client = await openChat(t, undefined, state.credentials);
   const valid = await client.chat(request(parameters)); assert.ok(valid.status === "completed");
   assert.deepEqual(structuredClone(valid.output), [callItem(args)]);
   const invalidNext: JsonValue[] = [{ label: "", next: null }, { label: "last", next: null, extra: true }, { label: "last" }];
@@ -262,7 +265,7 @@ test("outside-profile parameter JSON reaches Codex unchanged with strict omitted
     assertToolBody(body, unsupportedRich, false);
     return sse(...chatEvents([textItem("Synthetic response to opaque parameters")]));
   });
-  const client = await openChat(undefined, state.credentials);
+  const client = await openChat(t, undefined, state.credentials);
   assert.equal((await client.chat(request(unsupportedRich))).status, "completed");
   assert.equal(state.calls, 1);
 });
@@ -279,7 +282,7 @@ test("one native request independently preserves, projects and falls back, and h
     { ...base, name: "fallback", strict: true, parameters: unsupportedRich as unknown as ChatRequest["tools"][number]["parameters"] }] };
   const before = structuredClone(input), requests: ChatRequestAudit[] = [];
   const wire = await mockChatHttp(t, () => sse(...chatEvents()));
-  const client = await openChat(async ({ event, payload }) => { if (event === "chat.request") requests.push(payload); }, wire.credentials);
+  const client = await openChat(t, async ({ event, payload }) => { if (event === "chat.request") requests.push(payload); }, wire.credentials);
   try { assert.equal((await client.chat(input)).status, "completed"); } finally { await client[Symbol.asyncDispose](); }
   assert.deepEqual(input, before);
   assert.equal(wire.calls, 1);
@@ -295,7 +298,7 @@ test("malformed native tool envelopes reject before auth, request audit or HTTP"
   let requests = 0;
   t.mock.method(fs, "readFile", async () => assert.fail("must not initialize configuration or auth"));
   t.mock.method(fs, "open", async () => assert.fail("must not open credentials"));
-  const client = await openChat(async ({ event }) => { if (event === "chat.request") requests++; }, state.credentials);
+  const client = await openChat(t, async ({ event }) => { if (event === "chat.request") requests++; }, state.credentials);
   const prepared = request(object({}));
   const [tool] = prepared.tools;
   for (const bad of [{ parameters: [] }, { parameters: "schema" }, { parameters: null }, { strict: "true" }, { name: "bad name" }]) {
@@ -312,7 +315,8 @@ test("generate/search reject an unsupported schema before authentication or HTTP
   let reads = 0, opens = 0, before = 0;
   t.mock.method(fs, "readFile", async () => { reads++; assert.fail("must not initialize"); });
   t.mock.method(fs, "open", async () => { opens++; assert.fail("must not read credentials"); });
-  const client = await createLlmService({ credentials: state.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async ({ event }) => { if (event === "llm.request") { before++; } });
+  await using scope = testAuditScope<LlmAuditEntry>(async ({ event }) => { if (event === "llm.request") { before++; } });
+  await using client = await createClient({ service: createLlmService({ credentials: state.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   for (const result of [await client.generate({ instructions: "Synthetic JSON", input: "fixture", outputSchema: unsupported }),
     await client.search({ query: "Synthetic search", outputSchema: unsupported })]) {
     assert.ok(result.status === "failed"); assert.equal(result.error.code, "UNSUPPORTED_SCHEMA");
@@ -338,7 +342,8 @@ test("generate and search send references, nested object unions and optional pro
       textItem(JSON.stringify(value)),
     ]));
   });
-  await using client = await createLlmService({ credentials: wire.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async () => {});
+  await using scope = createAuditScope({ record: async () => {} });
+  await using client = await createClient({ service: createLlmService({ credentials: wire.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   const good: JsonValue[] = [{ result: { value: "ABC", date: "2024-02-29" } }, { result: {} }, { result: { uri: "https://example.test" } }];
   const bad: JsonValue[] = [{ result: { value: "BCD", date: "2024-02-29" } }, { result: { uri: "not a URI" } }, { result: { value: "ABC", date: "2024-02-30" } }];
   for (const method of ["generate", "search"] as const) for (const sample of [...good, ...bad]) {
@@ -367,7 +372,8 @@ test("generate/search still compile each outputSchema with Ajv and validate comp
     ]));
   });
   const records: LlmResponseRecord[] = [];
-  const client = await createLlmService({ credentials: state.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async (entry) => { const { event, payload: record } = entry;  if (event === "llm.response") { records.push(record); } });
+  await using scope = testAuditScope<LlmAuditEntry>(async (entry) => { const { event, payload: record } = entry;  if (event === "llm.response") { records.push(record); } });
+  await using client = await createClient({ service: createLlmService({ credentials: state.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   for (const method of ["generate", "search"] as const) for (const value of values) {
     args = value; operation = method;
     const result = method === "generate" ? await client.generate({ instructions: "Synthetic JSON", input: "fixture", outputSchema })
@@ -395,7 +401,7 @@ test("original and beforeRequest audit-clone mutations during a gate cannot alte
     let entered!: () => void, release!: () => void, audited!: ChatRequestAudit;
     const started = new Promise<void>(resolve => { entered = resolve; });
     const gate = new Promise<void>(resolve => { release = resolve; });
-    const client = await openChat(async (entry) => { const { event, payload: record } = entry;  if (event === "chat.request") { audited = record; entered(); await gate; } }, state.credentials);
+    const client = await openChat(t, async (entry) => { const { event, payload: record } = entry;  if (event === "chat.request") { audited = record; entered(); await gate; } }, state.credentials);
     const pending = client.chat(input); await started;
     const calls = state.calls;
     assert.equal(audited.toolsSha256, chatToolsSha256(request(rich).tools));
@@ -423,7 +429,7 @@ test("native 400 unsupported-schema rejection is TRANSPORT with one unchanged re
   const state = await mockChatHttp(t, body => {
     order.push("http"); assertToolBody(body, rich); return new Response(detail, { status: 400, headers: { "Content-Type": "application/json" } });
   });
-  const client = await openChat(async (entry) => {
+  const client = await openChat(t, async (entry) => {
     const { event, payload: record } = entry;
     if (event === "chat.request") {
       order.push("before");

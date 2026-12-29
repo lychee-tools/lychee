@@ -35,7 +35,7 @@ for (const wrappers of [60, 61]) test(`projectable domain conditional with ${wra
   if (wrappers === 61) assert.throws(() => captureChatJson(request), { code: "INVALID_REQUEST" });
   else assert.doesNotThrow(() => captureChatJson(request));
   const wire = await mockChatHttp(t, () => sse(...chatEvents([{ ...toolItem(JSON.stringify(args)), name: "write_0" }])));
-  const audits: ChatAuditEntry[] = [], client = await openChat(async record => { audits.push(record); }, wire.credentials);
+  const audits: ChatAuditEntry[] = [], client = await openChat(t, async record => { audits.push(record); }, wire.credentials);
   t.after(() => client[Symbol.asyncDispose]());
   assert.equal((await client.chat(request)).status, "completed");
   assert.equal(wire.calls, 1);
@@ -52,7 +52,7 @@ test("twelve projectable business schemas exceeding the sum of wire bytes still 
   assert.ok(Buffer.byteLength(JSON.stringify(write(parameters))) < 1_000_000);
   assert.ok(Buffer.byteLength(JSON.stringify(request)) > requestJsonLimits.standard.bytes);
   const wire = await mockChatHttp(t, () => sse(...chatEvents()));
-  const audits: ChatAuditEntry[] = [], client = await openChat(async record => { audits.push(record); }, wire.credentials);
+  const audits: ChatAuditEntry[] = [], client = await openChat(t, async record => { audits.push(record); }, wire.credentials);
   t.after(() => client[Symbol.asyncDispose]());
   assert.equal((await client.chat(request)).status, "completed");
   assert.equal(wire.calls, 1);
@@ -70,7 +70,7 @@ test("unprojectable declarations remain subject to the final aggregate byte, dep
   const depth = { ...conditional(61), additionalProperties: true };
   const nodes = { type: "object", additionalProperties: true, examples: Array(requestJsonLimits.standard.nodes / 2).fill(null) };
   const wire = await mockChatHttp(t, () => assert.fail("over-budget wire request was sent"));
-  const audits: ChatAuditEntry[] = [], client = await openChat(async record => { audits.push(record); }, wire.credentials);
+  const audits: ChatAuditEntry[] = [], client = await openChat(t, async record => { audits.push(record); }, wire.credentials);
   t.after(() => client[Symbol.asyncDispose]());
   for (const [parameters, count] of [[bytes, 12], [depth, 1], [nodes, 2]] as const) {
     assert.doesNotThrow(() => captureChatJson(write(parameters)), "each individual tool is safe");
