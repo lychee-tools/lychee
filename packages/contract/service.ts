@@ -1,9 +1,14 @@
-/** Structural contract for scoped clients, operations, audit capture, and pure summaries. */
+/** Contract for managed clients, operations, audit capture, and pure summaries. */
 import type { JsonSchemaObject, SchemaValue } from "./schema.js";
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-/** Awaited, identity-bound client audit capture, separate from application logging. */
+/** Durable business evidence, separate from application logging. */
 export type AuditEntry = Readonly<{ event: string; payload?: Record<string, unknown> }>;
-export type AuditCallback<TEntry extends AuditEntry = AuditEntry> = (this: void, entry: TEntry) => Promise<void>;
+/** A source-bound audit function with cooperative acknowledgement-failure notification. */
+export interface AuditCallback<TEntry extends AuditEntry = AuditEntry> {
+  (this: void, entry: TEntry): Promise<void>;
+  /** Aborts on audit acknowledgement failure, not on normal closure. */
+  readonly signal: AbortSignal;
+}
 /** A named audit fact, with a schema only when the entry carries a payload. */
 export interface AuditEvent {
   readonly description: string;
@@ -31,13 +36,38 @@ export interface Operation<TInput extends JsonSchemaObject = JsonSchemaObject, T
   readonly inputSchema: TInput;
   readonly outputSchema: TOutput;
 }
-/** A configured definition creates a scoped client; statistics remain pure. */
-export interface Service<TClient extends object, A extends AuditEvents = NoAuditEvents> {
+type ServiceMetadata<TClient extends object, A extends AuditEvents> = {
   readonly description: string;
   readonly audits: A & CheckedAuditEvents<A>;
-  readonly createClient: (this: void, audit: AuditCallback<AuditEntryOf<A>>) => Promise<TClient & Partial<AsyncDisposable>>;
   readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<A>>;
   readonly operations?: { readonly [K in keyof TClient & string]?: Operation };
+};
+
+type CheckedClient<C> = {
+  [K in keyof C as K extends typeof Symbol.asyncDispose ? never : K]:
+    K extends string | number ? K extends "then" ? never
+      : IsAny<C[K]> extends true ? never
+        : Exclude<C[K], undefined> extends (...args: never[]) => infer R
+          ? IsAny<R> extends true ? never : [R] extends [Promise<unknown>] ? C[K] : never
+          : never
+      : never;
+};
+
+/** Structural declaration. Direct factory calls leave resource ownership with the caller. */
+export type Service<C extends object, A extends AuditEvents = NoAuditEvents> = ServiceMetadata<C, A> & {
+  readonly clientFactory: ClientFactory<C, AuditEntryOf<A>>;
+  readonly createClient?: never;
+};
+
+export type ClientFactory<C extends object, E extends AuditEntry> =
+  (this: void, audit: AuditCallback<E>) => Promise<C & CheckedClient<NoInfer<C>> & Partial<AsyncDisposable>>;
+export type ManagedClient<C extends object> = C & CheckedClient<C> & { [Symbol.asyncDispose](): Promise<void> };
+
+export function requireClientFactory(descriptor: PropertyDescriptor | undefined): PropertyDescriptor {
+  if (!descriptor || !descriptor.enumerable || !("value" in descriptor) || typeof descriptor.value !== "function") {
+    throw new TypeError("A Service declaration requires an own enumerable clientFactory function.");
+  }
+  return descriptor;
 }
 
 type IsAny<T> = 0 extends (1 & T) ? true : false;
@@ -71,15 +101,28 @@ type CheckedAuditEvents<A extends AuditEvents> = keyof A extends never ? NoAudit
       : never;
   };
 
-/** Check declarations and return the exact definition unchanged. Infer generic arguments when declaring operations or audit events. */
-export function defineService<
+// Validate the inferred client separately from the factory's contextual return type.
+// Reading method result types during return inference can make inline methods circular.
+type CheckClientFactory<C> = [C] extends [CheckedClient<C>] ? unknown : { readonly clientFactory: never };
+
+/** Infer and check a Service declaration and keep a shallow frozen descriptor snapshot. */
+export function createService<
   C extends object, const A extends AuditEvents = NoAuditEvents,
   const O extends object = never, const D extends object = Record<never, never>,
 >(service: {
   readonly description: string;
   readonly audits: A & CheckedAuditEvents<NoInfer<A>>;
-  readonly createClient: Service<C, NoInfer<A>>["createClient"];
+  readonly clientFactory: (this: void, audit: AuditCallback<AuditEntryOf<NoInfer<A>>>) => Promise<C & Partial<AsyncDisposable>>;
+  readonly createClient?: never;
   readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<NoInfer<A>>>;
   readonly operations?: O & CheckedOperations<NoInfer<C>, NoInfer<O>>;
-} & D & NoInfer<{ readonly audits: A }>): D & Omit<Service<C, A>, keyof D>;
-export function defineService(service: unknown): unknown { return service; }
+} & D & NoInfer<{ readonly audits: A }> & NoInfer<CheckClientFactory<C>>): Readonly<D> & Omit<Service<C, A>, keyof D>;
+export function createService(definition: object): unknown {
+  if (definition === null || typeof definition !== "object") throw new TypeError("Pass a structural Service to createService.");
+  const descriptors = Object.getOwnPropertyDescriptors(definition);
+  if (Object.hasOwn(descriptors, "createClient")) {
+    throw new TypeError("A Service declaration cannot include createClient; supply clientFactory instead.");
+  }
+  requireClientFactory(Object.hasOwn(descriptors, "clientFactory") ? descriptors.clientFactory : undefined);
+  return Object.freeze(Object.defineProperties(Object.create(null), descriptors));
+}

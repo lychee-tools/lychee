@@ -1,6 +1,6 @@
-/** Check public contracts and the README example link without writing fixtures into the repo. */
+/** Check public contracts and README snippets without writing fixtures into the repo. */
 import assert from "node:assert/strict";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -54,16 +54,37 @@ function typeTest(name: string, source: Fixture["source"], roots: string[] = [])
 }
 
 typeTest("Operation inventory is authored separately from native wire declarations", [/* ts-fixture: .. */ `
-import type { Operation, Service } from '@lychee-tools/contract';
-const op: Operation = { description: 'Read one', kind: 'read', inputSchema: { type: 'object' }, outputSchema: { type: 'integer' } };
-const service: Service<{ read(args: object): number; [Symbol.asyncDispose](): Promise<void> }> = {
-  description: 'One scoped client', audits: {}, operations: { read: op }, async createClient() { return { read: () => 1, async [Symbol.asyncDispose]() {} }; },
-};
-// @ts-expect-error a Service must describe itself
-const unnamed: Service<{ [Symbol.asyncDispose](): Promise<void> }> = { audits: {}, async createClient() { return { async [Symbol.asyncDispose]() {} }; } };
+import { createService, type Operation, type Service } from '@lychee-tools/contract';
+// @ts-expect-error the old constructor is not exported
+import { defineService } from '@lychee-tools/contract';
+// @ts-expect-error no old scope constructor
+import { createServiceScope } from '@lychee-tools/contract';
+// @ts-expect-error no old scope type
+import type { ServiceScope } from '@lychee-tools/contract';
+// @ts-expect-error no old scope options
+import type { ServiceScopeOptions } from '@lychee-tools/contract';
+// @ts-expect-error acquisition takes the audit scope and source directly
+import type { ServiceClientContext } from '@lychee-tools/contract';
+// @ts-expect-error factories receive a callable Audit
+import type { ServiceContext } from '@lychee-tools/contract';
+// @ts-expect-error AuditCallback is the only callable audit type
+import type { Audit } from '@lychee-tools/contract';
+// @ts-expect-error Service is the structural author type
+import type { ServiceDefinition } from '@lychee-tools/contract';
+// @ts-expect-error no runtime identity checker
+import { isService } from '@lychee-tools/contract';
+const op = { description: 'Read one', kind: 'read', inputSchema: { type: 'object' }, outputSchema: { type: 'integer' } } as const satisfies Operation;
+type Client = { read(args: object): Promise<number>; [Symbol.asyncDispose](): Promise<void> };
+const definition = {
+  description: 'One scoped client', audits: {}, operations: { read: op },
+  async clientFactory() { return { async read(_args: object) { return 1; }, async [Symbol.asyncDispose]() {} }; },
+} satisfies Service<Client>;
+const service: Service<Client> = createService(definition);
+// @ts-expect-error a Service definition must describe itself
+const unnamed: Service<{ [Symbol.asyncDispose](): Promise<void> }> = { audits: {}, async clientFactory() { return { async [Symbol.asyncDispose]() {} }; } };
 // @ts-expect-error operation names belong to the client and host registry
 const named: Operation = { ...op, name: 'read' };
-void service; void unnamed; void named;
+void service; void unnamed; void named; void defineService; void createServiceScope; void isService;
 `], [resolve(import.meta.dirname, "operation-types.ts")]);
 
 typeTest("native wire declarations carry opaque parameter documents, not operation policy", [/* ts-fixture: .. */ `
@@ -138,25 +159,61 @@ void request; void cancelled; void completed; void failed; void missing; void ex
 
 typeTest("Service audit declarations drive the producer and reducer types", [], [resolve(import.meta.dirname, "audit-types.ts")]);
 
-test("defineService preserves audit declarations without runtime processing", async () => {
-  const { defineService } = await import("@lychee-tools/contract");
+test("createService takes a shallow descriptor snapshot without invoking the public factory", async () => {
+  const { createService } = await import("@lychee-tools/contract");
   const audits = { closed: { description: "Client closed." } } as const;
-  const definition = {
+  let calls = 0;
+  const definition = Object.freeze({
     description: "A scoped client.", audits,
-    async createClient() { throw new Error("defineService must not create a client"); },
-  };
-  const service = defineService(definition);
-  assert.equal(service, definition);
+    async clientFactory() { calls++; return {}; },
+  });
+  const original = Object.getOwnPropertyDescriptors(definition);
+  const service = createService(definition);
+  const spread = { ...service };
+  assert.equal(calls, 0);
+  assert.deepEqual(Object.getOwnPropertyDescriptors(definition), original);
+  assert.notEqual(service, definition);
+  assert.equal(service.clientFactory, definition.clientFactory);
+  assert.equal(spread.clientFactory, service.clientFactory);
+  assert.equal("createClient" in service, false);
+  assert.deepEqual(Object.getOwnPropertySymbols(service), []);
+  assert.equal(Object.isFrozen(service), true);
   assert.equal(service.audits, audits);
   assert.equal(Object.isFrozen(audits), false);
+  assert.equal(createService(spread).clientFactory, definition.clientFactory);
 });
 
-test("Service contract README links to the runnable counter Service", async () => {
+test("createService rejects invalid factory descriptors and reserved raw createClient members", async () => {
+  const { createService } = await import("@lychee-tools/contract");
+  const trap = () => assert.fail("a raw accessor or factory was invoked");
+  const metadata = { description: "Raw input.", audits: {} };
+  for (const definition of [
+    metadata,
+    { ...metadata, get clientFactory() { return trap(); } },
+    { ...metadata, clientFactory: 42 },
+    Object.defineProperty({ ...metadata }, "clientFactory", { value: trap }),
+    Object.assign(Object.create({ clientFactory: trap }), metadata),
+  ]) {
+    assert.throws(() => Reflect.apply(createService, undefined, [definition]), {
+      name: "TypeError", message: "A Service declaration requires an own enumerable clientFactory function.",
+    });
+  }
+  for (const definition of [
+    { ...metadata, createClient: trap },
+    { ...metadata, clientFactory: trap, get createClient() { return trap(); } },
+    Object.defineProperty({ ...metadata, clientFactory: trap }, "createClient", { value: undefined }),
+  ]) {
+    assert.throws(() => Reflect.apply(createService, undefined, [definition]), {
+      name: "TypeError", message: "A Service declaration cannot include createClient; supply clientFactory instead.",
+    });
+  }
+});
+
+typeTest("Service contract README snippets typecheck independently against the public entry", async () => {
   const markdown = await readFile(resolve(import.meta.dirname, "../README.md"), "utf8");
-  const links = [...markdown.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map(([, href]) => href);
-  const file = "examples/basic/counter.ts";
-  assert.ok(links.includes(`https://github.com/lychee-tools/lychee/blob/main/${file}`), `README.md should link to ${file}`);
-  assert.ok((await stat(resolve(import.meta.dirname, "../../..", file))).isFile(), file);
+  const snippets = [...markdown.matchAll(/```ts\n([\s\S]*?)\n```/g)].map(([, source]) => source);
+  assert.ok(snippets.some(source => source.includes("await using scope")));
+  return snippets;
 });
 
 test("Service contract single entry stays browser-safe and exports only runtime contract helpers", async () => {
@@ -172,7 +229,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
       const isType = ts.isImportDeclaration(statement) ? statement.importClause?.isTypeOnly : statement.isTypeOnly;
       if (specifier.text.startsWith("./")) {
         assert.match(specifier.text, /^\.\/[\w-]+\.js$/, `${name}: portable local specifier`);
-        if (!isType) assert.ok(["./service.js", "./chat.js"].includes(specifier.text), `${name}: local runtime edge`);
+        if (!isType) assert.ok(["./service.js", "./audit-scope.js", "./async-work.js", "./client.js", "./chat.js"].includes(specifier.text), `${name}: local runtime edge`);
       } else {
         assert.fail(`${name}: unexpected dependency ${specifier.text}`);
       }
@@ -180,7 +237,7 @@ test("Service contract single entry stays browser-safe and exports only runtime 
     assert.doesNotMatch(source, /\b(?:process|Buffer|fetch|require)\b/, `${name}: server/network dependency`);
   }
   const root = await import("@lychee-tools/contract");
-  assert.deepEqual(Object.keys(root).sort(), ["chatParameterLimits", "defineService"]);
+  assert.deepEqual(Object.keys(root).sort(), ["chatParameterLimits", "createAuditScope", "createClient", "createService"]);
   assert.deepEqual(root.chatParameterLimits, { bytes: 1_000_000, depth: 128, nodes: 100_000 });
   assert.ok(Object.isFrozen(root.chatParameterLimits));
   const manifest = JSON.parse(await readFile(resolve(directory, "package.json"), "utf8"));
