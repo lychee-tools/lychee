@@ -66,6 +66,7 @@ async function runDemo(dataDirectory: string, recordDirectory: string, occupiedD
       if (typeof date === "string") archiveDate = date;
     }
     if (record.type !== "service.audit") continue;
+    assert.notEqual(record.service, "clock", "Clock contributes decision evidence through the archive date, not Service audits");
     // In the raw JSONL these are service.audit responses with payload.effects.
     if (record.service === "files" && record.event === "file-system.response" &&
         record.payload.operation === "createDirectory") {

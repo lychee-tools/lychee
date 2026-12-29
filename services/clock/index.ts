@@ -1,4 +1,4 @@
-import { defineService, type AuditCallback } from "@lychee-tools/contract";
+import { createService, type AuditCallback } from "@lychee-tools/contract";
 import { Check } from "typebox/value";
 
 export interface ClockServiceOptions {
@@ -15,7 +15,7 @@ export interface ClockSnapshot {
 }
 
 export interface ClockClient {
-  now(request: object): ClockSnapshot;
+  now(request: object): Promise<ClockSnapshot>;
 }
 
 const date = "(?:[0-9]{4}|[+-][0-9]{6})-[0-9]{2}-[0-9]{2}";
@@ -74,16 +74,15 @@ const guidance = "The time zone is the host-configured reference zone, not the u
 
 export function createClockService(options: ClockServiceOptions) {
   const local = localFormatter(options?.timeZone);
-  return defineService({
+  return createService({
     description: "Read the current time. " + guidance,
     audits: {},
     operations: {
       now: { description: "Return a fresh clock snapshot. " + guidance, kind: "read" as const, inputSchema, outputSchema },
     },
-    async createClient(audit: AuditCallback<never>): Promise<ClockClient> {
-      void audit;
+    async clientFactory(_audit: AuditCallback<never>): Promise<ClockClient> {
       return {
-        now(request) {
+        async now(request) {
           if (!Check(inputSchema, request) || ![null, Object.prototype].includes(Object.getPrototypeOf(request))
             || Object.getOwnPropertySymbols(request).length !== 0) {
             throw new TypeError("Clock now expects an empty request object.");

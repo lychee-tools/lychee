@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { defineService, type AuditEvents, type ChatModel, type ChatOutputItem } from "@lychee-tools/contract";
+import { createService, type AuditEvents, type ChatModel, type ChatOutputItem } from "@lychee-tools/contract";
 import { createConversationRunner } from "@lychee-tools/runner";
 
 const callIdSchema = { type: "string", minLength: 1, description: "Call ID unique within the turn; joins the request and response." } as const;
@@ -22,11 +22,11 @@ const chatAudits = {
 /** Offline example: the TypeScript types describe shape; Runner enforces bounds. */
 export async function checkOperations(recordDirectory: string) {
   const invoked: number[] = [];
-  const meter = defineService({
+  const meter = createService({
     description: "Double a small integer.",
     audits: {},
-    async createClient() {
-      return { double({ value }: { value: number }) { invoked.push(value); return { doubled: 2 * value }; } };
+    async clientFactory(_audit) {
+      return { async double({ value }: { value: number }) { invoked.push(value); return { doubled: 2 * value }; } };
     },
     operations: { double: {
       description: "Double the supplied integer.", kind: "read",
@@ -43,10 +43,10 @@ export async function checkOperations(recordDirectory: string) {
     try { await meter.double({ value: 4 }); } catch (e) { invalidResult = e.message; }
     return { valid, invalidInput, invalidResult };`;
   let sent = false;
-  const chat = defineService({
+  const chat = createService({
     description: "Scripted offline model.",
     audits: chatAudits,
-    async createClient(audit): Promise<ChatModel> {
+    async clientFactory(audit): Promise<ChatModel> {
       return { async chat() {
         const callId = randomUUID();
         await audit({ event: "chat.request", payload: { callId } });

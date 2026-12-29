@@ -23,3 +23,5 @@ for await (const record of runner.subscribeRecords({ runId: result.runId, signal
 assert.deepEqual(audits, [{ service: "counter", event: "counter.read", payload: {} }]);
 console.log(result.jobId, result.status, result.summary.counter);
 await checkOperations(recordDirectory);
+// Exercise the standalone entry in the same packed consumer.
+await import("./direct.ts");

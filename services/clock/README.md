@@ -28,9 +28,11 @@ const clock = createClockService({ timeZone: "America/Los_Angeles" });
 
 `createClockService({ timeZone })` requires the host to supply an IANA time zone as a string. Pass `"UTC"` for UTC-only hosts. A missing or invalid zone (including a bare numeric offset) throws a configuration `RangeError` at construction; the service never infers the server's zone. The configured zone is a reference zone, not the user's location.
 
+To use Clock without a Runner, acquire it through Contract’s package-root `createClient({ service: clock, scope, source: "clock" })`. See the [offline direct-consumption example](https://github.com/lychee-tools/lychee/blob/main/examples/basic/direct.ts) for creating the scope, awaiting operations, and releasing the client before the scope.
+
 ## Operation
 
-The single read operation `now({})` accepts a closed, empty object and samples the clock once per call. Jobs can call `await clients.clock.now({})`; with the same registration name, conversation scripts can call `await clock.now({})` in [`run_code`](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#javascript-json-query-tool).
+The single read operation `now({})` accepts a closed, empty object, samples the clock once per call, and returns a `Promise<ClockSnapshot>`. Invalid operation input rejects that Promise. Jobs can call `await clients.clock.now({})`; with the same registration name, conversation scripts can call `await clock.now({})` in [`run_code`](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#javascript-json-query-tool).
 
 | Field | Meaning |
 | --- | --- |
