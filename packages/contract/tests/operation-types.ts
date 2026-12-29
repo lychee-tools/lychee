@@ -1,4 +1,4 @@
-import { createAuditScope, createService, type Service, type Audit, type ServiceDefinition, type SchemaValue } from "@lychee-tools/contract";
+import { createAuditScope, createClient, createService, type Service, type AuditCallback, type SchemaValue } from "@lychee-tools/contract";
 const audits = { read: { description: "Observed read.", payloadSchema: {
   type: "object", properties: { count: { type: "number" } }, required: ["count"],
 } } } as const;
@@ -15,7 +15,7 @@ const client: Client = {
   write({ count }) { return Promise.resolve(count > 0); }, async zero() { return false; },
   async extra({count}) { return count > 0; }, async two({count}) { return count > 0; },
 };
-const clientFactory = async (audit: Audit<Entry>): Promise<Client> => { await audit({event:"read",payload:{ count: 1 }}); return client; };
+const clientFactory = async (audit: AuditCallback<Entry>): Promise<Client> => { await audit({event:"read",payload:{ count: 1 }}); return client; };
 const input = { type: "object", required: ["id"], properties: { id: { type: "string" } }, additionalProperties:false } as const;
 // Open result: valid structural widening and the extra detail is JSON-valid.
 const output = { type: "object", required: ["text"], properties: { text: { type: "string" } } } as const;
@@ -30,7 +30,7 @@ const good = createService({ ...def, summarizeAudit: async entries => { for awai
 const count: Promise<{count:number}> = good.summarizeAudit((async function*(): AsyncIterable<Entry> {})());
 const typedInput: SchemaValue<NonNullable<typeof good.operations>["read"]["inputSchema"]> = {id:"1"};
 await using scope = createAuditScope({ record: () => Promise.resolve() });
-const scoped: Client = await good.createClient(scope, "read");
+const scoped: Client = await createClient({ service: good, scope, source: "read" });
 void scoped; void count; void typedInput;
 
 // Inline Promise methods with operation schemas retain their inferred return types.
@@ -44,7 +44,7 @@ const inline = createService({ description: "Inferred inline methods", audits: {
   operations: { read: valid, readWithPromise: valid },
 });
 async function checkInlineOperations() {
-  const client = await inline.createClient(scope, "inline");
+  const client = await createClient({ service: inline, scope, source: "inline" });
   const read: Promise<{ text: string }> = client.read({ id: "async" });
   const promised: Promise<{ text: string }> = client.readWithPromise({ id: "promise" });
   // @ts-expect-error the original request type is retained
@@ -179,18 +179,11 @@ function managedBoundary() {
   const definition = { description: "Bare definition", audits: {}, async clientFactory() { return {}; } };
   const managed = createService({ ...definition, label: "exact" });
   managed.label satisfies "exact";
-  // @ts-expect-error the inferred managed type does not carry the raw factory
-  void managed.clientFactory;
-  // @ts-expect-error spreading a managed Service cannot recover the raw factory
-  void ({ ...managed }).clientFactory;
-  const indexed: typeof definition & Record<string, unknown> = definition;
-  const fromIndexedDefinition = createService(indexed);
-  void fromIndexedDefinition.createClient(scope, "test");
-  // @ts-expect-error a broad metadata index cannot bring back the reserved factory
-  void fromIndexedDefinition["clientFactory"];
-  const patterned: typeof definition & { [key: `${string}Factory`]: unknown } = definition;
-  // @ts-expect-error a patterned metadata index cannot bring back the reserved factory
-  void createService(patterned).clientFactory;
+  const plain: Service<object> = definition;
+  void createClient({ service: plain, scope, source: "plain" });
+  void createClient({ service: { ...managed }, scope, source: "spread" });
+  // @ts-expect-error no Service method for managed acquisition
+  void managed.createClient();
   const legacy = { description: "Old shape", audits: {}, async createClient() { return {}; } };
   // @ts-expect-error a raw definition needs clientFactory
   createService(legacy);
@@ -198,32 +191,37 @@ function managedBoundary() {
   // @ts-expect-error the managed acquisition name is reserved, even through a spread
   createService(conflict);
   // @ts-expect-error the raw type reserves the managed acquisition name too
-  const invalidTyped: ServiceDefinition<object> = conflict;
+  const invalidTyped: Service<object> = conflict;
   void invalidTyped;
   // @ts-expect-error the managed Service is frozen, even if the definition is mutable
   managed.description = "Update";
   // @ts-expect-error a data member is not an executable client method, whether listed as an Operation or not
   createService({ ...definition, async clientFactory() { return { value: "not callable" }; } });
-  // @ts-expect-error raw definitions are not executable Service registrations
-  const notManaged: Service<object> = definition;
-  // @ts-expect-error callers cannot pass a bare callback
-  void silent.createClient(() => Promise.resolve(), "test");
-  // @ts-expect-error a scope must come from createAuditScope
-  void silent.createClient({ auditFailure: undefined, [Symbol.asyncDispose]: () => Promise.resolve() }, "test");
+  // @ts-expect-error the scope requires the structural recording protocol
+  void createClient({ service: plain, scope: { auditFailure: undefined, [Symbol.asyncDispose]: () => Promise.resolve() }, source: "test" });
   // @ts-expect-error a source is required
-  void silent.createClient(scope);
+  void createClient({ service: plain, scope });
   // @ts-expect-error a source is a string
-  void silent.createClient(scope, 1);
-  // @ts-expect-error the scope has no public source-binding method
-  void scope.createContext("test");
+  void createClient({ service: plain, scope, source: 1 });
+  // @ts-expect-error scope exposes state as readonly
+  scope.active = true;
+  // @ts-expect-error no client acquisition on the scope
+  void scope.acquire("test", plain.clientFactory);
+  // @ts-expect-error no scope creation method
+  void scope.createClient();
+  // @ts-expect-error direct structural declarations cannot supply sync business methods
+  void createClient({ service: { ...plain, async clientFactory() { return { run: () => 42 }; } }, scope, source: "test" });
+  // @ts-expect-error createAudit requires a string
+  void scope.createAudit(1);
+  void silent;
   // @ts-expect-error supplying an Operation inventory is not required for rejecting sync methods
   createService({ ...definition, async clientFactory() { return { run: () => 42 }; } });
   // @ts-expect-error explicit Client type does not waive Promise-only business methods
   createService<{ run(): number }>({ ...definition, async clientFactory() { return { run: () => 42 }; } });
   // @ts-expect-error a PromiseLike is not a Promise-returning public business method
   createService({ ...definition, async clientFactory() { return { run: (): PromiseLike<number> => Promise.resolve(42) }; } });
-  // @ts-expect-error explicit ServiceDefinition also requires Promise-only methods
-  const badDefinition: ServiceDefinition<{ run(): number }> = { ...definition, async clientFactory() { return { run: () => 42 }; } };
-  void notManaged; void badDefinition;
+  // @ts-expect-error explicit Service also requires Promise-only methods
+  const badDefinition: Service<{ run(): number }> = { ...definition, async clientFactory() { return { run: () => 42 }; } };
+  void badDefinition;
 }
 void managedBoundary;

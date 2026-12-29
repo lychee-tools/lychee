@@ -1,13 +1,10 @@
 /** Contract for managed clients, operations, audit capture, and pure summaries. */
 import type { JsonSchemaObject, SchemaValue } from "./schema.js";
-import { openScopedClient, type AuditScope } from "./audit-scope.js";
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 /** Durable business evidence, separate from application logging. */
 export type AuditEntry = Readonly<{ event: string; payload?: Record<string, unknown> }>;
-/** Entry-only callback for code that needs acknowledgement but not the scope's signal. */
-export type AuditCallback<TEntry extends AuditEntry = AuditEntry> = (this: void, entry: TEntry) => Promise<void>;
-/** A source-bound audit function issued to an author factory. */
-export interface Audit<TEntry extends AuditEntry = AuditEntry> {
+/** A source-bound audit function with cooperative acknowledgement-failure notification. */
+export interface AuditCallback<TEntry extends AuditEntry = AuditEntry> {
   (this: void, entry: TEntry): Promise<void>;
   /** Aborts on audit acknowledgement failure, not on normal closure. */
   readonly signal: AbortSignal;
@@ -56,23 +53,21 @@ type CheckedClient<C> = {
       : never;
 };
 
-/** The author supplies a factory and metadata; only createService makes them executable as a Service. */
-export type ServiceDefinition<C extends object, A extends AuditEvents = NoAuditEvents> = ServiceMetadata<C, A> & {
-  readonly clientFactory: (this: void, audit: Audit<AuditEntryOf<A>>) => Promise<C & CheckedClient<NoInfer<C>> & Partial<AsyncDisposable>>;
+/** Structural declaration. Direct factory calls leave resource ownership with the caller. */
+export type Service<C extends object, A extends AuditEvents = NoAuditEvents> = ServiceMetadata<C, A> & {
+  readonly clientFactory: ClientFactory<C, AuditEntryOf<A>>;
   readonly createClient?: never;
 };
 
-const managedService: unique symbol = Symbol.for("@lychee-tools/contract/service/1");
-/** A managed Service with one public client creation entry point. */
-export type Service<C extends object, A extends AuditEvents = NoAuditEvents> = ServiceMetadata<C, A> & {
-  readonly [managedService]: true;
-  readonly createClient: (this: void, scope: AuditScope, source: string) => Promise<{ [Symbol.asyncDispose](): Promise<void> } & C & CheckedClient<C>>;
-};
+export type ClientFactory<C extends object, E extends AuditEntry> =
+  (this: void, audit: AuditCallback<E>) => Promise<C & CheckedClient<NoInfer<C>> & Partial<AsyncDisposable>>;
+export type ManagedClient<C extends object> = C & CheckedClient<C> & { [Symbol.asyncDispose](): Promise<void> };
 
-/** Nominal runtime check independent of the loaded copy. Not a security boundary. */
-export function isService(value: unknown): boolean {
-  if (value === null || typeof value !== "object") return false;
-  return Object.getOwnPropertyDescriptor(value, managedService)?.value === value;
+export function requireClientFactory(descriptor: PropertyDescriptor | undefined): PropertyDescriptor {
+  if (!descriptor || !descriptor.enumerable || !("value" in descriptor) || typeof descriptor.value !== "function") {
+    throw new TypeError("A Service declaration requires an own enumerable clientFactory function.");
+  }
+  return descriptor;
 }
 
 type IsAny<T> = 0 extends (1 & T) ? true : false;
@@ -110,40 +105,24 @@ type CheckedAuditEvents<A extends AuditEvents> = keyof A extends never ? NoAudit
 // Reading method result types during return inference can make inline methods circular.
 type CheckClientFactory<C> = [C] extends [CheckedClient<C>] ? unknown : { readonly clientFactory: never };
 
-// Preserve precise metadata, not the raw factory or an index that could reintroduce a reserved key.
-type DefinitionMetadata<D> = {
-  readonly [K in keyof D as "clientFactory" extends K ? never : "createClient" extends K ? never
-    : number extends K ? never : symbol extends K ? never : K]: D[K];
-};
-
-/** Check declarations and capture the factory in a managed Service. Infer generics for literal declarations. */
+/** Infer and check a Service declaration and keep a shallow frozen descriptor snapshot. */
 export function createService<
   C extends object, const A extends AuditEvents = NoAuditEvents,
   const O extends object = never, const D extends object = Record<never, never>,
 >(service: {
   readonly description: string;
   readonly audits: A & CheckedAuditEvents<NoInfer<A>>;
-  readonly clientFactory: (this: void, audit: Audit<AuditEntryOf<NoInfer<A>>>) => Promise<C & Partial<AsyncDisposable>>;
+  readonly clientFactory: (this: void, audit: AuditCallback<AuditEntryOf<NoInfer<A>>>) => Promise<C & Partial<AsyncDisposable>>;
   readonly createClient?: never;
   readonly summarizeAudit?: SummarizeAudit<JsonValue, AuditEntryOf<NoInfer<A>>>;
   readonly operations?: O & CheckedOperations<NoInfer<C>, NoInfer<O>>;
-} & D & NoInfer<{ readonly audits: A }> & NoInfer<CheckClientFactory<C>>): DefinitionMetadata<D> & Omit<Service<C, A>, keyof DefinitionMetadata<D>>;
+} & D & NoInfer<{ readonly audits: A }> & NoInfer<CheckClientFactory<C>>): Readonly<D> & Omit<Service<C, A>, keyof D>;
 export function createService(definition: object): unknown {
-  if (definition === null || typeof definition !== "object" || isService(definition)) {
-    throw new TypeError("Pass a Service definition, not an executable Service, to createService.");
-  }
+  if (definition === null || typeof definition !== "object") throw new TypeError("Pass a structural Service to createService.");
   const descriptors = Object.getOwnPropertyDescriptors(definition);
   if (Object.hasOwn(descriptors, "createClient")) {
-    throw new TypeError("A Service definition reserves createClient for the managed Service; supply clientFactory instead.");
+    throw new TypeError("A Service declaration cannot include createClient; supply clientFactory instead.");
   }
-  const factory = Object.hasOwn(descriptors, "clientFactory") ? descriptors.clientFactory : undefined;
-  if (!factory || !factory.enumerable || !("value" in factory) || typeof factory.value !== "function") {
-    throw new TypeError("A Service definition requires an own enumerable clientFactory function.");
-  }
-  const create = factory.value;
-  delete descriptors.clientFactory;
-  descriptors.createClient = { enumerable: true, value: (scope: AuditScope, source: string) => openScopedClient(scope, source, create) };
-  const service = Object.defineProperties(Object.create(null), descriptors) as object;
-  Object.defineProperty(service, managedService, { value: service });
-  return Object.freeze(service);
+  requireClientFactory(Object.hasOwn(descriptors, "clientFactory") ? descriptors.clientFactory : undefined);
+  return Object.freeze(Object.defineProperties(Object.create(null), descriptors));
 }

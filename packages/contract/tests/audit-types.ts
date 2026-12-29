@@ -1,4 +1,4 @@
-import { createService, type Audit, type AuditCallback, type AuditEntryOf, type AuditEvents, type Service, type ServiceDefinition } from "@lychee-tools/contract";
+import { createService, type AuditCallback, type AuditEntryOf, type AuditEvents, type Service } from "@lychee-tools/contract";
 
 const audits = {
   "meter.read": {
@@ -13,10 +13,10 @@ interface MeterClient extends AsyncDisposable { read(request: object): Promise<n
 const service = createService({
   description: "A scoped meter.",
   audits,
-  async clientFactory(audit: Audit<MeterEntry>): Promise<MeterClient> {
+  async clientFactory(audit: AuditCallback<MeterEntry>): Promise<MeterClient> {
     const emit: AuditCallback<MeterEntry> = audit;
     // @ts-expect-error a plain callback lacks the signal
-    const missingSignal: Audit<MeterEntry> = () => Promise.resolve();
+    const missingSignal: AuditCallback<MeterEntry> = () => Promise.resolve();
     // @ts-expect-error the issued function does not take a receiver
     void audit.call({}, { event: "meter.closed" });
     void missingSignal;
@@ -75,7 +75,7 @@ createService<object, typeof audits>({
     return {};
   },
 });
-const exactDefinition: ServiceDefinition<object, typeof audits> = {
+const exactDefinition: Service<object, typeof audits> = {
   description: "A definition with the same audit declaration.",
   audits,
   async clientFactory(audit) {
@@ -95,7 +95,7 @@ const silent = createService({
   description: "A service with no audit events.",
   audits: {},
   async clientFactory(audit) {
-    audit satisfies Audit<never>;
+    audit satisfies AuditCallback<never>;
     audit.signal satisfies AbortSignal;
     // @ts-expect-error an empty declaration permits no emissions
     await audit({ event: "unexpected" });
@@ -173,8 +173,8 @@ createService({ ...programmatic, audits: undefined });
 // @ts-expect-error the public Service type also rejects undefined
 const absent: Service<object> = { ...managed, audits: undefined };
 // @ts-expect-error a nonempty declaration cannot be erased by the default Service type
-const erased: ServiceDefinition<object> = { ...programmatic, audits };
-const fromTypedDefinition: ServiceDefinition<object> = {
+const erased: Service<object> = { ...programmatic, audits };
+const fromTypedDefinition: Service<object> = {
   ...programmatic, audits: {},
   async clientFactory(audit) {
     // @ts-expect-error a typed silent Service cannot emit an event
@@ -207,7 +207,7 @@ createService({ ...programmatic, audits: {
 } });
 const widened: AuditEvents = audits;
 // @ts-expect-error a widened index signature cannot act as a checked Service declaration
-const open: ServiceDefinition<object, AuditEvents> = { ...programmatic, audits: widened };
+const open: Service<object, AuditEvents> = { ...programmatic, audits: widened };
 const optional: { ready?: { description: string } } = {};
 // @ts-expect-error the map cannot promise a callback event whose declaration may be missing
 createService({ ...programmatic, audits: optional });
@@ -226,7 +226,7 @@ createService<object>({ ...programmatic,
 });
 createService({ ...programmatic, audits,
   // @ts-expect-error a factory cannot emit an undeclared event
-  async clientFactory(audit: Audit<{ event: "meter.wrote" }>) { void audit; return {}; },
+  async clientFactory(audit: AuditCallback<{ event: "meter.wrote" }>) { void audit; return {}; },
 });
 createService({ ...programmatic, audits,
   // @ts-expect-error a reducer must accept the full declared stream
