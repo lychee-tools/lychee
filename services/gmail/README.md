@@ -11,10 +11,10 @@ Search Gmail threads and read complete inline message text on Node.js 24 or late
 
 ## Installation
 
-Install the package with its only peer, `@lychee-tools/contract`:
+Install the package with its only peer, a compatible `@lychee-tools/contract` that provides managed Service clients:
 
 ```sh
-npm install @lychee-tools/service-gmail "@lychee-tools/contract@^0.3.0"
+npm install @lychee-tools/service-gmail @lychee-tools/contract
 ```
 
 ## Usage
@@ -39,7 +39,7 @@ The host supplies `{ clientId, clientSecret, refreshToken }` for one Google acco
 | `search` | `{ query: string }` in Gmail query syntax | `GmailThreadSummary[]` with `threadId`, `messageCount`, `subjects`, `date`, and `snippet` |
 | `thread` | `{ threadId: string }` | `GmailMessage[]` with `messageId`, `threadId`, `subject`, `from`, `to`, `date`, and `text` |
 
-Both operations take a single closed data object. The client checks that strings are well-formed Unicode and that queries, identities, and bodies are nonblank, while preserving the query and IDs as supplied. A `threadId` of `.` or `..` is invalid because URL parsing normalizes those path segments. The JSON Schemas for the request and result shapes are available on `service.operations` and at the package's public entry.
+Both operations return Promises and take a single closed data object. The client checks that strings are well-formed Unicode and that queries, identities, and bodies are nonblank, while preserving the query and IDs as supplied. A `threadId` of `.` or `..` is invalid because URL parsing normalizes those path segments. The JSON Schemas for the request and result shapes are available on `service.operations` and at the package's public entry.
 
 ### Time limits
 
@@ -76,7 +76,17 @@ Invalid construction arguments throw synchronously. Operation errors reject the 
 
 ### Audit events
 
-For direct use, call `await service.createClient(audit)` and dispose of the client when done. With [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources), Runner supplies the callback and manages disposal.
+For direct use, acquire a managed client from the root of `@lychee-tools/contract`. Give each client a source and provide a recorder that acknowledges entries after persisting them. An explicit no-op opts out of retention:
+
+```ts
+import { createAuditScope, createClient } from "@lychee-tools/contract";
+
+await using scope = createAuditScope({ async record(_source, _entry) {} });
+await using client = await createClient({ service: gmail, scope, source: "mailbox" });
+const messages = await client.thread({ threadId });
+```
+
+Declare the scope before its clients so clients dispose first. [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources) manages those boundaries for registered Services. The lower-level author hook, `service.clientFactory(audit)`, takes a callable `AuditCallback` with a readonly `signal`; call it directly only if you provide your own admission, recording, and cleanup.
 
 For its [audit evidence](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit), the Service declares events on `service.audits` using the exported `gmailRequestRecordSchema` and `gmailResponseRecordSchema`. The declaration describes the existing records; it does not validate records or add a summary.
 
@@ -94,13 +104,13 @@ Within a Service source, pair records by `callId`; the paired records have the s
 
 Records omit credentials and the bound account identity and do not copy body, address, date, or snippet fields. Treat queries and references as private data.
 
-A failed acknowledgement throws `GmailAuditError` (`AUDIT_FAILED`) with its phase, a copy of the original payload, and the callback's cause; it is not a `response.error` code. A failed response acknowledgement does not mean the mailbox was not read, and it does not trigger a second read.
+When a Gmail audit callback rejects, its operation rejects with `GmailAuditError` (`AUDIT_FAILED`), including the phase, an isolated copy of the payload, and the callback's cause. This is not a `response.error` code. A failed response acknowledgement does not mean the mailbox was not read, and it does not trigger a second read. The managed scope retains the source and cause of the first failed acknowledgement and rejects new work and scope disposal even if the operation error was caught.
 
 ## Client lifecycle
 
 Clients from the same Service share an in-memory access token and coalesce concurrent token refreshes. The service obtains a token on the first valid read and refreshes it near expiration. If a Gmail request receives HTTP 401, the service refreshes the token (or reuses one already refreshed by another call) and retries that request once. This recovery is independent of transient retries and neither resets the other's retry count. The caller controls batch concurrency; there is no caller-facing cancellation API.
 
-`[Symbol.asyncDispose]()` stops admission of new calls (`CONTEXT_CLOSED`), waits for accepted reads and their audit callbacks, and reports audit failures in an `AggregateError`. Disposal does not cancel work or impose a separate time limit.
+Managed client disposal stops admission and waits for accepted reads and their audit callbacks. Normal disposal does not cancel reads or impose another deadline. An acknowledgement fault signals admitted reads in that scope to stop Gmail requests, retry waits, or their wait for a token. It does not stop the Service's shared OAuth exchange or affect the admission of clients in other scopes. Keep the scope open until client disposal completes so admitted reads can record their final outcomes.
 
 ## Verify
 

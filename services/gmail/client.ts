@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { bodyText, headers } from "./body.js";
-import { captureAudit, notify } from "./audit.js";
-import { startDeadline } from "./deadline.js";
-import { GmailError, GmailAuditError, fail } from "./errors.js";
+import type { AuditCallback } from "@lychee-tools/contract";
+import { notify } from "./audit.js";
+import { readWindow, startDeadline } from "./deadline.js";
+import { GmailError, fail } from "./errors.js";
 import { createRetryBudget } from "./retry.js";
 import type { MailTransport } from "./transport.js";
-import type { GmailClient, GmailClientOptions, GmailMessage, GmailThreadSummary, GmailRequestRecord, GmailResponseRecord } from "./types.js";
+import type { GmailAuditEntry, GmailClient, GmailMessage, GmailThreadSummary, GmailRequestRecord, GmailResponseRecord } from "./types.js";
 import { requestArgument, list, nonempty, optionalText, record } from "./values.js";
 
 const searchTimeoutMs = 120_000;
@@ -64,36 +65,12 @@ function messages(value: unknown, threadId: string): GmailMessage[] {
   });
 }
 
-/** Pair business calls with their audit records and drain admitted work on disposal. */
-export function bindClient(transport: MailTransport, options: GmailClientOptions = {}): GmailClient {
-  const audit = captureAudit(options);
-  let accepting = true, disposal: Promise<void> | undefined;
-  const operations = new Set<Promise<unknown>>(), faults: unknown[] = [];
-  function track<T>(invoke: () => Promise<T>): Promise<T> {
-    const completion = Promise.withResolvers<void>();
-    const settled = () => { operations.delete(completion.promise); completion.resolve(); };
-    let promise: Promise<T>;
-    try {
-      if (!accepting) throw Object.assign(new Error("Gmail client is closed."), { code: "CONTEXT_CLOSED" });
-      // Audit callbacks may synchronously dispose this client before invoke returns.
-      operations.add(completion.promise);
-      promise = invoke();
-    } catch (cause) { promise = Promise.reject(cause); }
-    void promise.then(settled, cause => {
-      if (cause instanceof GmailAuditError) faults.push(cause);
-      settled();
-    });
-    return promise;
-  }
-  function dispose(): Promise<void> {
-    accepting = false;
-    return disposal ??= (async () => {
-      await Promise.allSettled([...operations]);
-      if (faults.length) throw new AggregateError(faults, "Gmail audit failed during this client's lifetime.");
-    })();
-  }
+/** Bind the read operations and their audit evidence; Contract owns client admission and draining. */
+export function bindClient(transport: MailTransport, capture?: { audit: AuditCallback<GmailAuditEntry>; signal: AbortSignal }): GmailClient {
+  const audit = capture?.audit;
+  const execution = readWindow(capture?.signal);
   async function search(query: string): Promise<GmailThreadSummary[]> {
-    const budget = startDeadline(searchTimeoutMs), backoff = createRetryBudget();
+    const budget = startDeadline(searchTimeoutMs, execution), backoff = createRetryBudget();
     try {
       const found = new Map<string, GmailThreadSummary>(), cursors = new Set<string>();
       let cursor: string | undefined;
@@ -119,7 +96,8 @@ export function bindClient(transport: MailTransport, options: GmailClientOptions
     } finally { budget.stop(); }
   }
   async function thread(id: string): Promise<GmailMessage[]> {
-    const reply = await transport.getThread(id);
+    const reply = await transport.getThread(id, execution);
+    execution.check();
     return parse(() => messages(reply, id));
   }
   async function call(operation: "search", value: unknown, count: number): Promise<GmailThreadSummary[]>;
@@ -157,8 +135,7 @@ export function bindClient(transport: MailTransport, options: GmailClientOptions
     return result;
   }
   return {
-    search(input) { return track(() => call("search", input, arguments.length)); },
-    thread(input) { return track(() => call("thread", input, arguments.length)); },
-    [Symbol.asyncDispose]: dispose,
+    search(input) { return call("search", input, arguments.length); },
+    thread(input) { return call("thread", input, arguments.length); },
   };
 }

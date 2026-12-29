@@ -1,5 +1,5 @@
 /** Internal retry policy for Gmail REST reads. */
-import type { Deadline } from "./deadline.js";
+import type { ReadWindow } from "./deadline.js";
 import { fail } from "./errors.js";
 
 export const maxTransientRetries = 2;
@@ -65,12 +65,12 @@ export async function retryHint(response: Response, gmailGet: boolean, check: ()
 /** One cumulative backoff allowance per logical read, shared across any pages and detail GETs. */
 export function createRetryBudget() {
   let remainingMs = maxBackoffMs;
-  return async (retryIndex: number, minimumMs: number, deadline?: Deadline): Promise<void> => {
-    deadline?.check();
+  return async (retryIndex: number, minimumMs: number, budget: ReadWindow): Promise<void> => {
+    budget.check();
     const delay = Math.max(minimumMs, Math.round(1_000 * 2 ** retryIndex * (1 + Math.random() / 4)));
-    if (delay > remainingMs || (deadline && delay >= deadline.remainingMs())) fail("READ_FAILED");
+    if (delay > remainingMs || delay >= budget.remainingMs()) fail("READ_FAILED");
     remainingMs -= delay;
-    const signal = deadline?.signal;
+    const { signal } = budget;
     await new Promise<void>(resolve => {
       function finish() {
         clearTimeout(timer);
@@ -80,7 +80,7 @@ export function createRetryBudget() {
       const timer = setTimeout(finish, delay);
       signal?.addEventListener("abort", finish, { once: true });
     });
-    deadline?.check();
+    budget.check();
   };
 }
 

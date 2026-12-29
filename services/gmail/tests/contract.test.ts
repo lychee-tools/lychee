@@ -6,7 +6,7 @@ import ts from "typescript";
 
 function typecheck(code: string) {
   const file = resolve(import.meta.dirname, "../__contract_typecheck__.ts");
-  const options: ts.CompilerOptions = { noEmit: true, strict: true, skipLibCheck: true, types: ["node"], target: ts.ScriptTarget.ESNext,
+  const options: ts.CompilerOptions = { noEmit: true, strict: true, skipLibCheck: false, types: ["node"], target: ts.ScriptTarget.ESNext,
     module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, allowImportingTsExtensions: true, esModuleInterop: true };
   const host = ts.createCompilerHost(options), original = host.getSourceFile.bind(host);
   host.getSourceFile = (name, version, ...rest) => name === file ? ts.createSourceFile(file, code, version, true) : original(name, version, ...rest);
@@ -19,8 +19,8 @@ test("public client binds one mailbox and returns plain arrays without transport
 import { createGmailService, GmailError, GmailAuditError } from '@lychee-tools/service-gmail';
 import type { GmailAuditEntry, GmailClient, GmailMessage, GmailThreadSummary, GmailErrorCode,
   GmailFailure, GmailThreadReference, GmailMessageReference } from '@lychee-tools/service-gmail';
-import type { AuditCallback, AuditEntryOf } from '@lychee-tools/contract';
-const audit: AuditCallback<GmailAuditEntry> = async entry => {
+import { createAuditScope, createClient, type AuditCallback, type AuditEntryOf } from '@lychee-tools/contract';
+const record = async (entry: GmailAuditEntry) => {
   const { event, payload: record } = entry;
   if (event === 'gmail.request') {
     if (record.operation === 'search') record.request.query.toUpperCase(); else record.request.threadId.toUpperCase();
@@ -58,21 +58,33 @@ const audit: AuditCallback<GmailAuditEntry> = async entry => {
 const credentials = { clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh' };
 const service = createGmailService({ credentials });
 type DeclaredEntry = AuditEntryOf<typeof service.audits>;
-type ClientAuditEntry = Parameters<Parameters<typeof service.createClient>[0]>[0];
+type ClientAuditEntry = Parameters<Parameters<typeof service.clientFactory>[0]>[0];
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 true satisfies Same<GmailAuditEntry, DeclaredEntry>;
 true satisfies Same<GmailAuditEntry, ClientAuditEntry>;
-const client: GmailClient = await service.createClient(audit);
-await service.createClient(async callbackEntry => {
+// @ts-expect-error Bare functions are not author audit callbacks.
+const bare: AuditCallback<GmailAuditEntry> = record;
+await using scope = createAuditScope({ record: (_source, entry) => record(entry as GmailAuditEntry) });
+await using managed = await createClient({ service, scope, source: 'mailbox' });
+const client: GmailClient = managed;
+const audit = scope.createAudit('raw');
+audit.signal satisfies AbortSignal;
+// @ts-expect-error ACK-fault signal is read-only.
+audit.signal = new AbortController().signal;
+await service.clientFactory(Object.assign(async (callbackEntry: ClientAuditEntry) => {
   if (callbackEntry.event === 'gmail.request' && callbackEntry.payload.operation === 'search') {
     callbackEntry.payload.request.query.toUpperCase();
     // @ts-expect-error Request records have no response.
     callbackEntry.payload.response;
   }
-});
+}, { signal: audit.signal }));
+// @ts-expect-error Hosts no longer acquire clients through the Service.
+service.createClient(record);
 const threads: GmailThreadSummary[] = await client.search({ query: 'query' });
 const messages: GmailMessage[] = await client.thread({ threadId: 'id' });
-const fake: GmailClient = { search: async ({ query }) => [], thread: async ({ threadId }) => [], async [Symbol.asyncDispose]() {} };
+const fake: GmailClient = { search: async ({ query }) => [], thread: async ({ threadId }) => [] };
+// @ts-expect-error GmailClientOptions described the removed bare-callback acquisition path.
+import type { GmailClientOptions } from '@lychee-tools/service-gmail';
 // @ts-expect-error The business API has no string signature.
 client.search('query');
 // @ts-expect-error The business API has no string signature.

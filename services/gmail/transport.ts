@@ -1,5 +1,5 @@
 /** Gmail REST transport and in-memory OAuth session, shared by a Service's clients. */
-import { startDeadline, type Deadline } from "./deadline.js";
+import { startDeadline, type ReadWindow } from "./deadline.js";
 import { GmailError, fail } from "./errors.js";
 import { createRetryBudget, maxTransientRetries, retryHint, type RetryBudget } from "./retry.js";
 import type { GmailCredentials } from "./types.js";
@@ -13,17 +13,16 @@ const requestOptions = { redirect: "error", cache: "no-store" } as const;
 const requestTimeoutMs = 15_000;
 
 export interface MailTransport {
-  searchPage(query: string, cursor: string | undefined, budget: Deadline, backoff: RetryBudget): Promise<unknown>;
-  getThread(id: string): Promise<unknown>;
+  searchPage(query: string, cursor: string | undefined, budget: ReadWindow, backoff: RetryBudget): Promise<unknown>;
+  getThread(id: string, execution: ReadWindow): Promise<unknown>;
 }
 
 type Token = { value: string; refreshAt: number };
 
-async function send(url: string | URL, init: RequestInit, budget?: Deadline) {
+async function send(url: string | URL, init: RequestInit, budget?: ReadWindow) {
   budget?.check();
-  const attempt = startDeadline(requestTimeoutMs);
-  const signal = budget ? AbortSignal.any([attempt.signal, budget.signal]) : attempt.signal;
-  const check = () => { attempt.check(); budget?.check(); };
+  const attempt = startDeadline(requestTimeoutMs, budget);
+  const { signal, check } = attempt;
   try {
     const response = await fetch(url, { ...requestOptions, ...init, signal });
     check();
@@ -62,20 +61,21 @@ export function createTransport(credentials: GmailCredentials): MailTransport {
     refreshing = exchange().then(fresh => token = fresh).finally(() => { refreshing = undefined; });
     return refreshing;
   }
-  async function waitForAccess(budget?: Deadline): Promise<Token> {
-    if (!budget) return accessToken();
+  async function waitForAccess(budget: ReadWindow): Promise<Token> {
     budget.check();
-    // A search can abandon its wait without aborting the Service's shared exchange.
-    const expired = Promise.withResolvers<never>();
-    const abort = () => expired.reject(new GmailError("READ_FAILED"));
-    budget.signal.addEventListener("abort", abort, { once: true });
+    const { signal } = budget;
+    if (!signal) return accessToken();
+    // A read can abandon its wait without aborting the Service's shared exchange.
+    const cancelled = Promise.withResolvers<never>();
+    const abort = () => cancelled.reject(new GmailError("READ_FAILED"));
+    signal.addEventListener("abort", abort, { once: true });
     try {
-      const fresh = await Promise.race([accessToken(), expired.promise]);
+      const fresh = await Promise.race([accessToken(), cancelled.promise]);
       budget.check();
       return fresh;
-    } finally { budget.signal.removeEventListener("abort", abort); }
+    } finally { signal.removeEventListener("abort", abort); }
   }
-  async function get(url: URL, backoff: RetryBudget, budget?: Deadline): Promise<unknown> {
+  async function get(url: URL, backoff: RetryBudget, budget: ReadWindow): Promise<unknown> {
     let refreshed = false, retries = 0;
     for (;;) {
       const access = await waitForAccess(budget);
@@ -95,7 +95,7 @@ export function createTransport(credentials: GmailCredentials): MailTransport {
       }
     }
   }
-  function getThread(id: string, backoff: RetryBudget, fields?: string, budget?: Deadline) {
+  function getThread(id: string, backoff: RetryBudget, budget: ReadWindow, fields?: string) {
     if (isDotPathSegment(id)) fail("INVALID_REQUEST");
     const url = new URL(`${threadsUrl}/${encodeURIComponent(id)}`);
     url.searchParams.set("format", "full");
@@ -116,12 +116,12 @@ export function createTransport(credentials: GmailCredentials): MailTransport {
       });
       const threads: unknown[] = [];
       for (const id of ids) {
-        const detail = record(await getThread(id, backoff, summaryFields, budget));
+        const detail = record(await getThread(id, backoff, budget, summaryFields));
         if (detail.id !== id) fail("INVALID_RESPONSE");
         threads.push(detail);
       }
       return { threads, nextPageToken: source.nextPageToken };
     },
-    getThread: id => getThread(id, createRetryBudget()),
+    getThread: (id, execution) => getThread(id, createRetryBudget(), execution),
   };
 }
