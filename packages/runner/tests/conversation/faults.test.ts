@@ -146,10 +146,14 @@ for (const mode of ["logical", "write"] as const) test(`admitted service audit a
       "fixture.inject": event("Attempted the injected recorder fault.", faultPayload),
       "fixture.marker": event("Reached the side-effect gate.", faultPayload),
       "fixture.response": event("Finished the synthetic operation.", faultPayload),
-    }, operations: { perform: operation("read", "Perform", noArguments, { type: "number" }) }, async createClient(audit: AuditCallback) {
+    }, operations: { perform: operation("read", "Perform", noArguments, { type: "number" }) }, async clientFactory(audit: AuditCallback) {
       async function record(event: string, value: number): Promise<string> {
         try { await audit({ event, payload: { callId: "admitted", value } }); return "ACK"; }
-        catch (cause) { if (RunnerError.is(cause)) return cause.code; throw cause; }
+        catch (cause) {
+          if (RunnerError.is(cause)) return cause.code;
+          if (cause instanceof Error && cause.message === "Audit scope acknowledgement failed.") return "FAULTED_ACK";
+          throw cause;
+        }
       }
       return { async perform() {
         starts++;
@@ -170,8 +174,8 @@ for (const mode of ["logical", "write"] as const) test(`admitted service audit a
   const handle = await runner.createConversation();
   await handle.sendMessage({ text: "Synthetic recording fault" });
   assert.deepEqual(await outcome.promise, mode === "write"
-    ? ["ACK", "IO_FAILED", "CONTEXT_CLOSED", "IO_FAILED", "IO_FAILED"]
-    : ["ACK", "INVALID_ARGUMENT", "CONTEXT_CLOSED", "ACK", "ACK"]);
+    ? ["ACK", "IO_FAILED", "FAULTED_ACK", "FAULTED_ACK", "FAULTED_ACK"]
+    : ["ACK", "INVALID_ARGUMENT", "FAULTED_ACK", "ACK", "ACK"]);
   if (mode === "write") await quarantine.promise;
   else {
     await observeThroughTurnEnd(handle);
@@ -244,7 +248,7 @@ for (const recordingFault of [false, true]) test(`managed write error with ${rec
       "writer.request": event("Admitted the synthetic write.", auditPayload({ callId: text }, ["callId"])),
       "writer.response": event("Recorded the synthetic write outcome.", auditPayload({ callId: text, effects: auditPayload({ created: { type: "array", items: text } }, ["created"]), count: number }, ["callId", "effects", "count"])),
     }, operations: { save: operation("write", "Save", noArguments, { type: "boolean" }) },
-      async createClient(audit: AuditCallback) {
+      async clientFactory(audit: AuditCallback) {
         return { async save() {
           await audit({ event: "writer.request", payload: { callId } });
           const response = audit({ event: "writer.response", payload: { callId, effects, count: recordingFault ? Infinity : 1 } });
@@ -291,7 +295,7 @@ for (const mode of ["synchronous", "asynchronous"] as const) test(`${mode} auxil
   let factories = 0;
   const f = await conversationFixture(t, {
     configureServices: () => ({ broken: { description: "Synthetic unavailable service", audits: {}, operations: { lookup: operation("read", "Read", noArguments, { type: "number" }) },
-      createClient() {
+      clientFactory() {
         factories++;
         const cause = new Error(factoryDetail, { cause: new Error("PRIVATE_NESTED_FACTORY_CAUSE") });
         if (mode === "synchronous") throw cause;
@@ -323,11 +327,11 @@ test("an approved write member with a failed factory drains acquired clients and
   let disposals = 0, factories = 0;
   const f = await conversationFixture(t, {
     configureServices: () => ({
-      earlier: { description: "Synthetic earlier service", audits: { "fixture.disposed": { description: "Disposed the earlier client." } }, async createClient(audit: AuditCallback) {
+      earlier: { description: "Synthetic earlier service", audits: { "fixture.disposed": { description: "Disposed the earlier client." } }, async clientFactory(audit: AuditCallback) {
         return { async [Symbol.asyncDispose]() { disposals++; await audit({ event: "fixture.disposed" }); } };
       } },
       writer: { description: "Synthetic writer", audits: {}, operations: { save: operation("write", "Save", noArguments, { type: "boolean" }) },
-        async createClient() { factories++; throw new Error(factoryDetail); } },
+        async clientFactory() { factories++; throw new Error(factoryDetail); } },
     }),
   });
   model.reply = () => model.calls.length === 1 ? ({ status: "completed", output: ["first", "second"].map(callId => ({
@@ -355,7 +359,7 @@ for (const mode of ["stop", "audit"] as const) test(`factory rejection does not 
   const f = await conversationFixture(t, {
     fixtureOperations: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "number" },
       invoke() { assert.fail("Tool must not execute"); } }],
-    configureServices: () => ({ broken: { description: "Synthetic unavailable service", audits: { "fixture.request": event("Attempted construction.", auditPayload({ invalid: number }, ["invalid"])) }, async createClient(audit: AuditCallback) {
+    configureServices: () => ({ broken: { description: "Synthetic unavailable service", audits: { "fixture.request": event("Attempted construction.", auditPayload({ invalid: number }, ["invalid"])) }, async clientFactory(audit: AuditCallback) {
       entered.resolve(); await release.promise;
       if (mode === "audit") await assert.rejects(audit({ event: "fixture.request", payload: { invalid: Infinity } }), code("INVALID_ARGUMENT"));
       throw new Error(factoryDetail);
@@ -386,10 +390,10 @@ for (const mode of ["factory and cleanup", "validation and cleanup", "validation
     fixtureOperations: [{ name: "lookup", description: "Synthetic read", parameters: noArguments, resultSchema: { type: "number" },
       invoke() { assert.fail("Tool must not execute"); } }],
     configureServices: () => ({
-      earlier: { description: "Synthetic acquired client", audits: {}, async createClient() {
+      earlier: { description: "Synthetic acquired client", audits: {}, async clientFactory() {
         return { async [Symbol.asyncDispose]() { disposals++; if (mode !== "validation only") throw new Error(cleanupDetail); } };
       } },
-      broken: { description: "Synthetic unavailable or invalid client", audits: {}, async createClient() {
+      broken: { description: "Synthetic unavailable or invalid client", audits: {}, async clientFactory() {
         if (mode === "factory and cleanup") throw new Error(factoryDetail);
         return new Date(0); // Creation succeeds; the returned client fails the plain-object check.
       } },
@@ -418,10 +422,23 @@ for (const mode of ["factory and cleanup", "validation and cleanup", "validation
 });
 
 test("tool result getters and thenable-shaped JSON are rejected without executing them", async t => {
-  let getters = 0; const model = modelFixture(t), malicious = Object.defineProperty({ status: "completed", result: 1 }, "then", { enumerable: true, get() { getters++; throw new Error("getter"); } });
-  const f = await conversationFixture(t, { fixtureOperations: [{ name: "lookup", description: "read", parameters: noArguments, resultSchema: { type: "number" }, invoke: () => malicious as never }] });
-  model.reply = () => requestRead(); const { runId } = await send(f.runner, { text: "A" });
-  await until(f.runner, runId, v => v.status === "idle"); assert.equal(getters, 0);
+  let getters = 0, calls = 0;
+  const model = modelFixture(t);
+  const f = await conversationFixture(t, { configureServices: () => ({ fixture: {
+    description: "Synthetic result capture", audits: {}, operations: { lookup: operation("read", "Read", noArguments, { type: "number" }) },
+    async clientFactory() { return { lookup() {
+      calls++;
+      const value = { status: "completed", result: 1 }, settled = Promise.resolve(value);
+      Object.defineProperty(value, "then", { enumerable: true, get() { getters++; throw new Error("getter"); } });
+      return settled;
+    } }; },
+  } }) });
+  model.reply = () => model.calls.length === 1 ? requestRead() : answer();
+  const { runId } = await send(f.runner, { text: "A" });
+  const view = await until(f.runner, runId, v => v.status === "idle");
+  assert.deepEqual([calls, getters], [1, 0]);
+  const response = view.messages.find(isToolResult);
+  assert(response?.status === "failed"); assert.equal(jsonObject(response.result).code, "CODE_SCRIPT");
 });
 
 for (const change of ["invalid-reference", "same-size-content", "replacement"] as const) test(`owned file integrity detects external ${change} changes`, async t => {

@@ -204,7 +204,7 @@ test("SDK tag omission does not discard the result structure or weaken execution
   assert.equal(native.tools[0].validateResult({ value: "real result" }), true);
   assert.equal(native.tools[0].validateResult({ value: 1 }), false);
   const services = { data: { description: "Read a synthetic raw object", audits: {}, operations: { lookup: operation("read", "Lookup", noArguments, schema) },
-    async createClient() { return { lookup() { return { value: "real result" }; }, async [Symbol.asyncDispose]() {} }; },
+    async clientFactory() { return { async lookup() { return { value: "real result" }; }, async [Symbol.asyncDispose]() {} }; },
   } };
 
   const model = modelFixture(t), f = await conversationFixture(t, { configureServices: () => services });
@@ -319,7 +319,7 @@ test("CodeTool nested raw-return declarations and outer completed payload hints 
   let binds = 0, executions = 0;
   const services = { data: { description: "Read a synthetic business object without an execution envelope.", audits: {}, operations: {
     lookup: operation("read", "Return a raw business object", noArguments, { type: "object", properties: { status: { const: "raw" }, count: { type: "integer" } }, required: ["status", "count"], additionalProperties: false }),
-  }, async createClient() { binds++; return { lookup() { executions++; return { status: "raw", count: 7 }; }, async [Symbol.asyncDispose]() {} }; } } };
+  }, async clientFactory() { binds++; return { async lookup() { executions++; return { status: "raw", count: 7 }; }, async [Symbol.asyncDispose]() {} }; } } };
   const query = sandboxTool(services);
   const rendered = renderCodeDeclarations(captureOperationRegistry(services).operationSources);
   assert.equal(binds, 0); assert.equal(executions, 0);

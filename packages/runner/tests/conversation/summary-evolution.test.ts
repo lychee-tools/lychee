@@ -32,7 +32,7 @@ test("Conversation rebuild replaces published statistics per turn without invoki
   let factoryReads = 0;
   const chat = {
     audits: createChatService().audits,
-    get createClient(): never { factoryReads++; throw new Error("Rebuild must not access the model client factory."); },
+    get clientFactory(): never { factoryReads++; throw new Error("Rebuild must not access the model client factory."); },
     async summarizeAudit(entries: AsyncIterable<FixtureChatAuditEntry>) {
       let responses = 0, elapsedMs = 0;
       for await (const entry of entries) if (entry.event === "chat.response") {

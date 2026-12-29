@@ -21,7 +21,7 @@ import { chatRequest, chatSuccess, chatFailure, type createChatService } from '.
 import { event, payload, text, number } from './tests/fixtures/audit-events.ts';
 // @ts-expect-error ChatModel is owned by the Service contract, not re-exported by Runner
 import type {ChatModel as RunnerChatModel} from './index.ts';
-import {defineService,type JsonValue,type Service} from '@lychee-tools/contract';
+import {createService,type JsonValue,type Service} from '@lychee-tools/contract';
 // @ts-expect-error removed along with caller-defined tools
 import type {ConversationTool} from './index.ts';
 // @ts-expect-error removed along with caller-defined tools
@@ -114,8 +114,8 @@ type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B 
 const optionKeys:Equal<keyof ConversationRunnerOptions,'recordDirectory'|'instructions'|'services'>=true;
 void optionKeys;
 import {Type} from 'typebox';
-const inventory = defineService({ description: 'Synthetic', audits: {}, async createClient() { return {
-  lookup(_input: object) { return 1; }, save(_input: object) { return 2; }, async [Symbol.asyncDispose]() {},
+const inventory = createService({ description: 'Synthetic', audits: {}, async clientFactory() { return {
+  async lookup(_input: object) { return 1; }, async save(_input: object) { return 2; }, async [Symbol.asyncDispose]() {},
 }; }, operations:{
   lookup:{description:'Inspect',kind:'read',inputSchema:Type.Object({}, {additionalProperties:false}),outputSchema:Type.Integer()},
   save:{description:'Write',kind:'write',inputSchema:Type.Object({}, {additionalProperties:false}),outputSchema:Type.Integer()},

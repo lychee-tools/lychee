@@ -43,7 +43,7 @@ Approval is recorded in the consuming project's `package.json`. Rebuilding compi
 
 Both JobRunner and ConversationRunner take a Service registry as `services`. Jobs access clients by registration name through `execute(clients, logger)`. Each registration key is the `service` source name in that Service's audit records. Only sources with a `summarizeAudit` reducer appear in the [published `summary`](RECORDS.md#contents-of-summary), which uses the registration key for the reducer's value. See the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) for the Service shape, Operation schemas, and Service author obligations.
 
-Within a Service scope, Runner creates clients in the order returned by `Object.entries(services)` over the registry's own enumerable string keys. The executor snapshots the definitions and uses the snapshot at runtime. The host decides which capabilities to register and supplies credentials and resource paths. For Conversation model tools, see [tool derivation from the registry](CONVERSATION.md#conversation-configuration-and-tool-binding).
+Runner acquires clients using the Contract package’s `createClient({ service, scope, source })` in the order returned by `Object.entries(services)` over the registry's own enumerable string keys. The executor snapshots the definitions without opening clients. A Service author supplies `clientFactory(audit)` (for example via `createService`); every business method returns a Promise and receives its normal arguments, while the factory receives only the source-bound audit callback with its read-only `signal`. The host decides which capabilities to register and supplies credentials and resource paths. For Conversation model tools, see [tool derivation from the registry](CONVERSATION.md#conversation-configuration-and-tool-binding).
 
 Runner requires the [audit declaration](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#declare-audit-events) as an own enumerable `audits` data property. At registration Runner captures an independent safe JSON snapshot and compiles the declarations. Missing or invalid declarations throw `INVALID_ARGUMENT` synchronously, before clients or record files are opened. Later edits to the definitions do not change validation.
 
@@ -61,32 +61,19 @@ See [Job](JOB.md#execution-interface-and-lifecycle) and [Conversation](CONVERSAT
 
 ## Service scope finalization
 
-Runner follows the [Service client and executor obligations](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used) and rejects Proxies when capturing client members. Disposers can still record audit entries for work already accepted, subject to the [Job](JOB.md#recording-faults-and-audit-finalization) and [Conversation](CONVERSATION.md#conversation-faults) recording-fault rules.
+Runner follows the [Contract ownership and shutdown rules](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#client-ownership-and-shutdown). Each acquisition owns a client independently. Register the same definition more than once only if it hands over independent clients; a repeated raw client within one binding is rejected before execution. Runner captures raw methods and disposers without invoking getters or Proxy traps.
 
 ### Job run
 
-1. When business execution returns or throws, stop admitting new client calls and business logs.
-2. Dispose the acquired clients.
-3. Close Service audit admission.
-4. Stop the record writer and drain queued writes, including accepted audits.
-5. Store `job.end` if recording can complete.
-
-If client binding fails, Runner still disposes clients already acquired before closing audit admission and draining queued writes. It rejects the run without storing `job.end`.
+Runner shares one `createAuditScope({ record })` across the Job's Services. When execution or binding ends, Runner closes business logging and all acquired clients. Client cleanup can record final evidence while the scope is open. After admitted operations and client audits settle, Runner closes the audit scope, stops and drains the writer, and stores `job.end` if execution started and recording can complete.
 
 ### Auxiliary tool scope
 
-1. When tool execution ends or client binding fails, stop admitting new calls through the tool scope.
-2. Dispose acquired clients.
-3. Wait for pending calls and audit work to settle.
-4. Close the scope's audit admission.
-5. Record the `tool.response` when the [Conversation fault rules](CONVERSATION.md#conversation-faults) allow it.
+An admitted tool owns its auxiliary clients, reused by its nested calls. When execution or binding ends, Runner closes those clients and drains pending tool work before publishing a response. Closing these clients does not close the turn's audit scope.
 
 ### Primary model client
 
-1. When the execution segment ends, stop calling the model and dispose the primary model client.
-2. Close Chat audit admission.
-3. Wait for accepted Chat audits to settle.
-4. Finalize the turn or leave it parked for approval.
+The model client belongs to one active execution segment and is closed before parking for approval or finishing. Primary model and auxiliary clients share the turn's audit scope, which closes only after the last clients are closed, before terminal publication. A rejected ACK remains fatal to the turn even if business code handles it.
 
 ## Public API
 

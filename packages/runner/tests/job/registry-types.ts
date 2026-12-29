@@ -9,7 +9,7 @@ const counterAudits = {
 };
 type CounterEntry = AuditEntryOf<typeof counterAudits>;
 const counter = { description: "Synthetic scoped test service.", audits: counterAudits,
-  async createClient(audit: AuditCallback<CounterEntry>) {
+  async clientFactory(audit: AuditCallback<CounterEntry>) {
     return { async read() { await audit({ event: "counter.read", payload: { count: 1 } }); return 1; }, async [Symbol.asyncDispose]() {} };
   },
   async summarizeAudit(entries: AsyncIterable<CounterEntry>) {
@@ -20,7 +20,7 @@ const counter = { description: "Synthetic scoped test service.", audits: counter
 };
 const services = {
   counter,
-  other: { description: "Synthetic scoped test service.", audits: { "counter.read": event("Recorded a text value.", auditPayload({ text }, ["text"])) }, async createClient(audit: AuditCallback<{ event: "counter.read"; payload: { text: string } }>) {
+  other: { description: "Synthetic scoped test service.", audits: { "counter.read": event("Recorded a text value.", auditPayload({ text }, ["text"])) }, async clientFactory(audit: AuditCallback<{ event: "counter.read"; payload: { text: string } }>) {
     void audit;
     return { async [Symbol.asyncDispose]() {} };
   } },
@@ -50,7 +50,7 @@ async function check(recordDirectory: string, runId: string, signal: AbortSignal
     payload: { count: "wrong" },
   };
   void invalid;
-  const programmatic = { description: "Synthetic silent Service.", async createClient() { return {}; } };
+  const programmatic = { description: "Synthetic silent Service.", async clientFactory() { return {}; } };
   // @ts-expect-error registration requires an audit declaration even for silent Services
   createJobRunner({ recordDirectory, services: { programmatic } });
   // @ts-expect-error undefined is not an audit declaration

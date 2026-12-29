@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defineService } from "@lychee-tools/contract";
+import { createService } from "@lychee-tools/contract";
 import { captureTools } from "../../conversation/tools.ts";
 import { WriteInvocation, writeBindingFor } from "../../conversation/write-binding.ts";
 import type { ServiceDefinitions } from "../../index.ts";
@@ -8,8 +8,8 @@ import { ConversationExecution, type ToolExecutionScope } from "../../conversati
 import { code } from "../fixtures.ts";
 import { answer, capturedFixtureTools, conversationFixture, isToolResult, modelFixture, send, submitDecision, until } from "./fixtures.ts";
 
-const writer = (save: (input: object) => number | Promise<number>) => defineService({ description: "Synthetic writer", audits: {}, operations: { save: { description: "Save synthetic values", kind: "write", inputSchema: { type: "object", properties: {}, additionalProperties: false } as const, outputSchema: { type: "number" } as const } },
-  async createClient() { return { save, async [Symbol.asyncDispose]() {} }; } });
+const writer = (save: (input: object) => Promise<number>) => createService({ description: "Synthetic writer", audits: {}, operations: { save: { description: "Save synthetic values", kind: "write", inputSchema: { type: "object", properties: {}, additionalProperties: false } as const, outputSchema: { type: "number" } as const } },
+  async clientFactory() { return { save, async [Symbol.asyncDispose]() {} }; } });
 
 function publicTool(definition: ServiceDefinitions[string]) {
   const [{ name, kind, description, parameters, resultSchema, execute }] = capturedFixtureTools({ palette: definition }).tools;
@@ -17,7 +17,7 @@ function publicTool(definition: ServiceDefinitions[string]) {
 }
 
 test("Renaming a generated execute does not register it as a different approved capability", () => {
-  const tool = publicTool(writer(() => 1));
+  const tool = publicTool(writer(async () => 1));
   assert.doesNotThrow(() => captureTools([tool]));
   assert.throws(() => captureTools([{ ...tool, name: "renamed" }]), code("INVALID_ARGUMENT"));
 });
@@ -28,7 +28,7 @@ test("Same wire name and call ID in two approved active conversations do not tra
   t.after(() => release.resolve());
   let first = 0, second = 0, borrowed: ToolExecutionScope["tool"] | undefined;
   const aDef = writer(async () => { first++; entered.resolve(); await release.promise; return 1; });
-  const bDef = writer(() => ++second);
+  const bDef = writer(async () => ++second);
   const a = await conversationFixture(t, { ledgerFile: undefined, configureServices: () => ({ palette: aDef }) });
   const b = await conversationFixture(t, { ledgerFile: undefined, configureServices: () => ({ palette: bDef }) });
   const invoke = WriteInvocation.prototype.invoke;

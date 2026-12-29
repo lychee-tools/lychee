@@ -131,7 +131,7 @@ export function fixtureService(operations: readonly FixtureOperation[]) {
     operations: Object.fromEntries(operations.map(op => [op.name, {
       kind: op.kind ?? "read", description: op.description, inputSchema: op.parameters as JsonSchemaObject, outputSchema: op.resultSchema as JsonSchemaObject,
     }])),
-    async createClient() { return Object.fromEntries(operations.map(op => [op.name, op.invoke])); },
+    async clientFactory() { return Object.fromEntries(operations.map(op => [op.name, async (input: Record<string, JsonValue>) => op.invoke(input)])); },
   };
 }
 export type ConversationRunnerOptions = Omit<RunnerOptions, "services"> & {
@@ -151,15 +151,8 @@ export function injectedOptions(options: ConversationRunnerOptions): RunnerOptio
     return {
       ledger: direct(ledger), llm: direct(llm),
       ...(gmail && { gmail }),
-      ...(storage && { storage: { ...direct(storage), async createClient(audit: Parameters<typeof storage.createClient>[0]) {
-        const client = await storage.createClient(audit);
-        return { read: client.read.bind(client), [Symbol.asyncDispose]: client[Symbol.asyncDispose].bind(client) };
-      } } }),
-      ...(receipts && { receipts: { ...receipts, async createClient(audit: Parameters<typeof receipts.createClient>[0]) {
-        const client = await receipts.createClient(audit);
-        return { list: client.list.bind(client), inspect: client.inspect.bind(client), read: client.read.bind(client),
-          verifyUnchanged: client.verifyUnchanged.bind(client), [Symbol.asyncDispose]: client[Symbol.asyncDispose].bind(client) };
-      } } }),
+      ...(storage && { storage: direct(storage) }),
+      ...(receipts && { receipts }),
     };
   }
   const services = { ...(configureServices ? configureServices(defaults) : programmatic()),

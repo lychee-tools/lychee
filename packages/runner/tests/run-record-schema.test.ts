@@ -329,7 +329,7 @@ import type { ChatAuditEntry } from '@lychee-tools/contract';
 type RunRecord = JobRecord | ConversationRecord;
 declare const entry: RunRecord;
 type Custom = { alias: { description: string; audits: { 'count.read': { description: string } };
-  createClient(audit: AuditCallback<{event: 'count.read'}>): Promise<{[Symbol.asyncDispose](): Promise<void>}> } };
+  clientFactory(audit: AuditCallback<{event: 'count.read'}>): Promise<{[Symbol.asyncDispose](): Promise<void>}> } };
 declare const custom: JobRecord<Custom> | ConversationRecord<Custom>;
 if (custom.type === 'service.audit' && custom.service === 'alias') {
   custom.service satisfies 'alias'; custom.event satisfies 'count.read';

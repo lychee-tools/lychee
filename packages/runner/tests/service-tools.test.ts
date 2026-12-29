@@ -1,7 +1,7 @@
 /** Operation capture is descriptor-safe and distinct from live Service admission. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defineService } from "@lychee-tools/contract";
+import { createService } from "@lychee-tools/contract";
 import { captureOperationRegistry } from "../conversation/operations.ts";
 import { writeBindingFor, WriteInvocation } from "../conversation/write-binding.ts";
 import { captureConversationConfig } from "../conversation/config.ts";
@@ -14,7 +14,7 @@ import { code } from "./fixtures.ts";
 const empty = { type: "object", properties: {}, additionalProperties: false } as const;
 const read = { description: "Read the synthetic result.", kind: "read", inputSchema: empty, outputSchema: { type: "integer" } as const } as const;
 const write = { ...read, kind: "write" } as const;
-const definition = { description: " Synthetic description — keep whitespace. ", audits: {}, operations: { read, save: write }, async createClient() {
+const definition = { description: " Synthetic description — keep whitespace. ", audits: {}, operations: { read, save: write }, async clientFactory() {
   assert.fail("This factory must not run during capture");
 } };
 
@@ -45,8 +45,8 @@ test("ordered read/write inventory derives names only from the registered keys",
 });
 
 test("programmatic Services and empty operation maps derive no tools", () => {
-  const { description, audits, createClient } = definition;
-  const services = { chat, "manual-service": { description, audits, createClient }, "empty-service": { description, audits, createClient, operations: {} } };
+  const { description, audits, clientFactory } = definition;
+  const services = { chat, "manual-service": { description, audits, clientFactory }, "empty-service": { description, audits, clientFactory, operations: {} } };
   const { declarations } = captureConversationConfig({ ...options, services });
   assert.deepEqual(declarations, []);
   assert.throws(() => createConversationRunner({ ...options, services: { chat, "invalid-prefix": { ...definition, operations: { save: write } } } }), code("INVALID_ARGUMENT"));
@@ -95,8 +95,8 @@ test("write receiver and immutable operation schema survive mutation; one exact 
   const schema = { type: "object", properties: {}, additionalProperties: false } as const;
   const operation = { ...write, description: String(write.description), inputSchema: schema };
   let calls = 0;
-  const receiver = { save(args: object) { assert.equal(this, receiver); assert.ok(Object.isFrozen(args)); return ++calls; }, async [Symbol.asyncDispose]() {} };
-  const service = defineService({ description: "Synthetic writer", audits: {}, operations: { save: operation }, async createClient() { return receiver; } });
+  const receiver = { async save(args: object) { assert.equal(this, receiver); assert.ok(Object.isFrozen(args)); return ++calls; }, async [Symbol.asyncDispose]() {} };
+  const service = createService({ description: "Synthetic writer", audits: {}, operations: { save: operation }, async clientFactory() { return receiver; } });
   const [tool] = capturedFixtureTools({ counter: service }).tools, binding = writeBindingFor(tool)!;
   assert.equal(binding.method.authority, operation);
   Reflect.set(schema, "additionalProperties", true); operation.description = "Late change";
@@ -104,7 +104,7 @@ test("write receiver and immutable operation schema survive mutation; one exact 
   await assert.rejects(async () => tool.execute({}, context), code("INVALID_ARGUMENT"));
   const scope = new WriteInvocation(binding, {}, () => {}, async () => {}, async () => {});
   scope.attach(context);
-  scope.addTargets("counter", new Map([["save", { owner: binding.owner, authority: operation, receiver, method: receiver.save as (...args: unknown[]) => unknown }]]));
+  scope.addTargets("counter", new Map([["save", { owner: binding.owner, authority: operation, receiver, method: receiver.save, invoke: (...args) => Reflect.apply(receiver.save, receiver, args) }]]));
   assert.equal((await tool.execute({}, context)).result, 1);
   await assert.rejects(async () => tool.execute({}, context), code("INVALID_ARGUMENT"));
   assert.equal(calls, 1);

@@ -13,7 +13,7 @@ async function run(t: TestContext, lookup: (input: { n: number | string }) => un
   inputSchema: JsonSchemaObject = noArguments, outputSchema: JsonSchemaObject = {}, another: Record<string, Operation> = {}) {
   const model = modelFixture(t);
   const data = { description: "Synthetic data", audits: {}, operations: { lookup: { description: "Read synthetic data", kind: "read" as const, inputSchema, outputSchema }, ...another },
-    async createClient() { return { lookup, other: lookup, async [Symbol.asyncDispose]() {} }; } };
+    async clientFactory() { return { lookup, other: lookup, async [Symbol.asyncDispose]() {} }; } };
   const f = await conversationFixture(t, { ledgerFile: undefined, configureServices: () => ({ data }) });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "query", data: {
     name: "run_code", arguments: { title: "Synthetic read", code: js },
@@ -27,7 +27,7 @@ async function run(t: TestContext, lookup: (input: { n: number | string }) => un
 test("Runner-owned CodeMode repeated failures are uncached and raw envelope-shaped result is ordinary JSON", async t => {
   let calls = 0;
   const raw = { status: "failed", result: { code: "BUSINESS_DATA" } };
-  const { response } = await run(t, () => { if (++calls < 3) throw new Error("Synthetic dependency failure"); return raw; },
+  const { response } = await run(t, async () => { if (++calls < 3) throw new Error("Synthetic dependency failure"); return raw; },
     "const errors=[]; for (let i=0;i<2;i++) {try { await data.lookup({}); } catch (e) { errors.push(e.message); }} return [errors,await data.lookup({})];");
   assert.equal(calls, 3); assert.equal(response.status, "completed");
   const value = jsonObject(structuredClone(response.result)).value;
@@ -38,7 +38,7 @@ test("Runner-owned CodeMode repeated failures are uncached and raw envelope-shap
 
 test("Runner-owned CodeMode captures original argument fingerprint before client mutation and preserves method-local refs", async t => {
   const schema = (type: "integer" | "string") => ({ type: "object", properties: { n: { $ref: "#/$defs/local" } }, required: ["n"], additionalProperties: false, $defs: { local: { type } } } as const);
-  const { response, rows } = await run(t, value => {
+  const { response, rows } = await run(t, async value => {
     const result = structuredClone(value); value.n = 99; return result;
   }, "return [await data.lookup({n:2}), await data.other({n:'text'})];", schema("integer"), schema("integer"), {
     other: { description: "Read other", kind: "read", inputSchema: schema("string"), outputSchema: schema("string") },
@@ -49,23 +49,23 @@ test("Runner-owned CodeMode captures original argument fingerprint before client
 });
 
 test("Runner CodeMode checks exact UTF-8/escaping limit; failed output counts and images are rejected", async t => {
-  const { response } = await run(t, () => null,
+  const { response } = await run(t, async () => null,
     "text('x'.repeat(66000)); throw new Error('test');");
   assert.equal(response.status, "failed"); assert.equal(jsonObject(response.result).code, "OUTPUT_TOO_LARGE");
-  const { response: small } = await run(t, () => null, "return '\\\\'.repeat(32000);");
+  const { response: small } = await run(t, async () => null, "return '\\\\'.repeat(32000);");
   assert.equal(small.status, "completed"); assert.equal(String(jsonObject(small.result).value).length, 32_000);
   const length = 65_536 - Buffer.byteLength(JSON.stringify({ value: "", output: [] }));
-  const { response: exact } = await run(t, () => null, `return 'x'.repeat(${length});`);
+  const { response: exact } = await run(t, async () => null, `return 'x'.repeat(${length});`);
   assert.equal(exact.status, "completed");
   assert.equal(Buffer.byteLength(JSON.stringify(exact.result)), 65_536);
-  const { response: over } = await run(t, () => null, `return 'x'.repeat(${length + 1});`);
+  const { response: over } = await run(t, async () => null, `return 'x'.repeat(${length + 1});`);
   assert.equal(jsonObject(over.result).code, "OUTPUT_TOO_LARGE");
-  const { response: image } = await run(t, () => null, "image('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9AAAAABJRU5ErkJggg==');");
+  const { response: image } = await run(t, async () => null, "image('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9AAAAABJRU5ErkJggg==');");
   assert.equal(jsonObject(image.result).code, "IMAGES_UNSUPPORTED");
 });
 
 test("Runner CodeMode keeps bounded generated-code frames only", async t => {
-  const { response } = await run(t, () => null, "function broken() {\nthrow new Error('synthetic JS failure');\n}\nbroken();");
+  const { response } = await run(t, async () => null, "function broken() {\nthrow new Error('synthetic JS failure');\n}\nbroken();");
   assert.equal(response.status, "failed"); assert.match(String(jsonObject(response.result).message), /synthetic JS failure/);
   assert.match(String(jsonObject(response.result).stack), /codemode\.js:2/);
   assert.ok(String(jsonObject(response.result).stack).length <= 2048); assert.doesNotMatch(String(jsonObject(response.result).stack), /node_modules/);
@@ -74,7 +74,7 @@ test("Runner CodeMode keeps bounded generated-code frames only", async t => {
 test("Runner-owned zero-field operation requires {} and repeated reads are independent", async t => {
   const shared = { n: 1 };
   let calls = 0;
-  const { response } = await run(t, () => { calls++; return shared; }, `
+  const { response } = await run(t, async () => { calls++; return shared; }, `
     const errors = [];
     for (const invoke of [()=>data.lookup(), ()=>data.lookup(undefined), ()=>data.lookup(1), ()=>data.lookup([]), ()=>data.lookup({extra:true})]) {
       try { await invoke(); } catch { errors.push(true); }
@@ -88,10 +88,10 @@ test("Runner-owned zero-field operation requires {} and repeated reads are indep
 });
 
 
-test("Runner-owned synchronous read captures before a queued mutation", async t => {
-  const { response } = await run(t, () => {
+test("Runner-owned read captures at native Promise settlement before forwarding", async t => {
+  const { response } = await run(t, async () => {
     const result = { n: 1 };
-    queueMicrotask(() => { result.n = 99; });
+    queueMicrotask(() => queueMicrotask(() => { result.n = 99; }));
     return result;
   }, "return await data.lookup({});", noArguments, Type.Object({ n: Type.Number() }));
   assert.equal(response.status, "completed");
@@ -129,7 +129,7 @@ for (const mode of ["stop", "early return"] as const) test(`Runner-owned CodeMod
   const data = { description: "Synthetic data", audits: {
     "fixture.request": event("Started lookup.", auditPayload({ id: number }, ["id"])),
     "fixture.response": event("Finished lookup.", auditPayload({ id: number }, ["id"])),
-  }, operations: { lookup: read, ready: read }, async createClient(audit: AuditCallback) {
+  }, operations: { lookup: read, ready: read }, async clientFactory(audit: AuditCallback) {
     return { async lookup() {
       await audit({ event: "fixture.request", payload: { id: 1 } }); entered.resolve();
       await release.promise; await audit({ event: "fixture.response", payload: { id: 1 } }); return 3;
@@ -170,12 +170,12 @@ for (const mode of ["stop", "early return"] as const) test(`Runner-owned CodeMod
 });
 
 test("CodeMode writes tool.log with exact event, level and the executing outer callId", async t => {
-  const { rows } = await run(t, () => 1, "await data.lookup({}); throw new Error('synthetic JS failure');");
+  const { rows } = await run(t, async () => 1, "await data.lookup({}); throw new Error('synthetic JS failure');");
   const logs = rows.flatMap(r => r.type === "tool.log" ? [r] : []);
   assert.deepEqual(logs.map(r => [r.level, r.event, r.callId]), [["info", "Code nested call started.", "query"],
     ["info", "Code nested call finished.", "query"], ["error", "Code sandbox failed.", "query"]]);
   assert(!rows.some(r => r.type === "runner.log"));
   t.mock.method(CodemodeSandbox.prototype, "execute", async () => { throw new TypeError("synthetic dependency"); });
-  const dependency = await run(t, () => 1, "return 1;");
+  const dependency = await run(t, async () => 1, "return 1;");
   assert.deepEqual(dependency.rows.flatMap(r => r.type === "tool.log" ? [[r.level, r.event, r.callId]] : []), [["error", "Code sandbox dependency failed.", "query"]]);
 });

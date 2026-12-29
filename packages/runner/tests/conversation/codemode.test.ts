@@ -21,7 +21,7 @@ function context(clients: Record<string, object> = {}) {
 }
 function service(lookup: (input: never) => unknown, input: JsonSchemaObject = noArguments, output: JsonSchemaObject = {}) {
   return { description: "Synthetic data query", audits: {}, operations: { lookup: operation("read", "Read synthetic data", input, output) },
-    async createClient() { return { lookup, async [Symbol.asyncDispose]() {} }; } };
+    async clientFactory() { return { lookup, async [Symbol.asyncDispose]() {} }; } };
 }
 function setup(lookup: (input: never) => unknown, input?: JsonSchemaObject, output?: JsonSchemaObject) {
   const f = context({ data: { lookup } });
@@ -38,9 +38,9 @@ const numberInput = { type: "object", properties: { n: { type: "integer", minimu
 test("metadata is captured without factories, schema snapshots are immutable and SDK renders one object", async () => {
   let creates = 0, calls = 0;
   const input = structuredClone(numberInput), output = { type: "integer" as const };
-  const f = setup(({ n }: { n: number }) => { calls++; return n; }, input, output);
-  const data = f.services.data, original = data.createClient;
-  data.createClient = async () => { creates++; return original(); };
+  const f = setup(async ({ n }: { n: number }) => { calls++; return n; }, input, output);
+  const data = f.services.data, original = data.clientFactory;
+  data.clientFactory = async () => { creates++; return original(); };
   const { operationSources } = captureOperationRegistry(f.services);
   assert.match(renderCodeDeclarations(operationSources), /lookup\(args: \{[\s\S]*n: number;[\s\S]*\}\): Promise<number>/);
   const snapshot = operationSources.data.methods[0];
@@ -55,7 +55,7 @@ test("metadata is captured without factories, schema snapshots are immutable and
 
 test("registration rejects reserved and nonidentifier namespaces or methods with no descriptor traps", async () => {
   let traps = 0;
-  const trap = () => { traps++; throw new Error("must not run"); }, data = service(() => 1);
+  const trap = () => { traps++; throw new Error("must not run"); }, data = service(async () => 1);
   const globals = valueOf(await program("return Object.getOwnPropertyNames(globalThis);"));
   assert(Array.isArray(globals));
   for (const name of [...globals.filter(n => typeof n === "string"), "not-valid", "data\n", "data\r", "data\r\n"] as string[]) {
@@ -72,17 +72,17 @@ test("registration rejects reserved and nonidentifier namespaces or methods with
 });
 
 test("a write is a separate native approval tool, never a sandbox method", async () => {
-  const data = service(() => 1), write = { ...data.operations.lookup, kind: "write" as const };
+  const data = service(async () => 1), write = { ...data.operations.lookup, kind: "write" as const };
   const services = { data: { ...data, operations: { ...data.operations, save: write } } };
   assert.deepEqual(capturedFixtureTools(services).tools.map(t => [t.name, t.kind]), [["run_code","read"],["data_save","write"],["load_api","read"]]);
-  const tool = sandboxTool(services), f = context({ data: { lookup: () => 1, save: () => assert.fail("Sandbox write") } });
+  const tool = sandboxTool(services), f = context({ data: { lookup: async () => 1, save: async () => assert.fail("Sandbox write") } });
   const result = await tool.execute({ title: "Check read namespace", code: "try { await data.save({}); } catch (e) {return e.message;}" }, f.scope);
   assert.match(String(valueOf(result)), /data.save does not exist/);
 });
 
 test("ordinary JS selects compact data; scripts get a fresh store, no ambient APIs, functions or images", async () => {
   const rows = Array.from({ length: 1_000 }, (_, i) => ({ id: i, privateField: "synthetic private " + i }));
-  const f = setup(() => rows);
+  const f = setup(async () => rows);
   const result = await f.run("const rows=await data.lookup({}); store('x',1); text('selected'); console.log(3); return rows.filter(x=>x.id<3).map(x=>x.id);");
   assert.deepEqual(result, { status: "completed", result: { value: [0,1,2], output: ["selected","3"] } });
   assert.equal(valueOf(await f.run("return load('x');")), null);
@@ -98,16 +98,16 @@ test("ordinary JS selects compact data; scripts get a fresh store, no ambient AP
   assert.equal(finished.resultBytes, Buffer.byteLength(JSON.stringify(rows)));
 });
 
-test("sync/async own methods preserve receiver and take exactly the first captured object", async () => {
+test("Promise-returning own methods preserve receiver and take exactly the first captured object", async () => {
   const result = { n: 2 }, receiver = {
-    sync(input: { n: number }) { assert.equal(this, receiver); assert.equal(arguments.length, 1); return { n: input.n }; },
-    async lookup(input: { n: number }) { assert.equal(this, receiver); return receiver.sync(input); },
+    promised(input: { n: number }) { assert.equal(this, receiver); assert.equal(arguments.length, 1); return Promise.resolve({ n: input.n }); },
+    async lookup(input: { n: number }) { assert.equal(this, receiver); return receiver.promised(input); },
   };
   const f = context({ data: receiver });
   const base = service(receiver.lookup, numberInput, numberInput);
-  const data = { ...base, operations: { sync: base.operations.lookup, lookup: base.operations.lookup } };
+  const data = { ...base, operations: { promised: base.operations.lookup, lookup: base.operations.lookup } };
   const tool = sandboxTool({ data });
-  assert.deepEqual(structuredClone(valueOf(await tool.execute({ title: "Read two synthetic results", code: "return [await data.sync({n:2},'ignored'),await data.lookup({n:2})];" }, f.scope))), [result, result]);
+  assert.deepEqual(structuredClone(valueOf(await tool.execute({ title: "Read two synthetic results", code: "return [await data.promised({n:2},'ignored'),await data.lookup({n:2})];" }, f.scope))), [result, result]);
 });
 
 for (const input of ["", "undefined", "'2'", "2,3", "1.5", "[]", "[{n:2}]", "{}", "{n:'2'}", "{n:1.5}", "{n:2,extra:true}", "null"]) test(`object schema rejects invalid input (${input || "no argument"})`, async () => {
@@ -121,13 +121,13 @@ for (const [label, returned] of [
   ["string", "wrong type"], ["envelope", { status: "completed", result: 1 }],
   ["nonfinite number", Infinity], ["date object", new Date(0)], ["missing value", undefined],
 ] as const) test(`raw result schema rejects malformed return (${label})`, async () => {
-  const result = await setup(() => returned, noArguments, { type: "integer" }).run("try { await data.lookup({}); } catch(e) { return e.message; }");
+  const result = await setup(async () => returned, noArguments, { type: "integer" }).run("try { await data.lookup({}); } catch(e) { return e.message; }");
   assert.match(String(valueOf(result)), /invalid result/);
 });
 
 test("host inputs reject objects with executable descriptors and SDK exposes no private args in logs", async () => {
   let calls = 0, traps = 0;
-  const f = setup(() => { calls++; return 1; });
+  const f = setup(async () => { calls++; return 1; });
   const entry = captureOperationRegistry(f.services).operationSources.data, invocation = new CodeInvocation(f.scope);
   const tool = invocation.global(entry, entry.methods[0]);
   const trap = () => { traps++; throw new Error("trap"); };
@@ -202,7 +202,7 @@ for (const stage of ["started", "finished"] as const) test(`method ${stage} logg
 });
 
 test("Runner persists nested facts without exposing full intermediate values to the model", async t => {
-  const model = modelFixture(t), data = service(() => [{ id: 1, privateText: "PRIVATE_INTERMEDIATE" }]);
+  const model = modelFixture(t), data = service(async () => [{ id: 1, privateText: "PRIVATE_INTERMEDIATE" }]);
   const f = await conversationFixture(t, { configureServices: () => ({ data }) });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{ type: "tool.request", callId: "query", data: { name: "run_code", arguments: {
     title: "Read selected ids", code: "return (await data.lookup({})).map(row=>row.id);",

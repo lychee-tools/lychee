@@ -1,7 +1,7 @@
 /** Run the execution owner in a separate process so it releases its lock through normal exit. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { defineService, type ChatModel } from "@lychee-tools/contract";
+import { createService, type ChatModel } from "@lychee-tools/contract";
 import { createConversationRunner } from "../../index.ts";
 import { chatToolsSha256, createChatService } from "./chat.ts";
 import { hangGuardMs } from "../hang-guard.ts";
@@ -9,10 +9,10 @@ import { hangGuardMs } from "../hang-guard.ts";
 const recordDirectory = process.argv[2];
 assert(recordDirectory);
 let clients = 0, modelCalls = 0;
-const chat = defineService({
+const chat = createService({
   description: "Offline Chat fixture for summary rebuild.",
   audits: createChatService().audits,
-  async createClient(audit): Promise<ChatModel> {
+  async clientFactory(audit): Promise<ChatModel> {
     clients++;
     return {
       async chat(request) {

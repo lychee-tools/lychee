@@ -18,7 +18,7 @@ export interface AuditSummaryService {
 // The registry erases entry types; each definition retains its actual declaration and callbacks.
 export type ServiceDefinitions = Readonly<Record<string, AuditSummaryService & {
   readonly description: string;
-  readonly createClient: (this: void, audit: AuditCallback) => Promise<object & Partial<AsyncDisposable>>;
+  readonly clientFactory: (this: void, audit: AuditCallback) => Promise<object & Partial<AsyncDisposable>>;
   readonly operations?: Readonly<Record<string, Operation | undefined>>;
 }>>;
 export type RunFailure = { errorCode: "JOB_FAILED" | "RECORDING_FAILED"; errorMessage: string };

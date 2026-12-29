@@ -77,5 +77,5 @@ const llmAudits = {
   "llm.response": llmResponseAudit,
 };
 export function createLlmService() {
-  return { description: "Synthetic auxiliary model", audits: llmAudits, operations, async createClient(audit: AuditCallback<LlmAuditEntry>) { return llmClient.create({ audit }); }, summarizeAudit: summarizeLlmAudit };
+  return { description: "Synthetic auxiliary model", audits: llmAudits, operations, async clientFactory(audit: AuditCallback<LlmAuditEntry>) { return llmClient.create({ audit }); }, summarizeAudit: summarizeLlmAudit };
 }

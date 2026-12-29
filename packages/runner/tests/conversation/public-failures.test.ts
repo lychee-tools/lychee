@@ -101,7 +101,7 @@ test("native Error fields are captured at catch before draining admitted service
   let callbacks = 0;
   const f = await conversationFixture(t, { configureServices: () => ({ data: {
     description: "Synthetic write error", audits: {}, operations: { save: operation("write", "Save", noArguments, { type: "number" }) },
-    async createClient() { return { save() { throw cause; }, async [Symbol.asyncDispose]() {
+    async clientFactory() { return { async save() { throw cause; }, async [Symbol.asyncDispose]() {
       cause.message = "mutated while draining";
       Object.defineProperty(cause, "name", { configurable: true, get() { callbacks++; throw new Error("getter"); } });
     } }; },
@@ -146,7 +146,7 @@ function codeContext() {
 }
 function source(lookup: () => unknown) {
   return { description: "Synthetic error probe", audits: {}, operations: { lookup: operation("read", "Read", noArguments, {}) },
-    async createClient() { return { lookup, async [Symbol.asyncDispose]() {} }; } };
+    async clientFactory() { return { lookup, async [Symbol.asyncDispose]() {} }; } };
 }
 function query(name: string, lookup: () => unknown, fixture: ReturnType<typeof codeContext>) {
   const services = { [name]: source(lookup) };
@@ -163,7 +163,7 @@ test("CodeMode host Errors preserve arbitrary name/message, catch continues, non
   const causes: [unknown, string][] = [[ordinary, `${ordinary.name}: ${ordinary.message}`], [accessor, `${nonError.name}: ${nonError.message}`],
     [new Proxy(new Error("wrapped"), { get: trap, ownKeys: trap, getPrototypeOf: trap }), `${nonError.name}: ${nonError.message}`]];
   for (const [cause, expected] of causes) {
-    const f = codeContext(), tool = query("data", () => { throw cause; }, f);
+    const f = codeContext(), tool = query("data", async () => { throw cause; }, f);
     const result = await tool.execute({ title: "Check error text and query result", code: "try { await data.lookup({}); } catch(e) { text(e.message); } return 42;" }, f.context);
     assert.deepEqual(structuredClone(result), { status: "completed", result: { value: 42, output: [`Code method data.lookup: ${expected}`] } });
   }
@@ -172,7 +172,7 @@ test("CodeMode host Errors preserve arbitrary name/message, catch continues, non
 
 test("CodeMode captures host Error at catch before service draining mutates its fields", async () => {
   const f = codeContext(), cause = new TypeError("at host catch");
-  const tool = query("data", () => {
+  const tool = query("data", async () => {
     setImmediate(() => Object.assign(cause, { name: "Changed", message: "late mutation" }));
     throw cause;
   }, f);

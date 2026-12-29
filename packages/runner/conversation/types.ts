@@ -40,7 +40,7 @@ export interface ConversationRunner<S extends ServiceDefinitions = ServiceDefini
   rebuildConversationResults(): Promise<void>;
 }
 export type ChatDefinition<E extends ChatAuditEntry> = Pick<ServiceDefinitions[string], "description" | "audits" | "operations"> & {
-  readonly createClient: (this: void, audit: AuditCallback<E>) => Promise<ChatModel & Partial<AsyncDisposable>>;
+  readonly clientFactory: (this: void, audit: AuditCallback<E>) => Promise<ChatModel & Partial<AsyncDisposable>>;
   readonly summarizeAudit?: SummarizeAudit<JsonValue, E>;
 };
 export interface ConversationRunnerOptions<S extends ServiceDefinitions = ServiceDefinitions> {

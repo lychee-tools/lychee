@@ -21,7 +21,7 @@ for (const [name, payload] of Object.entries(nonObjects)) {
     const model = modelFixture(t);
     model.reply = () => requestRead("call-sink", "sink.send");
     let rejections = 0;
-    const sink = { description: "Synthetic audit producer", audits: { "sink.request": event("Attempted a synthetic request.", auditPayload({ value: boolean }, ["value"])) }, operations: { send: operation("read", "Send", noArguments, { type: "boolean" }) }, async createClient(audit: AuditCallback) {
+    const sink = { description: "Synthetic audit producer", audits: { "sink.request": event("Attempted a synthetic request.", auditPayload({ value: boolean }, ["value"])) }, operations: { send: operation("read", "Send", noArguments, { type: "boolean" }) }, async clientFactory(audit: AuditCallback) {
       return { async send() {
         // Exercise the runtime boundary as an untyped caller would; both callers catch the ACK rejection.
         await assert.rejects(Reflect.apply(audit, undefined, [{ event: "sink.request", payload }]), { code: "INVALID_ARGUMENT" });
@@ -79,7 +79,7 @@ for (const { name, fields, valid } of storedPayloads) {
         ? { type: "object", properties: { nested: { const: [null, { enabled: false }] } }, required: ["nested"], additionalProperties: false }
         : { type: "object", additionalProperties: false }) };
     const jobs = createJobRunner({ recordDirectory, services: { sink: { description: "Synthetic historical source", audits,
-      async createClient(audit: AuditCallback) { void audit; return { async [Symbol.asyncDispose]() {} }; },
+      async clientFactory(audit: AuditCallback) { void audit; return { async [Symbol.asyncDispose]() {} }; },
     } } });
     const reader = createConversationReader({ recordDirectory });
     const handle = await reader.getConversation({ conversationId: conversationId }); assert(handle);
@@ -158,7 +158,7 @@ test("audit and Job log share the same deep safe-object capture boundary", async
   for (let i = 0; i < 140; i++) payload = { nested: payload };
   const f = await conversationFixture(t, { ledgerFile: undefined }), model = modelFixture(t);
   model.reply = () => requestRead("deep-call", "sink.deep");
-  const sink = { description: "Deep shared payload", audits: { "sink.request": event("Recorded a deep synthetic request.", object) }, operations: { deep: operation("read", "Deep read", noArguments, { type: "boolean" }) }, async createClient(audit: AuditCallback) {
+  const sink = { description: "Deep shared payload", audits: { "sink.request": event("Recorded a deep synthetic request.", object) }, operations: { deep: operation("read", "Deep read", noArguments, { type: "boolean" }) }, async clientFactory(audit: AuditCallback) {
     return { async deep() { await audit({ event: "sink.request", payload }); return true; }, async [Symbol.asyncDispose]() {} };
   } };
   const jobs = createJobRunner({ recordDirectory: f.recordDirectory, services: { sink } });

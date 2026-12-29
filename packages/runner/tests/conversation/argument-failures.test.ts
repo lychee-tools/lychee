@@ -70,7 +70,7 @@ test("invalid native write and CodeMode script do not bind services or gain a pr
   const seen:unknown[]=[];
   const f=await conversationFixture(t,{ configureServices: services => ({ ...services, probe: {
     description: "Synthetic probe", audits: {}, operations: { read: operation("read", "Read", noArguments, {type:"boolean"}) },
-    async createClient() { return { read() { bindings++; return true; }, async [Symbol.asyncDispose]() {} }; },
+    async clientFactory() { return { async read() { bindings++; return true; }, async [Symbol.asyncDispose]() {} }; },
   } }), fixtureOperations:[write(input=>{seen.push(input);return true;})]});
   model.reply=()=>model.calls.length===1?{status:"completed",output:[call("invalid-write"),call("invalid-code",{code:1},"run_code")]}
     :model.calls.length===2?{status:"completed",output:[call("corrected",good)]}:answer();
