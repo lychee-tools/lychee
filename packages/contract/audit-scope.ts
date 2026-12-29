@@ -4,6 +4,8 @@ import type { AuditCallback, AuditEntry } from "./service.js";
 
 export interface AuditScopeOptions {
   readonly record: (this: void, source: string, entry: AuditEntry) => Promise<void>;
+  /** Close resources owned by this scope, after every submitted acknowledgement settles. */
+  readonly [Symbol.asyncDispose]?: AsyncDisposable[typeof Symbol.asyncDispose];
 }
 
 export interface AuditScope extends AsyncDisposable {
@@ -31,6 +33,11 @@ export function withAuditSignal<E extends AuditEntry>(
 export function createAuditScope(options: AuditScopeOptions): AuditScope {
   const record = options?.record;
   if (typeof record !== "function") throw new TypeError("createAuditScope requires a record(source, entry) callback.");
+  const disposer = Object.getOwnPropertyDescriptor(options, Symbol.asyncDispose);
+  if (disposer ? !("value" in disposer) || typeof disposer.value !== "function" : Symbol.asyncDispose in options) {
+    throw new TypeError("Invalid audit scope options disposer.");
+  }
+  const dispose: AuditScopeOptions[typeof Symbol.asyncDispose] = disposer?.value;
   const controller = new AbortController();
   const pending = new Set<Promise<unknown>>();
   let closing: Promise<void> | undefined;
@@ -63,6 +70,12 @@ export function createAuditScope(options: AuditScopeOptions): AuditScope {
       if (!closing) {
         closing = Promise.resolve().then(async () => {
           await drain(pending);
+          try {
+            if (dispose) await Reflect.apply(dispose, options, []);
+          } catch (cause) {
+            if (failure) throw new AggregateError([auditScopeFailed(), cause], "Audit scope finalization failed.");
+            throw cause;
+          }
           if (failure) throw auditScopeFailed();
         });
         void closing.catch(() => {});

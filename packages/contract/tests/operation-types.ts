@@ -166,6 +166,11 @@ function managedBoundary() {
   createAuditScope({ audit: () => Promise.resolve() });
   // @ts-expect-error a record callback must return a Promise
   createAuditScope({ record() {} });
+  createAuditScope({ async record() {}, async [Symbol.asyncDispose]() {} });
+  // @ts-expect-error the optional disposer must be callable
+  createAuditScope({ async record() {}, [Symbol.asyncDispose]: 42 });
+  // @ts-expect-error async disposal requires a PromiseLike<void> result
+  createAuditScope({ async record() {}, [Symbol.asyncDispose]() {} });
   const silent = createService({ description: "No runtime audit needed.", audits: {},
     async clientFactory(audit) {
       audit.signal satisfies AbortSignal;

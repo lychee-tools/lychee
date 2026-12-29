@@ -50,7 +50,27 @@ Each managed client is independently owned. Declare the scope before its clients
 
 Client disposal is idempotent. It stops new calls, starts the native disposer before waiting on in-flight methods that might depend on it, and drains admitted calls and their outstanding audit acknowledgements. The native disposer is optional for a resource-free client; when supplied it must be an own function-valued data property. It coordinates resources and any background work not returned to the host. Admitted calls and the disposer may emit final evidence while the scope is open. After client disposal the client's `audit` rejects even if the scope remains open. A disposer may start a reentrant close but must not await its own close; likewise, a call or ACK must not wait on finalization that depends on it.
 
-An audit scope does not own, dispose, or wait for clients or factories. Its `active` flag is false after the first recording fault or once shutdown begins. The host can use `scope.createAudit(source)` to bind a source; new bindings require an active scope. Scope shutdown rejects new submissions from all its callbacks and waits only for ACKs already submitted. It does not abort `audit.signal` on normal shutdown. Closing a scope early stops new managed work, but admitted work can still settle and its later audit submissions reject; the host remains responsible for closing the clients. There is no retry or substitute acknowledgement.
+An audit scope does not own, dispose, or wait for clients or factories. Its `active` flag is false after the first recording fault or once shutdown begins. The host can use `scope.createAudit(source)` to bind a source; new bindings require an active scope. Scope shutdown rejects new submissions from all its callbacks and drains ACKs already submitted before releasing any owned recorder resources. It does not abort `audit.signal` on normal shutdown. Closing a scope early stops new managed work, but admitted work can still settle and its later audit submissions reject; the host remains responsible for closing the clients. There is no retry or substitute acknowledgement.
+
+### Recorder ownership
+
+For a recorder dedicated to one scope, give that scope an optional `[Symbol.asyncDispose]` method on its options. It must be an own function-valued data property; it need not be enumerable. The scope captures the function at creation and calls it with the original options as its receiver. With no method, the scope has no external resources to release. For a shared database or recorder, omit the method and let the external owner close the resource after **all** using scopes have closed.
+
+```ts
+import { createAuditScope, type AuditEntry } from "@lychee-tools/contract";
+
+function scopeForOwnedDatabase(database: {
+  record(source: string, entry: AuditEntry): Promise<void>;
+  close(): Promise<void>;
+}) {
+  return createAuditScope({
+    async record(source, entry) { await database.record(source, entry); },
+    async [Symbol.asyncDispose]() { await database.close(); },
+  });
+}
+```
+
+Scope disposal stops submissions synchronously, waits for all submitted ACKs to settle (including failures), then awaits the options disposer once. Concurrent or repeated disposal returns the same Promise. The disposer cannot submit more audit through the closing scope or await that scope's own disposal. A cleanup failure alone rejects scope disposal with that error without setting `auditFailure` or aborting the signal. If recording and cleanup both fail, disposal rejects with an `AggregateError` containing the generic ACK error first and the cleanup error second; the original ACK source and cause remain in the owner's `scope.auditFailure`. None of this disposes clients.
 
 Compatible Contract copies interoperate through these structural interfaces. The API is for cooperating code, not a sandbox or a portable Proxy detector. Hosts still own source policy and registration/schema validation.
 
