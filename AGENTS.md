@@ -13,6 +13,8 @@ Each project keeps its own domain rules, interfaces, and acceptance details in i
 - **One source per fact.** State each rule or semantic in one place and link to it elsewhere.
 - **Document contracts, not inventories.** Describe rules, boundaries, public interfaces, usage, and acceptance.
   Leave file lists, directory structure, and derivable counts to the repository; keep numbers that are part of a contract, such as versions, limits, encodings, and invariants.
+- **Keep foundational contracts implementation-independent.** A foundational contract's documentation defines its public protocol without referencing downstream implementations.
+  Downstream projects reference the contract, not the reverse.
 - **Describe the current state, positively.** History belongs in commits; use a prohibition only when no positive statement fits.
 
 ### Code
