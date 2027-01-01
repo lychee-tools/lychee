@@ -115,6 +115,56 @@ test("native Error fields are captured at catch before draining admitted service
   assert.deepEqual(model.calls[1].messages.find(m => m.type === "tool.response")!.data.result, expected); assert.equal(callbacks, 0);
 });
 
+for (const mode of ["throw", "reject"] as const) test(`Conversation snapshots at native ${mode} before Promise forwarding`, async t => {
+  const cause = new TypeError("at native boundary"), model = modelFixture(t);
+  const f = await conversationFixture(t, { configureServices: () => ({ data: {
+    description: "A native write failure.", audits: {}, operations: { save: operation("write", "Save", noArguments, { type: "number" }) },
+    async clientFactory() { return { save(): Promise<never> {
+      const mutate = () => { cause.message = "mutated during forwarding"; };
+      if (mode === "throw") { queueMicrotask(mutate); throw cause; }
+      const rejection = Promise.reject(cause);
+      queueMicrotask(() => queueMicrotask(mutate));
+      return rejection;
+    } }; },
+  } }) });
+  model.reply = () => model.calls.length === 1 ? requestTool("save", "data_save") : answer();
+  const { runId } = await send(f.runner, { text: "Synthetic capture" });
+  await until(f.runner, runId, v => !!v.pendingApprovals?.length);
+  await submitDecision(f.runner, runId, { callIds: ["save"], decision: "approve" });
+  const view = await until(f.runner, runId, v => v.status === "idle"), expected = { name: "TypeError", message: "at native boundary" };
+  assert.equal(cause.message, "mutated during forwarding");
+  assert.deepEqual(responseData(view), { status: "failed", result: expected });
+  assert.deepEqual(model.calls[1].messages.find(m => m.type === "tool.response")?.data.result, expected);
+  const diagnostics = (await conversationRows(f.recordDirectory, runId)).flatMap(row => row.type === "runner.log" ? [row.payload?.message] : []);
+  assert.ok(diagnostics.includes(expected.message));
+  assert.ok(!diagnostics.includes(cause.message));
+});
+
+test("CodeMode uses the native rejection snapshot for guest text and nested diagnostics", async t => {
+  const cause = new TypeError("at native boundary"), model = modelFixture(t);
+  const f = await conversationFixture(t, { configureServices: () => ({ data: {
+    description: "A native read failure.", audits: {}, operations: { read: operation("read", "Read", noArguments, { type: "number" }) },
+    async clientFactory() { return { read(): Promise<never> {
+      const rejection = Promise.reject(cause);
+      queueMicrotask(() => queueMicrotask(() => { cause.message = "mutated during forwarding"; }));
+      return rejection;
+    } }; },
+  } }) });
+  model.reply = () => model.calls.length === 1 ? { status: "completed", output: [{
+    type: "tool.request", callId: "read", data: { name: "run_code", arguments: {
+      title: "Read synthetic data", code: "try { await data.read({}); } catch (cause) { return cause.message; }",
+    } },
+  }] } : answer();
+  const { runId } = await send(f.runner, { text: "Synthetic capture" });
+  const view = await until(f.runner, runId, v => v.status === "idle");
+  const expected = { value: "Code method data.read: TypeError: at native boundary", output: [] };
+  assert.equal(cause.message, "mutated during forwarding");
+  assert.deepEqual(responseData(view), { status: "completed", result: expected });
+  assert.deepEqual(model.calls[1].messages.find(m => m.type === "tool.response")?.data.result, expected);
+  const nested = (await conversationRows(f.recordDirectory, runId)).find(row => row.type === "tool.log" && row.event === "Code nested call finished.");
+  assert.equal(nested?.type === "tool.log" && object(nested.payload?.diagnostic ?? null).message, "at native boundary");
+});
+
 test("non-Error, Proxy and getter throws do not execute callbacks; subsequent model response still completes", async t => {
   let callbacks = 0; const trap = () => { callbacks++; throw new Error("getter"); };
   const accessor = Object.defineProperties({}, { name: { get: trap }, message: { get: trap }, stack: { get: trap }, cause: { get: trap } });

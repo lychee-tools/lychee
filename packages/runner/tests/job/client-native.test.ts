@@ -25,3 +25,27 @@ test("Client starts synchronously and rejects with the original error; diagnosti
   const records = JSON.stringify(await runRecords(runner, result.runId));
   assert.match(records, /synchronous-original/); assert.doesNotMatch(records, /mutated-after-throw/);
 });
+
+for (const mode of ["throw", "reject"] as const) test(`Job snapshots at native ${mode} but keeps rejection identity`, async t => {
+  const f = await fixture(t), original = new TypeError("at native boundary");
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { data: {
+    description: "A native failure.", audits: {}, async clientFactory() { return {
+      fail(): Promise<never> {
+        const mutate = () => { original.message = "mutated during forwarding"; };
+        if (mode === "throw") { queueMicrotask(mutate); throw original; }
+        const rejection = Promise.reject(original);
+        queueMicrotask(() => queueMicrotask(mutate));
+        return rejection;
+      },
+    }; },
+  } } });
+  const run = await runner.run({ jobId: "native-failure", async execute({ data }) {
+    await assert.rejects(data.fail(), cause => cause === original);
+    assert.equal(original.message, "mutated during forwarding");
+  } });
+  assert.equal(run.status, "completed");
+  const rows = await Array.fromAsync(runner.subscribeRecords({ runId: run.runId, signal: AbortSignal.timeout(4_000) }));
+  const log = rows.find(row => row.type === "runner.log" && row.event === "service.call_failed");
+  assert.ok(log?.type === "runner.log");
+  assert.equal(log.payload?.message, "at native boundary");
+});

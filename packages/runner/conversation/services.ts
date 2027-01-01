@@ -10,6 +10,7 @@ import type { ConversationExecution, ToolExecutionScope } from "./execute.ts";
 import { isApiLoader } from "./codemode/load-api.ts";
 import { captureOperationResult } from "./operation-result.ts";
 import { createScopedClientMethod } from "./client-method.ts";
+import { captureServiceFailure } from "./failure.ts";
 
 const unsafeMembers = new Set(["__proto__", "constructor", "prototype", "then", "toJSON"]);
 export async function bindConversationServices(execution: ConversationExecution, scope: ToolExecutionScope) {
@@ -49,9 +50,9 @@ export async function bindConversationServices(execution: ConversationExecution,
       admit();
       const owner = execution.config.operationSources[source];
       const operations = new Set(owner?.methods.map(method => method.name));
-      const { client, raw, methods } = await acquireService(definition, execution.auditScope, source, owned, roots, {
+      const { client, raw, methods, observeCall } = await acquireService(definition, execution.auditScope, source, owned, roots, {
         onFactoryFailure: () => { factoryFailed = true; },
-        capture: (name, result) => operations.has(name) ? captureOperationResult(result) : result,
+        capture: (name, result, reject) => operations.has(name) ? captureOperationResult(result, reject) : undefined,
       });
       await execution.checkOwnership(); admit();
       const view: Record<string, unknown> = Object.create(null);
@@ -65,7 +66,8 @@ export async function bindConversationServices(execution: ConversationExecution,
           argument(!readFunctions.has(method));
           managedFunctions.add(method);
           const invoke = methodValue(client, operation.name);
-          targets.set(operation.name, Object.freeze({ owner, authority: operation.authority, receiver: raw, method, invoke }));
+          targets.set(operation.name, Object.freeze({ owner, authority: operation.authority, receiver: raw, method,
+            invoke: (...args: unknown[]) => captureServiceFailure(observeCall, () => invoke(...args)) }));
         }
         invocation.addTargets(source, targets);
       }
@@ -77,7 +79,7 @@ export async function bindConversationServices(execution: ConversationExecution,
         argument(!managedFunctions.has(method)); readFunctions.add(method);
         // Declared reads are detached as JsonValue by the acquisition capture hook.
         const invoke = methodValue(client, name) as (...args: unknown[]) => Promise<JsonValue>;
-        view[name] = createScopedClientMethod(invoke,
+        view[name] = createScopedClientMethod((...args) => captureServiceFailure(observeCall, () => invoke(...args)),
           (invoke, admitChild) => tracked(() => execution.checkOwnership(() => {
             admit();
             admitChild?.();

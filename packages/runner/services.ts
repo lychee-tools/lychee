@@ -4,16 +4,26 @@ import { createClient, type AuditEntry, type AuditScope } from "@lychee-tools/co
 import { argument } from "./value.ts";
 import { error } from "./errors.ts";
 
+export type ObserveServiceCall = <T>(invoke: () => Promise<T>, onFailure: (cause: unknown) => void) => Promise<T>;
+
 /** Capture raw identity at the factory boundary without exposing it to Job/tool code. */
 export async function acquireService<C extends object, E extends AuditEntry>(
   service: Parameters<typeof createClient<C, E>>[0]["service"],
   scope: AuditScope, source: string, owned: AsyncDisposable[], roots: WeakSet<object>, options?: {
     onFactoryFailure?: () => void;
-    capture?: (name: string, result: unknown) => unknown;
+    capture?: (name: string, result: unknown, reject: (cause: unknown) => never) => Promise<unknown> | undefined;
   },
-): Promise<{ client: C & AsyncDisposable; raw: C; methods: ReadonlyMap<string, unknown> }> {
+): Promise<{ client: C & AsyncDisposable; raw: C; methods: ReadonlyMap<string, unknown>; observeCall: ObserveServiceCall }> {
   let raw!: C;
   let invalidMembers = false, handedOff = false;
+  let failureObserver: ((cause: unknown) => void) | undefined;
+  // Contract starts the raw method synchronously. Copy its observer into the raw call before
+  // restoring the slot, so reentrant or concurrent calls never share a snapshot.
+  const observeCall: ObserveServiceCall = (invoke, onFailure) => {
+    const previous = failureObserver;
+    failureObserver = onFailure;
+    try { return invoke(); } finally { failureObserver = previous; }
+  };
   const factory = service.clientFactory;
   const methods = new Map<string, unknown>();
   const client = await createClient<C, E>({ scope, source, service: { ...service, clientFactory(audit) {
@@ -53,9 +63,19 @@ export async function acquireService<C extends object, E extends AuditEntry>(
             // earlier clients too; Runner will await the same idempotent closes on unwind.
             if (!handedOff) void settleServices(owned);
             return Reflect.apply(method, value, []);
-          } : options?.capture && typeof key === "string"
-            ? (...args: unknown[]) => options.capture!(key, Reflect.apply(method, value, args))
-            : (...args: unknown[]) => Reflect.apply(method, value, args);
+          } : (...args: unknown[]) => {
+            const observer = failureObserver;
+            function reject(cause: unknown): never { observer?.(cause); throw cause; }
+            let result: unknown;
+            try { result = Reflect.apply(method, value, args); }
+            catch (cause) { return reject(cause); }
+            const detached = typeof key === "string" ? options?.capture?.(key, result, reject) : undefined;
+            if (detached) return detached;
+            // Observe rejection before Contract subscribes, without forwarding or inspecting
+            // fulfilled values on the programmatic Job and model paths.
+            if (observer && isPromise(result)) void Promise.prototype.then.call(result, () => {}, observer);
+            return result;
+          };
         }
         Object.defineProperty(snapshot, key, field);
       }
@@ -65,7 +85,7 @@ export async function acquireService<C extends object, E extends AuditEntry>(
   handedOff = true;
   owned.push(client);
   if (invalidMembers) throw error("INVALID_ARGUMENT", "services");
-  return { client, raw, methods };
+  return { client, raw, methods, observeCall };
 }
 
 export async function settleServices(services: readonly AsyncDisposable[]): Promise<unknown[]> {

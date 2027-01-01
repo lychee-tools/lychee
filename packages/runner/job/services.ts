@@ -3,7 +3,7 @@ import { isProxy } from "node:util/types";
 import { createAuditScope } from "@lychee-tools/contract";
 import type { JobClients } from "./types.ts";
 import type { CapturedServices } from "../service-definitions.ts";
-import type { Logger } from "../types.ts";
+import type { Logger, LogPayload } from "../types.ts";
 import { acquireService, settleServices } from "../services.ts";
 import { error, RunnerError } from "../errors.ts";
 import { diagnostic } from "../diagnostic.ts";
@@ -25,8 +25,7 @@ export async function bindServices<TClients extends JobClients>(options: { servi
     return rejected(logging ? writer.recordingFailure : writer.fault(error("CONTEXT_CLOSED", "log")));
   };
   const log: Logger = Object.freeze({ info: bindLog("info"), warning: bindLog("warning"), error: bindLog("error") });
-  async function report(cause: unknown): Promise<void> {
-    const captured = diagnostic(cause);
+  async function report(captured: LogPayload): Promise<void> {
     try { await writer.runnerLog("service.call_failed", captured); }
     catch { if (writer.isOpen()) writer.unrecordedFailure ??= { diagnostic: captured }; }
   }
@@ -61,12 +60,18 @@ export async function bindServices<TClients extends JobClients>(options: { servi
           if (writer.recordingFailure && !scope.auditFailure) return rejected(writer.recordingFailure);
           const closed = !logging;
           const admitted = scope.active && !closed;
-          const operation = implementation(...args);
+          let failure: { cause: unknown; captured: LogPayload } | undefined;
+          const operation = admitted ? managed.observeCall(() => implementation(...args), cause => {
+            failure = { cause, captured: diagnostic(cause) };
+          }) : implementation(...args);
           if (!admitted) {
             const denied = closed ? operation.catch(cause => { throw writer.fault(error("CONTEXT_CLOSED", name, cause)); }) : operation;
             void denied.catch(() => {}); return denied;
           }
-          const observed = operation.catch(async cause => { await report(cause); throw cause; });
+          const observed = operation.catch(async cause => {
+            await report(failure && Object.is(failure.cause, cause) ? failure.captured : diagnostic(cause));
+            throw cause;
+          });
           void observed.catch(() => {}); return observed;
         };
       }

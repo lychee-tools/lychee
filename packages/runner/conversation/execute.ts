@@ -6,7 +6,7 @@ import { projectChatOutput } from "./chat-projection.ts";
 import { captureAuditEntry } from "../audit.ts";
 import type { ConversationErrorCode, ConversationToolResult } from "./contracts.ts";
 import { captureToolResult, freezeJson } from "./tools.ts";
-import { publicToolFailure } from "./failure.ts";
+import { captureServiceFailure, conversationDiagnostic, publicToolFailure } from "./failure.ts";
 import type { DerivedTool } from "./tool-types.ts";
 import type { ConversationConfig } from "./config.ts";
 import { conversationJson } from "./json.ts";
@@ -15,7 +15,6 @@ import { conversationFailureMessages as notices, sameConversationJson, type Conv
 import { methodValue } from "./write-binding.ts";
 import { bindConversationServices } from "./services.ts";
 import { sameCallIds } from "./decision.ts";
-import { diagnostic } from "../diagnostic.ts";
 import { error, RunnerError } from "../errors.ts";
 import { argument, captureJsonObjectPayload, nonempty } from "../value.ts";
 import { acquireService, disposeServices } from "../services.ts";
@@ -115,7 +114,7 @@ export class ConversationExecution {
   }
   private async saveDiagnostic(cause: unknown): Promise<void> {
     if (this.file.fault || this.ended) return;
-    const snapshot = diagnostic(cause);
+    const snapshot = conversationDiagnostic(cause);
     try { await this.file.update(() => this.file.append([{ type: "runner.log", level: "error", event: "conversation.dependency_failed", payload: snapshot }])); }
     catch { this.fail("RECORDING_FAILED"); }
   }
@@ -264,8 +263,9 @@ export class ConversationExecution {
         }
         this.admit();
         if (!chat) {
-          const { client } = await acquireService(this.config.chat, this.auditScope, CHAT_SOURCE, modelClients, roots);
-          chat = methodValue(client, "chat") as ChatModel["chat"];
+          const { client, observeCall } = await acquireService(this.config.chat, this.auditScope, CHAT_SOURCE, modelClients, roots);
+          const invoke = methodValue(client, "chat") as ChatModel["chat"];
+          chat = request => captureServiceFailure(observeCall, () => invoke(request));
           await this.checkOwnership();
         }
         this.admit();

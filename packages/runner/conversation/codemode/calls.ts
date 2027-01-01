@@ -2,12 +2,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { CodemodeTool } from "@earendil-works/pi-codemode";
 import { stringifyJson } from "../../json.ts";
-import { diagnostic } from "../../diagnostic.ts";
 import type { JsonValue } from "@lychee-tools/contract";
 import type { LogLevel, LogPayload } from "../../types.ts";
 import { argument } from "../../value.ts";
 import { conversationJson } from "../json.ts";
-import { guestFailureMessage } from "../failure.ts";
+import { conversationDiagnostic, guestFailureMessage } from "../failure.ts";
 import type { ToolContext } from "../tool-types.ts";
 import type { CapturedOperation, CapturedOperationSource } from "../operations.ts";
 import { methodValue } from "../write-binding.ts";
@@ -80,7 +79,7 @@ export class CodeInvocation {
         message = `Code method ${name}: invalid result; returned value does not match the declared result schema or safe JSON contract.`;
       }
       if (hostFailure) message = `Code method ${name}: ${guestFailureMessage(cause)}`;
-      caught = diagnostic(cause);
+      caught = conversationDiagnostic(cause);
     }
     const summary = result === undefined ? undefined : stringifyJson(result);
     await this.log("info", "Code nested call finished.", { ...identity, status: caught === undefined ? "completed" : "failed",
