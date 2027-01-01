@@ -26,6 +26,26 @@ test("Client starts synchronously and rejects with the original error; diagnosti
   assert.match(records, /synchronous-original/); assert.doesNotMatch(records, /mutated-after-throw/);
 });
 
+test("structurally registered Job methods cannot pass off synchronous values or thenables as native Promises", async t => {
+  const f = await fixture(t);
+  let thenReads = 0;
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { data: {
+    description: "A dynamically supplied client.", audits: {}, async clientFactory(): Promise<object> { return {
+      sync: () => 7,
+      thenable: () => ({ get then() { thenReads++; throw new Error("unexpected getter"); } }),
+    }; },
+  } } });
+  const result = await runner.run({ jobId: "native-promises", async execute({ data }) {
+    const client = data as Record<"sync" | "thenable", () => Promise<unknown>>;
+    for (const method of [client.sync, client.thenable]) {
+      const call = method(); assert.ok(call instanceof Promise);
+      await assert.rejects(call, TypeError);
+    }
+  } });
+  assert.equal(result.status, "completed");
+  assert.equal(thenReads, 0);
+});
+
 for (const mode of ["throw", "reject"] as const) test(`Job snapshots at native ${mode} but keeps rejection identity`, async t => {
   const f = await fixture(t), original = new TypeError("at native boundary");
   const runner = createJobRunner({ recordDirectory: f.directory, services: { data: {
