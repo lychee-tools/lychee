@@ -1,5 +1,31 @@
 # @lychee-tools/service-llm
 
+## 0.3.0
+
+### Minor Changes
+
+- 0bd5ff1: Declare the LLM and Chat Service audit events and payload schemas on the Service definitions. Audit callback and reducer types now describe the retained JSON, rather than the broader programmatic request and result types. If you construct audit records in TypeScript, use the schema-derived record types for the JSON payloads. Persisted records, acknowledgement, privacy boundaries, and usage summaries are unchanged.
+  
+  Upgrade `@lychee-tools/contract` to the accompanying minor release for the `audits` declaration types.
+- cf95db1: Breaking (pre-1.0): Every Service definition must include an `audits` map. Declare each emitted event and its payload schema, or use `audits: {}` only if the Service emits no events. Let `defineService` infer the declaration, or replace explicit `Service<Client, Entry>` annotations with `Service<Client, typeof audits>`. Use `AuditEntryOf<typeof audits>` for standalone producer or reducer types.
+  
+  Upgrade these packages together with `@lychee-tools/contract@^0.4.0` to satisfy the new peer floor. Migrate custom Services registered with Runner as above; existing persisted records, acknowledgement, and summary behavior are unchanged.
+
+### Patch Changes
+
+- c89a79c: Clarify shared Service, Operation, audit, and summary obligations separately from Runner execution and storage rules and LLM adapter behavior. This documentation change does not change runtime behavior.
+- 402e35f: Fix links to the Service contract, Runner, and contributor guides in the published LLM and Chat documentation. Document how to install the package with its only peer, `@lychee-tools/contract`.
+- c3ba00c: Document the npm 12 install-script decision for the transitive `protobufjs` dependency.
+- 59eb55a: Clarify when Service authors retain business audit evidence rather than trace calls, and link the built-in Service guides to the shared rule. Clock still emits no audit events; callers retain the time values they actually use when needed to explain a decision. No runtime behavior or record format changes.
+- 638f284: Keep invalid usage observations from overriding Codex outcomes or discarding independent audit metadata. Enforce safe token totals and boolean search completeness, require associated evidence for complete search counts, and reject credential echoes in structured business results without rewriting them.
+- Updated dependencies [c89a79c]
+- Updated dependencies [00a6477]
+- Updated dependencies [46f3f7b]
+- Updated dependencies [cf95db1]
+- Updated dependencies [59eb55a]
+- Updated dependencies [3129fa1]
+  - @lychee-tools/contract@0.4.0
+
 ## 0.2.0
 
 ### Minor Changes
