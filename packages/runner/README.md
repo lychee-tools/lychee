@@ -41,15 +41,15 @@ Approval is recorded in the consuming project's `package.json`. Rebuilding compi
 
 ## Service registration and audit sources
 
-Both JobRunner and ConversationRunner take a Service registry as `services`. Jobs access clients by registration name through `execute(clients, logger)`. Each registration key is the `service` source name in that Service's audit records. Only sources with a `summarizeAudit` reducer appear in the [published `summary`](RECORDS.md#contents-of-summary), which uses the registration key for the reducer's value. See the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) for the Service shape, Operation schemas, and Service author obligations.
+Both JobRunner and ConversationRunner take a Service registry as `services`. Jobs access clients by registration name through `execute(clients, logger)`. Each registration key is the `service` source name in that Service's audit records; see which sources appear in the [published `summary`](RECORDS.md#contents-of-summary). Job execution requires nonempty registration names; the [stored envelope](RECORDS.md#service-audit-envelope) still permits an empty source in historical Job records.
 
-Runner acquires clients using the Contract package’s `createClient({ service, scope, source })` in the order returned by `Object.entries(services)` over the registry's own enumerable string keys. The executor snapshots the definitions without opening clients. A Service author supplies `clientFactory(audit)` (for example via `createService`); every business method returns a Promise and receives its normal arguments, while the factory receives only the source-bound audit callback with its read-only `signal`. The host decides which capabilities to register and supplies credentials and resource paths. For Conversation model tools, see [tool derivation from the registry](CONVERSATION.md#conversation-configuration-and-tool-binding).
+Runner snapshots the definitions without opening clients. Within a binding, it uses Contract's [`createClient`](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used) to acquire clients in `Object.entries` order over the applicable registrations. The host decides which capabilities to register and supplies credentials and resource paths. For Conversation model tools, see [tool derivation from the registry](CONVERSATION.md#conversation-configuration-and-tool-binding).
 
 Runner requires the [audit declaration](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#declare-audit-events) as an own enumerable `audits` data property. At registration Runner captures an independent safe JSON snapshot and compiles the declarations. Missing or invalid declarations throw `INVALID_ARGUMENT` synchronously, before clients or record files are opened. Later edits to the definitions do not change validation.
 
 Runner captures the complete map within 1,000,000 compact UTF-8 bytes, 128 levels from the root, and 100,000 nodes, using own enumerable JSON data properties. It compiles payload schemas with the [strict synchronous draft-07 validator](CONVERSATION.md#operation-schema-validation), including its own-field and non-mutating validation rules and the same local schema-position reference rules as operation inputs.
 
-Runner binds the audit callback to the registration name and validates the detached entry against that source's declaration before persistence. A JavaScript `undefined` payload is captured as absence. Acknowledgement follows the [durable append rules](RECORDS.md#appending-and-durability). Invalid entries reject the callback and follow the [Job](JOB.md#recording-faults-and-audit-finalization) or [Conversation](CONVERSATION.md#conversation-faults) recording-fault rules. Schema-validation errors do not include declaration or payload contents.
+For each entry submitted to the recorder, Runner takes a snapshot and validates it against the registered source's declaration before persistence. A JavaScript `undefined` payload is captured as absence. Acknowledgement follows the [durable append rules](RECORDS.md#appending-and-durability). Entry validation and persistence failures follow the [Job](JOB.md#recording-faults-and-audit-finalization) or [Conversation](CONVERSATION.md#conversation-faults) recording-fault rules even if business code catches the rejected acknowledgement. Contract rejects an incorrect number of callback arguments before submission, so that error is not a recording fault. Schema-validation errors do not include declaration or payload contents.
 
 [Result derivation](RECORDS.md#persist-terminal-state-before-deriving-results) and [rebuilding](RECORDS.md#rebuild-rules) also check stored entries against the captured declarations for the operation. Raw readers and subscriptions validate the [storage envelope and relationships](RECORDS.md#service-audit-envelope) without a Service registry.
 
@@ -61,19 +61,19 @@ See [Job](JOB.md#execution-interface-and-lifecycle) and [Conversation](CONVERSAT
 
 ## Service scope finalization
 
-Runner follows the [Contract ownership and shutdown rules](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#client-ownership-and-shutdown). Each acquisition owns a client independently. Register the same definition more than once only if it hands over independent clients; a repeated raw client within one binding is rejected before execution. Runner captures raw methods and disposers without invoking getters or Proxy traps.
+Runner follows the [Contract client lifecycle](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used). It rejects a second handoff of the same raw client object within one binding before business execution. Runner rejects Proxies and captures raw methods and disposers without invoking getters.
 
 ### Job run
 
-Runner shares one `createAuditScope({ record })` across the Job's Services. When execution or binding ends, Runner closes business logging and all acquired clients. Client cleanup can record final evidence while the scope is open. After admitted operations and client audits settle, Runner closes the audit scope, stops and drains the writer, and stores `job.end` if execution started and recording can complete.
+Runner shares one audit scope across the Job's Services. When execution or binding ends, Runner closes business logging and all acquired clients. It then closes the audit scope, stops and drains the writer, and stores `job.end` if execution started and recording can complete.
 
 ### Auxiliary tool scope
 
-An admitted tool owns its auxiliary clients, reused by its nested calls. When execution or binding ends, Runner closes those clients and drains pending tool work before publishing a response. Closing these clients does not close the turn's audit scope.
+The outer tool call owns any auxiliary clients it acquires, and its nested calls reuse them. When execution or binding ends, Runner closes those clients and drains pending tool work before publishing a response. Closing these clients does not close the turn's audit scope.
 
 ### Primary model client
 
-The model client belongs to one active execution segment and is closed before parking for approval or finishing. Primary model and auxiliary clients share the turn's audit scope, which closes only after the last clients are closed, before terminal publication. A rejected ACK remains fatal to the turn even if business code handles it.
+The model client belongs to one active execution segment and is closed before waiting for approval or finishing. The audit scope shared by primary model and auxiliary clients stays open while the turn waits for approval. Runner closes it after the last clients have closed, before recording the terminal state.
 
 ## Public API
 
@@ -89,8 +89,6 @@ The code entry for Runner is `@lychee-tools/runner`, which provides the APIs and
 | Read or write a record directory, including from another language: directory layout, record formats, write and read protocols, and locks | [RunRecord storage specification](RECORDS.md), [JSON Schema](RECORDS.md#json-schema), [Shared conformance cases](conformance/cases/) |
 | Interpret validated records delivered by subscriptions (`JobRecord` or `ConversationRecord`) | [JobRecord type](JOB.md#jobrecord-type), [Conversation record validation](CONVERSATION.md#conversation-record-validation) |
 | Handle Runner errors and diagnostics | [RunnerError and diagnostics](#runnererror-and-diagnostics) |
-
-The standalone [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md) supplies the core Service types and the Chat protocol.
 
 ## RunnerError and diagnostics
 
