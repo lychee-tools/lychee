@@ -19,26 +19,24 @@ npm install @lychee-tools/service-file-system "@lychee-tools/contract@^0.3.0"
 
 ## Usage
 
+In a TypeScript ESM application using [Runner Jobs](https://github.com/lychee-tools/lychee/blob/main/packages/runner/JOB.md#wiring-jobrunner), pass an absolute `recordDirectory` from your application configuration. Register the Service as `files`; Runner injects its client under that name in `execute`. Runner is a dependency of this example, not a peer of the Service.
+
 ```ts
+import { createJobRunner } from "@lychee-tools/runner";
 import { createFileSystemService } from "@lychee-tools/service-file-system";
 
 const files = createFileSystemService("/Users/example/Documents/Receipts");
-// Register files under a host-chosen name, e.g. services: { files }.
+const runner = createJobRunner({ recordDirectory, services: { files } });
+await runner.run({
+  jobId: "list-receipts",
+  async execute({ files }, logger) {
+    const entries = await files.list({ path: "" });
+    await logger.info("Receipts listed", { count: entries.length });
+  },
+});
 ```
 
-A standalone host acquires a managed client from Contract. Every business method returns a Promise.
-
-```ts
-import { createAuditScope, createClient } from "@lychee-tools/contract";
-
-// This host explicitly opts out of audit retention. A recording host supplies
-// record(source, entry) that resolves only after durable storage.
-await using scope = createAuditScope({ async record() {} });
-await using client = await createClient({ service: files, scope, source: "files" });
-const entries = await client.list({ path: "" });
-```
-
-Declare the scope first so the client is disposed before the scope. The Service's `clientFactory(audit)` is the low-level author factory, not the host entry point.
+For direct use without Runner, see the [Contract guide](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used) and [direct example](https://github.com/lychee-tools/lychee/blob/main/examples/basic/direct.ts).
 
 The factory takes an absolute POSIX path to an existing directory. It resolves the path once at construction, including any symlinks in the root or its ancestors, and pins the resolved path and directory identity. Retargeting the original link does not redirect the service. If the directory at the pinned path is replaced, operations fail rather than use the replacement. The root cannot be a write target. The package exports the Service factory, its client/request/result and audit types, and `FileSystemError` and `FileSystemErrorCode`. The JSON Schemas are available on the returned Service's `operations`.
 

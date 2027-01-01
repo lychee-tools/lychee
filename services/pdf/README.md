@@ -19,28 +19,24 @@ npm install @lychee-tools/service-pdf "@lychee-tools/contract@^0.3.0"
 
 ## Usage
 
-Register the Service under a name of your choice:
+In a TypeScript ESM application using [Runner Jobs](https://github.com/lychee-tools/lychee/blob/main/packages/runner/JOB.md#wiring-jobrunner), pass an absolute `recordDirectory` from your application configuration and place `source.pdf` under the configured document root. Register the Service as `pdf`; Runner injects its client under that name in `execute`. Runner is a dependency of this example, not a peer of the Service.
 
 ```ts
+import { createJobRunner } from "@lychee-tools/runner";
 import { createPdfService } from "@lychee-tools/service-pdf";
 
 const pdf = createPdfService("/home/operator/documents");
-// In Runner: services: { pdf }
+const runner = createJobRunner({ recordDirectory, services: { pdf } });
+await runner.run({
+  jobId: "count-pdf-pages",
+  async execute({ pdf }, logger) {
+    const { totalPages } = await pdf.countPages({ path: "source.pdf" });
+    await logger.info("PDF pages counted", { totalPages });
+  },
+});
 ```
 
-A standalone host acquires a managed client from Contract. Every business method returns a Promise.
-
-```ts
-import { createAuditScope, createClient } from "@lychee-tools/contract";
-
-// This host explicitly opts out of audit retention. A recording host supplies
-// record(source, entry) that resolves only after durable storage.
-await using scope = createAuditScope({ async record() {} });
-await using client = await createClient({ service: pdf, scope, source: "pdf" });
-const info = await client.countPages({ path: "source.pdf" });
-```
-
-Declare the scope first so the client is disposed before the scope. The Service's `clientFactory(audit)` is the low-level author factory, not the host entry point.
+For direct use without Runner, see the [Contract guide](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used) and [direct example](https://github.com/lychee-tools/lychee/blob/main/examples/basic/direct.ts).
 
 The factory resolves the absolute POSIX root once and pins its resolved directory path and identity, including when the configured root is reached through a symlink. Afterwards, file paths are relative to that directory. Each segment is well-formed Unicode, nonempty, no more than 255 UTF-8 bytes, and excludes `.`, `..`, control and format characters. Paths use `/` and may include existing subdirectories. Sources are regular files; the service checks path components with `lstat` and rejects symlink traversal on a best-effort basis. Use file names and directories controlled by trusted writers: the path checks do not make the service a sandbox against concurrent replacements.
 
