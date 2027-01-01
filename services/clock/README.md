@@ -23,16 +23,31 @@ npm install @lychee-tools/service-clock "@lychee-tools/contract@^0.3.0"
 import { createClockService } from "@lychee-tools/service-clock";
 
 const clock = createClockService({ timeZone: "America/Los_Angeles" });
-// Register with createJobRunner or createConversationRunner: services: { clock }
 ```
 
 `createClockService({ timeZone })` requires the host to supply an IANA time zone as a string. Pass `"UTC"` for UTC-only hosts. A missing or invalid zone (including a bare numeric offset) throws a configuration `RangeError` at construction; the service never infers the server's zone. The configured zone is a reference zone, not the user's location.
 
-To use Clock without a Runner, acquire it through Contract’s package-root `createClient({ service: clock, scope, source: "clock" })`. See the [offline direct-consumption example](https://github.com/lychee-tools/lychee/blob/main/examples/basic/direct.ts) for creating the scope, awaiting operations, and releasing the client before the scope.
+Pass `services: { clock }` in the options to `createJobRunner` or `createConversationRunner`. See Runner's [Service registration guide](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources) for setup.
+
+Inside a Job's `execute`, use the client Runner supplies under the registration name. Given a JobRunner configured as above:
+
+```ts
+await runner.run({
+  jobId: "read-clock",
+  async execute({ clock }, logger) {
+    const { localDate } = await clock.now({});
+    await logger.info("Read local date", { localDate });
+  },
+});
+```
+
+With the same registration name, Conversation scripts can call `await clock.now({})` in [`run_code`](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#javascript-json-query-tool).
+
+For advanced use without Runner, see the [Contract guide](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used) and the [standalone Counter example](https://github.com/lychee-tools/lychee/blob/main/examples/basic/direct.ts).
 
 ## Operation
 
-The single read operation `now({})` accepts a closed, empty object, samples the clock once per call, and returns a `Promise<ClockSnapshot>`. Invalid operation input rejects that Promise. Jobs can call `await clients.clock.now({})`; with the same registration name, conversation scripts can call `await clock.now({})` in [`run_code`](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#javascript-json-query-tool).
+The single read operation `now({})` accepts a closed, empty object, samples the clock once per call, and returns a `Promise<ClockSnapshot>`. Invalid operation input rejects that Promise.
 
 | Field | Meaning |
 | --- | --- |
