@@ -1,6 +1,6 @@
 {
   "name": "@lychee-tools/service-gmail",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Search Gmail threads and read their complete inline message text.",
   "keywords": ["lychee", "service", "gmail", "email"],
   "license": "Apache-2.0",
@@ -34,11 +34,11 @@
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
   },
   "peerDependencies": {
-    "@lychee-tools/contract": "^0.3.0"
+    "@lychee-tools/contract": "^0.4.0"
   },
   "devDependencies": {
-    "@lychee-tools/contract": "^0.3.0",
-    "@lychee-tools/runner": "^0.4.0",
+    "@lychee-tools/contract": "^0.4.0",
+    "@lychee-tools/runner": "^0.5.0",
     "@types/html-to-text": "9.0.4",
     "ajv": "8.20.0"
   },
