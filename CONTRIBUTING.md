@@ -68,6 +68,8 @@ npx changeset
 
 Select the changed packages, choose the bump (`patch`, `minor`, or `major`, following semantic versioning), and write a summary for the changelog. Commit the generated `.changeset/*.md` file with the pull request. A pull request that releases nothing, such as one that changes only tests, CI, or repository documentation, needs no changeset.
 
+Before 1.0.0, breaking changes use a minor version bump and must include explicit migration notes.
+
 `npx changeset status` lists the pending changesets and the resulting bumps.
 
 A change that adds a peer dependency or raises its floor is a `minor` or `major` change with migration notes in the changeset text.
