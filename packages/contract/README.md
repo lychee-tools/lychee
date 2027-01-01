@@ -9,15 +9,19 @@ Build AI apps fast from plug-and-play services.
 
 A **Service** is an execution capability supplied to an executor. It defines how to create a scoped client, what [audit evidence](#service-audit) it emits, and optionally how to [summarize](#pure-summaries) that evidence. A Service used as a conversation model also follows the [Chat model contract](#chat-model-service).
 
+To use an existing Service, start with [Runner's Service registration guide](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources). Register the configured Service with a JobRunner or ConversationRunner. In a Job, call the client Runner injects into `execute`. Runner manages acquisition, the audit scope, and disposal; you do not create a scope in your business code.
+
 Install with `npm install @lychee-tools/contract`. The browser-safe entry exports the Service and Operation types, `createService`, `createAuditScope`, `createClient`, JSON Schema types, audit helpers, and the [chat model contract](#chat-model-service). Contract has no dependencies or peers. The consuming project's tsconfig `lib` must include `esnext` or `esnext.disposable` for `AsyncDisposable` and `Symbol.asyncDispose`. The package ships ESM and TypeScript declarations for browsers and Node.js 24 or later.
 
 ## Service and Client
 
 A `Service` is a structural declaration with metadata and a public `clientFactory(audit)`. Use `createService(definition)` to infer the declaration, check its Operation schemas against the client types, and take a shallow frozen descriptor snapshot without invoking the factory. Plain typed declarations also work. Direct factory calls are low-level: the caller owns admission, recording and cleanup. Metadata-only use does not require a client.
 
+The factory receives a callable `AuditCallback<TEntry>`, not the scope or source. Await `audit(entry)` for acknowledgement and pass its read-only `audit.signal` to work that can stop cooperatively on recording failure. Passing `audit` directly to helpers preserves both capabilities.
+
 ### How a Service is used
 
-A host creates an `AuditScope` with a required `record(source, entry)` callback, then calls `createClient({ service, scope, source })` with a nonempty source string. The factory receives a callable `AuditCallback<TEntry>`, not the scope or source. Await `audit(entry)` for acknowledgement and pass its read-only `audit.signal` to work that can stop cooperatively on recording failure. Passing `audit` directly to helpers preserves both capabilities.
+**Advanced: use a Service without Runner.** A standalone consumer or custom host creates an audit scope with `createAuditScope({ record })`, where the required `record(source, entry)` callback acknowledges each submission. The host acquires a managed client with `createClient({ service, scope, source })`, using a nonempty source string. See the runnable [standalone Counter](../../examples/basic/direct.ts) for an offline consumer with an in-memory recorder.
 
 ```ts
 import { createAuditScope, createClient, createService } from "@lychee-tools/contract";
