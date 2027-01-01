@@ -13,7 +13,7 @@ export async function acquireService<C extends object, E extends AuditEntry>(
   },
 ): Promise<{ client: C & AsyncDisposable; raw: C; methods: ReadonlyMap<string, unknown> }> {
   let raw!: C;
-  let invalidMembers = false;
+  let invalidMembers = false, handedOff = false;
   const factory = service.clientFactory;
   const methods = new Map<string, unknown>();
   const client = await createClient<C, E>({ scope, source, service: { ...service, clientFactory(audit) {
@@ -31,8 +31,14 @@ export async function acquireService<C extends object, E extends AuditEntry>(
       const descriptors = Object.getOwnPropertyDescriptors(value);
       const disposer = Object.getOwnPropertyDescriptor(value, Symbol.asyncDispose);
       argument(disposer ? !isProxy(disposer.value) : !(Symbol.asyncDispose in value));
-      invalidMembers = Object.entries(descriptors).some(([key, field]) =>
-        !key.isWellFormed() || key === "then" || isProxy(field.value));
+      // Hand off a cleanup-only client for invalid business descriptors. Otherwise Contract
+      // would wait for this disposer before Runner can start disposing its siblings.
+      invalidMembers = Reflect.ownKeys(descriptors).some(key => {
+        if (key === Symbol.asyncDispose) return false;
+        const field = Reflect.get(descriptors, key) as PropertyDescriptor;
+        return typeof key !== "string" || !key.isWellFormed() || key === "then"
+          || !field.enumerable || !("value" in field) || typeof field.value !== "function" || isProxy(field.value);
+      });
       // Hand off a stable descriptor snapshot so Contract and Runner's raw-identity checks
       // agree even if the author replaces a method between Promise reactions.
       const snapshot = Object.create(null);
@@ -42,7 +48,12 @@ export async function acquireService<C extends object, E extends AuditEntry>(
         if ("value" in field && typeof field.value === "function") {
           const method = field.value;
           if (typeof key === "string") methods.set(key, method);
-          field.value = options?.capture && typeof key === "string"
+          field.value = key === Symbol.asyncDispose ? () => {
+            // Contract can close a late client before handoff on an ACK fault. Start the
+            // earlier clients too; Runner will await the same idempotent closes on unwind.
+            if (!handedOff) void settleServices(owned);
+            return Reflect.apply(method, value, []);
+          } : options?.capture && typeof key === "string"
             ? (...args: unknown[]) => options.capture!(key, Reflect.apply(method, value, args))
             : (...args: unknown[]) => Reflect.apply(method, value, args);
         }
@@ -51,6 +62,7 @@ export async function acquireService<C extends object, E extends AuditEntry>(
       return snapshot;
     }, (cause: unknown) => { options?.onFactoryFailure?.(); throw cause; }) as ReturnType<typeof factory>;
   } } });
+  handedOff = true;
   owned.push(client);
   if (invalidMembers) throw error("INVALID_ARGUMENT", "services");
   return { client, raw, methods };

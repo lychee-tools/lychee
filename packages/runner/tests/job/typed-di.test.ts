@@ -106,6 +106,35 @@ for (const kind of ["proxy", "getter-method", "getter-dispose", "undefined", "in
   });
 }
 
+for (const kind of ["nonfunction", "getter", "hidden", "symbol", "faulted-handoff"] as const) test(`invalid ${kind} member does not serialize sibling cleanup`, { timeout: 4_000 }, async t => {
+  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
+  let earlierCalls = 0, invalidCalls = 0, getterCalls = 0;
+  const invalid = { async [Symbol.asyncDispose]() { invalidCalls++; second.resolve(); await first.promise; } };
+  if (kind === "nonfunction") Object.defineProperty(invalid, "read", { enumerable: true, value: 1 });
+  else if (kind === "getter") Object.defineProperty(invalid, "read", { enumerable: true, get() { getterCalls++; } });
+  else if (kind === "hidden") Object.defineProperty(invalid, "read", { value: async () => 1 });
+  else Object.defineProperty(invalid, Symbol("read"), { enumerable: true, value: async () => 1 });
+  const runner = createJobRunner({ recordDirectory: await directory(t), services: {
+    first: { description: "Earlier client.", audits: {}, async clientFactory() { return {
+      async [Symbol.asyncDispose]() { earlierCalls++; first.resolve(); await second.promise; },
+    }; } },
+    invalid: { description: "Malformed client.", audits: {}, async clientFactory(audit) {
+      if (kind === "faulted-handoff") await assert.rejects(audit({ event: "undeclared" }));
+      return invalid;
+    } },
+  } });
+  const outcome = assert.rejects(runner.run({ jobId: "invalid-handoff", async execute() { assert.fail("business executed"); } }),
+    cause => RunnerError.is(cause) && !cause.jobStarted && cause.code === "INVALID_ARGUMENT");
+  try {
+    const signal = AbortSignal.timeout(750);
+    await Promise.race([outcome, new Promise<never>((_, reject) => signal.addEventListener("abort",
+      () => reject(new Error("Disposers could not start together.")), { once: true }))]);
+    assert.deepEqual([earlierCalls, invalidCalls, getterCalls], [1, 1, 0]);
+  } finally {
+    first.resolve(); second.resolve(); await outcome;
+  }
+});
+
 test("optional disposal skips missing disposal while accepting a non-enumerable async disposer", async t => {
   let disposals = 0;
   const withNonEnumerable = Object.defineProperty({}, Symbol.asyncDispose, {
