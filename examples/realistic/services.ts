@@ -1,4 +1,4 @@
-import { defineService, type AuditCallback, type AuditEntryOf, type AuditEvents } from "@lychee-tools/contract";
+import { createService, type AuditCallback, type AuditEntryOf, type AuditEvents } from "@lychee-tools/contract";
 
 const stockProperties = {
   sku: { type: "string", description: "Stock keeping unit identifier." },
@@ -24,10 +24,10 @@ type SavedEntry = AuditEntryOf<typeof savedAudits>;
 type Stock = StockKey & { quantity: number };
 
 export function createStockSource(inventory: ReadonlyMap<string, number>) {
-  return defineService({
+  return createService({
     description: "Read the source inventory.",
     audits: readAudits,
-    async createClient(audit: AuditCallback<ReadEntry>) {
+    async clientFactory(audit: AuditCallback<ReadEntry>) {
       return {
         async read({ sku }: StockKey) {
           const quantity = inventory.get(sku);
@@ -53,12 +53,12 @@ export function createStockSource(inventory: ReadonlyMap<string, number>) {
   });
 }
 
-export function createStockSink() {
-  return defineService({
+export function createStockSink(allocateRows: () => Stock[] = () => []) {
+  return createService({
     description: "Save inventory rows in a run-local collection.",
     audits: savedAudits,
-    async createClient(audit: AuditCallback<SavedEntry>) {
-      const rows: Stock[] = [];
+    async clientFactory(audit: AuditCallback<SavedEntry>) {
+      const rows = allocateRows();
       return {
         async save(stock: Stock) {
           const row = rows.push(stock);

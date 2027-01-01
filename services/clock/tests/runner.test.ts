@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { defineService, type ChatModel } from "@lychee-tools/contract";
+import { createService, type ChatModel } from "@lychee-tools/contract";
 import { createConversationRunner, createJobRunner } from "@lychee-tools/runner";
 import { createClockService, type ClockSnapshot } from "@lychee-tools/service-clock";
 
@@ -37,7 +37,7 @@ test("ConversationRunner calls the registered Clock Service through run_code", a
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(utc) });
   const toolCallId = "read-clock";
   let calls = 0;
-  const chatService = defineService({
+  const chatService = createService({
     description: "Synthetic chat model for Clock Service integration",
     audits: {
       "chat.request": { description: "Started a scripted call.", payloadSchema: {
@@ -47,7 +47,7 @@ test("ConversationRunner calls the registered Clock Service through run_code", a
         type: "object", properties: { callId: { type: "string" }, status: { const: "completed" } }, required: ["callId", "status"],
       } },
     },
-    async createClient(audit): Promise<ChatModel> {
+    async clientFactory(audit): Promise<ChatModel> {
       return {
         async chat(request) {
           const callId = `model-${++calls}`;

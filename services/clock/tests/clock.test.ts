@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createAuditScope, createClient } from "@lychee-tools/contract";
 import { Compile } from "typebox/compile";
 import { createClockService } from "@lychee-tools/service-clock";
 
@@ -14,20 +15,21 @@ test("now is fresh and the local date changes at local midnight, not at the UTC 
   const service = createClockService({ timeZone: "America/Los_Angeles" });
   assert.deepEqual(service.audits, {});
   assert.equal(service.summarizeAudit, undefined);
-  const client = await service.createClient(noAudit);
+  await using scope = createAuditScope({ record: noAudit });
+  await using client = await createClient({ service, scope, source: "clock" });
   const output = Compile(service.operations.now.outputSchema);
 
-  const atUtcBoundary = [client.now({})];
+  const atUtcBoundary = [await client.now({})];
   t.mock.timers.setTime(Date.parse(utcMidnight));
-  atUtcBoundary.push(client.now({}));
+  atUtcBoundary.push(await client.now({}));
   assert.deepEqual(atUtcBoundary.map(({ utc, localDate, localTime }) => [utc, localDate, localTime]), [
     [beforeUtcMidnight, "2026-07-01", "16:59:59"],
     [utcMidnight, "2026-07-01", "17:00:00"],
   ]);
   t.mock.timers.setTime(Date.parse(before));
-  const first = client.now({});
+  const first = await client.now({});
   t.mock.timers.setTime(Date.parse(midnight));
-  const second = client.now({});
+  const second = await client.now({});
   assert.deepEqual(first, {
     utc: before, timeZone: "America/Los_Angeles", utcOffset: "-07:00",
     localDate: "2026-07-01", localTime: "23:59:59", weekday: "Wednesday",
@@ -42,8 +44,9 @@ test("now is fresh and the local date changes at local midnight, not at the UTC 
 test("the offset follows winter time in Los Angeles", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-02T07:59:59.000Z") });
   const service = createClockService({ timeZone: "America/Los_Angeles" });
-  const client = await service.createClient(noAudit);
-  const result = client.now({});
+  await using scope = createAuditScope({ record: noAudit });
+  await using client = await createClient({ service, scope, source: "clock" });
+  const result = await client.now({});
   assert.deepEqual(result, {
     utc: "2026-01-02T07:59:59.000Z", timeZone: "America/Los_Angeles", utcOffset: "-08:00",
     localDate: "2026-01-01", localTime: "23:59:59", weekday: "Thursday",
@@ -55,8 +58,9 @@ test("an explicit UTC zone returns a complete snapshot with a zero offset", asyn
   const utc = "2026-07-02T07:00:00.000Z";
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(utc) });
   const service = createClockService({ timeZone: "UTC" });
-  const client = await service.createClient(noAudit);
-  const result = client.now({});
+  await using scope = createAuditScope({ record: noAudit });
+  await using client = await createClient({ service, scope, source: "clock" });
+  const result = await client.now({});
   assert.deepEqual(result, {
     utc, timeZone: "UTC", utcOffset: "+00:00", localDate: "2026-07-02", localTime: "07:00:00", weekday: "Thursday",
   });
@@ -77,27 +81,32 @@ test("missing or invalid zones fail at construction", () => {
 
 test("now requires an empty object, not request-supplied configuration", async () => {
   const service = createClockService({ timeZone: "UTC" });
-  const client = await service.createClient(noAudit);
+  await using scope = createAuditScope({ record: noAudit });
+  await using client = await createClient({ service, scope, source: "clock" });
   const input = Compile(service.operations.now.inputSchema);
+  const invalidRequest = { name: "TypeError", message: "Clock now expects an empty request object." };
   assert.ok(input.Check({}));
   for (const bad of [{ timeZone: "UTC" }, [], null, undefined]) {
     assert.equal(input.Check(bad), false);
-    assert.throws(() => Reflect.apply(client.now, client, [bad]), TypeError);
+    await assert.rejects(Reflect.apply(client.now, client, [bad]), invalidRequest);
   }
   for (const bad of [new Date(), { [Symbol()]: 1 }]) {
-    assert.throws(() => client.now(bad), TypeError);
+    await assert.rejects(client.now(bad), invalidRequest);
   }
+  assert.ok(scope.active);
+  assert.ok(Compile(service.operations.now.outputSchema).Check(await client.now({})));
 });
 
 test("the local date retains the full year", async t => {
   const service = createClockService({ timeZone: "UTC" });
-  const client = await service.createClient(noAudit);
+  await using scope = createAuditScope({ record: noAudit });
+  await using client = await createClient({ service, scope, source: "clock" });
   const output = Compile(service.operations.now.outputSchema);
   for (const localDate of ["0000-01-01", "0007-01-02", "+010000-01-03", "-000001-01-04"]) {
     const utc = `${localDate}T00:00:00.000Z`;
     // Date-valued now accepts pre-epoch instants; setTime requires a nonnegative timestamp.
     t.mock.timers.enable({ apis: ["Date"], now: new Date(utc) });
-    const result = client.now({});
+    const result = await client.now({});
     t.mock.timers.reset();
     assert.equal(result.utc, utc);
     assert.equal(result.timeZone, "UTC");
@@ -111,15 +120,16 @@ test("the local date retains the full year", async t => {
 test("offsets preserve non-hour differences, including historical seconds", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("1900-01-01T00:00:00.000Z") });
   const service = createClockService({ timeZone: "Asia/Kathmandu" });
-  const client = await service.createClient(noAudit);
+  await using scope = createAuditScope({ record: noAudit });
+  await using client = await createClient({ service, scope, source: "clock" });
   const output = Compile(service.operations.now.outputSchema);
-  const historical = client.now({});
+  const historical = await client.now({});
   assert.equal(historical.utcOffset, "+05:41:16");
   assert.equal(historical.localTime, "05:41:16");
   assert.ok(output.Check(historical));
 
   t.mock.timers.setTime(Date.parse("2026-07-01T19:00:00.000Z"));
-  const modern = client.now({});
+  const modern = await client.now({});
   assert.equal(modern.utcOffset, "+05:45");
   assert.equal(modern.localDate, "2026-07-02");
   assert.equal(modern.localTime, "00:45:00");
