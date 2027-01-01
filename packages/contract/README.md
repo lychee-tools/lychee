@@ -9,7 +9,7 @@ Build AI apps fast from plug-and-play services.
 
 A **Service** is an execution capability supplied to an executor. It defines how to create a scoped client, what [audit evidence](#service-audit) it emits, and optionally how to [summarize](#pure-summaries) that evidence. A Service used as a conversation model also follows the [Chat model contract](#chat-model-service).
 
-To use an existing Service, start with [Runner's Service registration guide](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources). Register the configured Service with a JobRunner or ConversationRunner. In a Job, call the client Runner injects into `execute`. Runner manages acquisition, the audit scope, and disposal; you do not create a scope in your business code.
+Service authors define the client, its operations, and the evidence it emits. The executor owns client acquisition and release, assigns audit sources, and supplies the recorder. A program using a Service directly acts as its own executor.
 
 Install with `npm install @lychee-tools/contract`. The browser-safe entry exports the Service and Operation types, `createService`, `createAuditScope`, `createClient`, JSON Schema types, audit helpers, and the [chat model contract](#chat-model-service). Contract has no dependencies or peers. The consuming project's tsconfig `lib` must include `esnext` or `esnext.disposable` for `AsyncDisposable` and `Symbol.asyncDispose`. The package ships ESM and TypeScript declarations for browsers and Node.js 24 or later.
 
@@ -21,7 +21,7 @@ The factory receives a callable `AuditCallback<TEntry>`, not the scope or source
 
 ### How a Service is used
 
-**Advanced: use a Service without Runner.** A standalone consumer or custom host creates an audit scope with `createAuditScope({ record })`, where the required `record(source, entry)` callback acknowledges each submission. The host acquires a managed client with `createClient({ service, scope, source })`, using a nonempty source string. See the runnable [standalone Counter](../../examples/basic/direct.ts) for an offline consumer with an in-memory recorder.
+Create an audit scope with `createAuditScope({ record })`. The required `record(source, entry)` callback returns a Promise that resolves to [acknowledge the entry](#audit-acknowledgement) or rejects if recording fails. Acquire a managed client with `createClient({ service, scope, source })`, using a nonempty source string. The example uses `await using` to release the client before closing its scope.
 
 ```ts
 import { createAuditScope, createClient, createService } from "@lychee-tools/contract";
@@ -76,13 +76,13 @@ function scopeForOwnedDatabase(database: {
 
 Scope disposal stops submissions synchronously, waits for all submitted ACKs to settle (including failures), then awaits the options disposer once. Concurrent or repeated disposal returns the same Promise. The disposer cannot submit more audit through the closing scope or await that scope's own disposal. A cleanup failure alone rejects scope disposal with that error without setting `auditFailure` or aborting the signal. If recording and cleanup both fail, disposal rejects with an `AggregateError` containing the generic ACK error first and the cleanup error second; the original ACK source and cause remain in the owner's `scope.auditFailure`. None of this disposes clients.
 
-Compatible Contract copies interoperate through these structural interfaces. The API is for cooperating code, not a sandbox or a portable Proxy detector. Hosts still own source policy and registration/schema validation.
+Compatible Contract copies interoperate through these structural interfaces. The API is for cooperating code, not a sandbox or a portable Proxy detector. The executor chooses how source names identify Services in its records.
 
 ## Operations
 
 An **Operation** describes one string-keyed client method offered for model use. Its key is the client method name; symbol keys, including `Symbol.asyncDispose`, never become operations. Omit `operations` for a programmatic-only Service. Each operation has a description, a `read` or `write` kind, and [JSON Schema documents](#operation-schemas) for one object request and the business result. Supply the method's TypeScript signature independently of these schemas. An operation is neither a provider wire tool nor an approval.
 
-All client methods use the same managed Promise boundary, with or without an Operation declaration. The client owns programmatic input validation. For model use, see Runner's [tool binding](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#conversation-configuration-and-tool-binding), [schema admission and validation](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#operation-schema-validation), and [write approval](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#write-tools-and-user-approval) policies.
+All client methods use the same managed Promise boundary, with or without an Operation declaration. The client owns input validation for programmatic calls. An executor that exposes an Operation as a model tool validates model arguments against `inputSchema` before calling the client and validates the result against `outputSchema` before returning it to the model. Contract does not perform those runtime checks. Tool exposure, binding, and authorization are executor policy; `kind: "write"` describes behavior, not permission to act.
 
 ### Operation schemas
 
@@ -171,7 +171,7 @@ const testVariant = createService({ ...definition, description: "Read the test b
 
 Use `as const satisfies Service<Client, typeof audits>` to type the callbacks and retain literal metadata. Reuse a declaration directly or pass a variant to `createService` for another checked snapshot. Omitting the audit generic describes a declaration with no events and still requires `audits: {}`.
 
-The declaration describes facts and enables structural type checking. It does not by itself validate runtime values or historical records, change acknowledgement policy, or authorize exposing audit data or descriptions to a model. For Runner's checks, see [Service registration and audit sources](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources).
+Service authors emit only declared events and supply payloads that match their schemas. The declaration enables structural type checking; it does not validate entries at runtime. An executor that relies on entries conforming to a declaration must check them at that boundary, whether receiving live entries or reading stored records. Registration, validation timing, and access to audit data are executor policy; the [acknowledgement rules](#audit-acknowledgement) still apply.
 
 ### Audit acknowledgement
 
@@ -187,15 +187,16 @@ Treat event names, field meanings, and measurement units as stable once written.
 
 ### Pure summaries
 
-A summary is a projection of the recorded facts. After a run is terminal, the executor supplies the complete frozen audit stream for each registration source with a `summarizeAudit` reducer, including an empty stream when that source has no entries. Rebuilding applies the current reducer to the recorded facts; it does not rerun the Service, recover missing evidence, or promise to reproduce the original summary. A zero count of observed records is not evidence that an unobserved effect or quantity was zero.
+A summary is a projection of the recorded facts. When deriving a summary after execution ends, the executor passes each `summarizeAudit` reducer the complete ordered stream of frozen audit entries for its source, including an empty stream when that source has no entries. Rebuilding applies the current reducer to the recorded facts; it does not rerun the Service, recover missing evidence, or promise to reproduce the original summary. A zero count of observed records is not evidence that an unobserved effect or quantity was zero.
 
 A `summarizeAudit` author has these obligations:
 
 - Derive the result solely from the supplied audit stream, with no external state or side effects.
 - Handle frozen entries, including an empty stream.
 - Finish reading the stream before returning.
-- Make at most 16 sequential passes over the stream, with one iterator active at a time.
-- Return a safe JSON result. The complete summary is limited to 1,000,000 UTF-8 bytes, 128 levels, and 100,000 nodes.
+- Return a safe JSON result.
+
+Use a single sequential pass for portability. Support for repeated iteration and limits on summary size are executor policy.
 
 ## Chat model Service
 

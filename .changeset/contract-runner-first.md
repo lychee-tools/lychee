@@ -2,4 +2,4 @@
 "@lychee-tools/contract": patch
 ---
 
-Lead Service consumers to Runner registration and injected clients, and document managed acquisition separately for hosts using Services without Runner.
+Keep the Service contract README independent of executor implementations. Document direct client acquisition, audit acknowledgement, and release, and distinguish shared obligations from executor policy.
