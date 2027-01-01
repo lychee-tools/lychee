@@ -62,6 +62,6 @@ export type WithServiceAudits<TRecord, TServices extends ServiceDefinitions> =
       [K in keyof TServices & (string | number)]:
         Omit<Extract<TRecord, { type: "service.audit" }>, "service" | "event" | "payload">
         & { service: `${K}` }
-        & Parameters<Parameters<NonNullable<TServices[K]>["createClient"]>[0]>[0];
+        & Parameters<Parameters<NonNullable<TServices[K]>["clientFactory"]>[0]>[0];
     }[keyof TServices & (string | number)]
     : never;

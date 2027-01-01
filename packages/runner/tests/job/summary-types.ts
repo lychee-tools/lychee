@@ -46,11 +46,11 @@ const summarize: SummarizeAudit<Project> = async records => {
   return { totals: { count }, sources: [] };
 };
 const services = {
-  custom: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ async read(input: { key: string }) { return input.key.length; }, async [Symbol.asyncDispose]() {} }), summarizeAudit: summarize },
+  custom: { description: "Synthetic scoped test service.", audits: {}, clientFactory: async () => ({ async read(input: { key: string }) { return input.key.length; }, async [Symbol.asyncDispose]() {} }), summarizeAudit: summarize },
   llm: createLlmService(), storage: createStorageService("/private/synthetic.yaml"), ledger: createLedgerService(),
   gmail: createGmailService("fixture@example.test"), receipts: createReceiptsReadService("/private/synthetic"),
   messages: createMessageBufferService(createMessageBus({ messageTypes: ["changed", "requested"], handler() {} })),
-  nullable: { description: "Synthetic scoped test service.", audits: {}, createClient: async () => ({ async [Symbol.asyncDispose]() {} }), summarizeAudit: async () => null },
+  nullable: { description: "Synthetic scoped test service.", audits: {}, clientFactory: async () => ({ async [Symbol.asyncDispose]() {} }), summarizeAudit: async () => null },
 } satisfies ServiceDefinitions;
 const typedLedger: Service<LedgerClient, typeof ledgerAudits> = services.ledger;
 typedLedger.audits["ledger.request"].payloadSchema.properties.callId.type satisfies "string";
@@ -121,21 +121,21 @@ const extra: Job<{ extra: { asyncMethod(): Promise<void>; [Symbol.asyncDispose](
 runner.run(extra);
 const receiver = async function(this: { count: number }, records: AsyncIterable<AuditEntry>) { void records; return this.count; };
 // @ts-expect-error statistics receive undefined, never a service receiver
-createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", audits: {}, createClient: services.custom.createClient, summarizeAudit: receiver } } });
+createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", audits: {}, clientFactory: services.custom.clientFactory, summarizeAudit: receiver } } });
 // @ts-expect-error statistics must return real Promise of JSON
-createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", audits: {}, createClient: services.custom.createClient, summarizeAudit: async () => ({ callback() {} }) } } });
+createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", audits: {}, clientFactory: services.custom.clientFactory, summarizeAudit: async () => ({ callback() {} }) } } });
 // @ts-expect-error bigint is not JSON
-createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", audits: {}, createClient: services.custom.createClient, summarizeAudit: async () => 1n } } });
+createJobRunner({ recordDirectory: "/private/synthetic", services: { bad: { description: "Synthetic scoped test service.", audits: {}, clientFactory: services.custom.clientFactory, summarizeAudit: async () => 1n } } });
 rebuildJobResults({ recordDirectory: "/private/synthetic", services });
 // @ts-expect-error a standalone source must declare its events even without a reducer
 rebuildJobResults({ recordDirectory: "/private/synthetic", services: { retired: {} } });
 rebuildJobResults({ recordDirectory: "/private/synthetic", services: { llm: { audits: services.llm.audits, summarizeAudit: summarizeLlmAudit }, storage: { audits: services.storage.audits, summarizeAudit: summarizeStorageAudit }, retired: { audits: {} } } });
 rebuildJobResults({ recordDirectory: "/private/synthetic", services: {
-  retired: { audits: {}, description: "Synthetic scoped test service.", metadata: new Proxy({}, {}), get createClient(): unknown { throw new Error("unread"); } },
+  retired: { audits: {}, description: "Synthetic scoped test service.", metadata: new Proxy({}, {}), get clientFactory(): unknown { throw new Error("unread"); } },
   opaque: { audits: {}, metadata: 3 },
-  counted: { audits: {}, description: "Synthetic scoped test service.", createClient: 42, async summarizeAudit(records: AsyncIterable<AuditEntry>) { for await (const fact of records) fact.event satisfies string; return 0; } },
+  counted: { audits: {}, description: "Synthetic scoped test service.", clientFactory: 42, async summarizeAudit(records: AsyncIterable<AuditEntry>) { for await (const fact of records) fact.event satisfies string; return 0; } },
 } });
-// @ts-expect-error maintenance ignores createClient but still type-checks present statistics
-rebuildJobResults({ recordDirectory: "/private/synthetic", services: { malformed: { description: "Synthetic scoped test service.", audits: {}, createClient: 42, summarizeAudit: 3 } } });
+// @ts-expect-error maintenance ignores clientFactory but still type-checks present statistics
+rebuildJobResults({ recordDirectory: "/private/synthetic", services: { malformed: { description: "Synthetic scoped test service.", audits: {}, clientFactory: 42, summarizeAudit: 3 } } });
 // @ts-expect-error maintenance statistics cannot require a receiver even beside arbitrary metadata
-rebuildJobResults({ recordDirectory: "/private/synthetic", services: { malformed: { description: "Synthetic scoped test service.", audits: {}, createClient: 42, summarizeAudit: receiver } } });
+rebuildJobResults({ recordDirectory: "/private/synthetic", services: { malformed: { description: "Synthetic scoped test service.", audits: {}, clientFactory: 42, summarizeAudit: receiver } } });

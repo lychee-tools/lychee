@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { hangGuardMs } from "../hang-guard.ts";
-import { defineService, type AuditCallback, type AuditEntryOf, type ChatModel } from "@lychee-tools/contract";
+import { createService, type AuditCallback, type AuditEntryOf, type ChatModel } from "@lychee-tools/contract";
 import { chatFailure, chatRequest, chatSuccess } from "../fixtures/chat.ts";
 import { summarizeChatAudit } from "../fixtures/usage.ts";
 import { createConversationReader, createConversationRunner, rebuildConversationResults, type ConversationRecord } from "../../index.ts";
@@ -134,7 +134,7 @@ test("live invalid chat usage preserves completed raw turns and blocks subsequen
   type Entry = AuditEntryOf<typeof boundaryAudits>;
   let attempts = 0;
   const reduced: string[] = [], rejected: unknown[] = [];
-  const chat = defineService({
+  const chat = createService({
     description: "Synthetic chat with one invalid provider report", audits: boundaryAudits,
     async summarizeAudit(entries: AsyncIterable<Entry>) {
       const native = await Array.fromAsync(entries);
@@ -148,7 +148,7 @@ test("live invalid chat usage preserves completed raw turns and blocks subsequen
       try { return await summarizeChatAudit((async function* () { yield* native; })()); }
       catch (cause) { rejected.push(cause); throw cause; }
     },
-    async createClient(audit: AuditCallback<Entry>): Promise<ChatModel & AsyncDisposable> {
+    async clientFactory(audit: AuditCallback<Entry>): Promise<ChatModel & AsyncDisposable> {
       return {
         async chat() {
           const turn = ++attempts, callId = `local-${turn}`;

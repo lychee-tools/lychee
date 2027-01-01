@@ -48,7 +48,7 @@ test("registration and maintenance reject invalid audit definitions synchronousl
   ];
   const recordDirectory = "/synthetic/audit-validation", instructions = "Test";
   for (const fields of invalid) {
-    const service = Object.defineProperties({ description: "Synthetic Service", async createClient() { factories++; return {}; } },
+    const service = Object.defineProperties({ description: "Synthetic Service", async clientFactory() { factories++; return {}; } },
       Object.getOwnPropertyDescriptors(fields));
     const services = { source: service } as never;
     const chatServices = { chat: service } as never;
@@ -74,10 +74,10 @@ test("Job validates by source on the persisted snapshot; caught rejections still
   const { directory: recordDirectory } = await temporaryHistory(t);
   const schema = structuredClone(meter.payloadSchema);
   const source = { description: "Test meter", audits: { measured: { ...meter, payloadSchema: schema }, marker, empty },
-    async createClient(audit: AuditCallback) { return { emit: audit }; } };
-  const quiet = { description: "No events", audits: {}, createClient: source.createClient };
+    async clientFactory(audit: AuditCallback) { return { emit: audit }; } };
+  const quiet = { description: "No events", audits: {}, clientFactory: source.clientFactory };
   const runner = createJobRunner({ recordDirectory, services: { source, quiet, other: {
-    description: "Other source", audits: { "only-other-source": marker }, createClient: source.createClient,
+    description: "Other source", audits: { "only-other-source": marker }, clientFactory: source.clientFactory,
   } } });
   // Mutate both the nested schema and the map after registration.
   (schema.definitions.details.properties.count as { minimum: number }).minimum = 100;
@@ -110,7 +110,7 @@ test("Conversation detaches a tool Service's payload before queueing and rejects
   const audits: AuditEvents = { measured: meter, marker };
   const meterService = {
     description: "Test meter", audits, operations: { read: operation("read", "Read meter", noArguments, { type: "boolean" }) },
-    async createClient(audit: AuditCallback) {
+    async clientFactory(audit: AuditCallback) {
       return { async read() {
         const entry = structuredClone(valid), ack = audit(entry);
         entry.payload.details.count = 0; entry.event = "swapped";
@@ -135,7 +135,7 @@ test("primary Chat rejects a protocol-valid request that violates its source dec
   const { recordDirectory } = await conversationFixture(t);
   const original = createChatService();
   let providerCalls = 0, rejected: unknown;
-  const chat = { ...original, async createClient(audit: AuditCallback<ChatAuditEntry>): Promise<ChatModel> {
+  const chat = { ...original, async clientFactory(audit: AuditCallback<ChatAuditEntry>): Promise<ChatModel> {
     return { async chat() {
       // The generic Chat envelope requires only callId for a request.
       const payload = { callId: "test", provider: privateValue };
@@ -159,7 +159,7 @@ test("primary Chat rejects a protocol-valid request that violates its source dec
 test("current Job and Conversation declarations gate rebuild, not raw replay or already published results", async t => {
   const model = modelFixture(t), f = await conversationFixture(t);
   const { recordDirectory } = f;
-  const meterService = { description: "Test meter", audits: { measured: meter }, async createClient(emit: AuditCallback) { return { emit }; } };
+  const meterService = { description: "Test meter", audits: { measured: meter }, async clientFactory(emit: AuditCallback) { return { emit }; } };
   const jobs = createJobRunner({ recordDirectory, services: { meter: meterService } });
   const job = await jobs.run({ jobId: "meter", async execute({ meter }) { await meter.emit(valid); } });
   const handle = await f.runner.createConversation();

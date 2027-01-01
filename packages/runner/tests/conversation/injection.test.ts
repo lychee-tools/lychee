@@ -22,8 +22,8 @@ async function terminal(handle: { subscribeRecords(input: { signal: AbortSignal 
 
 test("Conversation captures independent definitions; client receiver, disposal and dynamic summary sources", async t => {
   const model = modelFixture(t), f = await conversationFixture(t), observed: string[] = [];
-  const sharedClient = { inspect() { assert.equal(this, sharedClient); return 7; }, async [Symbol.asyncDispose]() { observed.push("dispose"); } };
-  const first = { description: "Synthetic scoped test service.", audits: { "fixture.seen": event("Observed the first client binding.", auditPayload({ count: numberSchema }, ["count"])) }, operations: { inspect: operation("read", "Inspect", noArguments, { type: "number" }) }, async createClient(this: void, audit: Parameters<NonNullable<ServiceDefinitions[string]>["createClient"]>[0]) {
+  const sharedClient = { async inspect() { assert.equal(this, sharedClient); return 7; }, async [Symbol.asyncDispose]() { observed.push("dispose"); } };
+  const first = { description: "Synthetic scoped test service.", audits: { "fixture.seen": event("Observed the first client binding.", auditPayload({ count: numberSchema }, ["count"])) }, operations: { inspect: operation("read", "Inspect", noArguments, { type: "number" }) }, async clientFactory(this: void, audit: Parameters<NonNullable<ServiceDefinitions[string]>["clientFactory"]>[0]) {
     assert.equal(this, undefined); observed.push("first");
     await audit({ event: "fixture.seen", payload: { count: 7 } }); return sharedClient;
   } };
@@ -35,10 +35,10 @@ test("Conversation captures independent definitions; client receiver, disposal a
     return null;
   } };
   const services = { chat: createChatService(), first, "counter \u{1F9EE}": { description: "Synthetic scoped test service.",
-    async createClient() { observed.push("second"); return sharedClient; }, ...reduce,
-  }, number: { description: "Synthetic scoped test service.", audits: {}, async createClient() { return sharedClient; }, async summarizeAudit() { return 7; } } } satisfies ServiceDefinitions;
+    async clientFactory() { observed.push("second"); return { async [Symbol.asyncDispose]() { observed.push("dispose second"); } }; }, ...reduce,
+  }, number: { description: "Synthetic scoped test service.", audits: {}, async clientFactory() { return {}; }, async summarizeAudit() { return 7; } } } satisfies ServiceDefinitions;
   const runner = createConversationRunner({ ...injectedOptions(f.options), services });
-  first.createClient = async () => assert.fail("Late factory replacement must not be used");
+  first.clientFactory = async () => assert.fail("Late factory replacement must not be used");
   const handle = await runner.createConversation();
   assert.deepEqual(observed, []);
   model.reply = () => model.calls.length === 1 ? requestRead("inspect", "first.inspect") : answer();
@@ -58,7 +58,7 @@ test("Conversation captures independent definitions; client receiver, disposal a
   const before = await readOnly.listRunResults();
   assert.equal(summaries, 1, "reading and subscribing do not rerun summarizers");
   const stats = { chat: stage2Services.chat, first: { audits: first.audits }, "counter \u{1F9EE}": reduce, number: services.number };
-  Object.defineProperty(stats.number, "createClient", { get() { assert.fail("rebuild inspected the factory"); } });
+  Object.defineProperty(stats.number, "clientFactory", { get() { assert.fail("rebuild inspected the factory"); } });
   const { chat, number } = stats;
   const incomplete = { chat, number, "counter \u{1F9EE}": reduce };
   await assert.rejects(rebuildConversationResults({ recordDirectory: root, services: incomplete }), { code: "INVALID_DATA" });
@@ -71,7 +71,7 @@ test("Conversation captures independent definitions; client receiver, disposal a
   assert.equal(results[0].summary["counter \u{1F9EE}"], null);
   assert.equal(results[0].summary.number, 7);
   assert.equal(summaries, 2);
-  assert.deepEqual(observed, ["first", "second", "dispose"]);
+  assert.deepEqual(observed, ["first", "second", "dispose", "dispose second"]);
 });
 
 test("Conversation tool scopes skip missing disposal and accept a non-enumerable symbol", async t => {
@@ -82,8 +82,8 @@ test("Conversation tool scopes skip missing disposal and accept a non-enumerable
   } });
   const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
     chat: createChatService(),
-    missing: { description: "Resource-free.", audits: {}, operations: { read: operation("read", "Read", noArguments, { type: "number" }) }, async createClient() { return { read() { return 1; } }; } },
-    nonenumerable: { description: "Non-enumerable disposer.", audits: {}, async createClient() { return nonenumerable; } },
+    missing: { description: "Resource-free.", audits: {}, operations: { read: operation("read", "Read", noArguments, { type: "number" }) }, async clientFactory() { return { async read() { return 1; } }; } },
+    nonenumerable: { description: "Non-enumerable disposer.", audits: {}, async clientFactory() { return nonenumerable; } },
   } });
   model.reply = () => model.calls.length === 1 ? requestRead("probe", "missing.read") : answer();
   const handle = await runner.createConversation();
@@ -99,7 +99,7 @@ for (const target of ["conversation file", "writer lock"] as const)
     t.after(() => resume.resolve());
     const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
       chat: createChatService(),
-      synthetic: { description: "Synthetic scoped test service.", audits: {}, operations: { query: operation("read", "Query", noArguments, { type: "boolean" }) }, async createClient() {
+      synthetic: { description: "Synthetic scoped test service.", audits: {}, operations: { query: operation("read", "Query", noArguments, { type: "boolean" }) }, async clientFactory() {
         entered.resolve(); await resume.promise;
         return { async query() { starts++; return true; }, async [Symbol.asyncDispose]() { done.resolve(); } };
       } },
@@ -128,7 +128,7 @@ test("a QuickJS deadline closes a nested client read still waiting for the real 
     if (args.length) void this.file.update(async () => { waiting.resolve(); await release.promise; }).catch(waiting.reject);
     return Reflect.apply(checkOwnership, this, args);
   });
-  const services = { chat: createChatService(), bridge: { description: "Synthetic Service", audits: {}, operations: { query: operation("read", "Read", noArguments, { type: "boolean" }) }, async createClient() {
+  const services = { chat: createChatService(), bridge: { description: "Synthetic Service", audits: {}, operations: { query: operation("read", "Read", noArguments, { type: "boolean" }) }, async clientFactory() {
     return { async query() { starts++; return true; }, async [Symbol.asyncDispose]() {} };
   } } };
   const runner = createConversationRunner({ ...injectedOptions(f.options), services });
@@ -166,10 +166,10 @@ test("stop during an admitted factory disposes the obtained client and never ope
   t.after(() => finish.resolve());
   const runner = createConversationRunner({ ...injectedOptions(f.options), services: {
     chat: createChatService(),
-    first: { description: "Synthetic scoped test service.", audits: {}, operations: { read: operation("read", "Read", noArguments, {}) }, async createClient() {
-      entered.resolve(); await finish.promise; return { read() { assert.fail("operation started after stop"); }, async [Symbol.asyncDispose]() { disposed++; } };
+    first: { description: "Synthetic scoped test service.", audits: {}, operations: { read: operation("read", "Read", noArguments, {}) }, async clientFactory() {
+      entered.resolve(); await finish.promise; return { async read() { assert.fail("operation started after stop"); }, async [Symbol.asyncDispose]() { disposed++; } };
     } },
-    second: { description: "Synthetic scoped test service.", audits: {}, async createClient() { return assert.fail("later factory opened after stop"); } },
+    second: { description: "Synthetic scoped test service.", audits: {}, async clientFactory() { return assert.fail("later factory opened after stop"); } },
   } });
   model.reply = () => requestRead("stop", "first.read");
   const handle = await runner.createConversation();

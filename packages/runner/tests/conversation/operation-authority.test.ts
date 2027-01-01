@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, realpath } from "node:fs/promises";
 import test from "node:test";
-import { defineService } from "@lychee-tools/contract";
+import { createService } from "@lychee-tools/contract";
 import { captureConversationConfig } from "../../conversation/config.ts";
 import type { ConversationRecord } from "../../index.ts";
 import type { ToolContext } from "../../conversation/tool-types.ts";
@@ -20,8 +20,8 @@ for (const mismatch of ["none", "callId", "turnSequence", "method", "parameters"
   test(`derived write verifies the live call and rejects mismatched ${mismatch}`, async t => {
     modelFixture(t);
     let creates = 0, effects = 0, disposals = 0;
-    const definition = defineService({ description: "Synthetic writer", audits: {}, operations: { save: write }, async createClient() {
-      creates++; const client = { save(input: typeof args) { assert.equal(this, client); assert.deepEqual(structuredClone(input), args); effects++; return true; }, async [Symbol.asyncDispose]() { disposals++; } };
+    const definition = createService({ description: "Synthetic writer", audits: {}, operations: { save: write }, async clientFactory() {
+      creates++; const client = { async save(input: typeof args) { assert.equal(this, client); assert.deepEqual(structuredClone(input), args); effects++; return true; }, async [Symbol.asyncDispose]() { disposals++; } };
       return client;
     } });
     const f = await conversationFixture(t, { ledgerFile: undefined });
@@ -71,13 +71,13 @@ for (const mismatch of ["none", "callId", "turnSequence", "method", "parameters"
 for (const which of ["wrong-binding", "wrong-fingerprint", "invalid-input", "method-throws"] as const)
   test(`a first ${which} attempt cannot be retried`, async () => {
     let effects = 0;
-    const client = { save(input: typeof args) { void input; effects++; throw new Error("Synthetic write failure"); }, async [Symbol.asyncDispose]() {} };
-    const definition = defineService({ description: "Synthetic writer", audits: {}, operations: { save: write }, async createClient() { return client; } });
+    const client = { async save(input: typeof args) { void input; effects++; throw new Error("Synthetic write failure"); }, async [Symbol.asyncDispose]() {} };
+    const definition = createService({ description: "Synthetic writer", audits: {}, operations: { save: write }, async clientFactory() { return client; } });
     const native = () => capturedFixtureTools({ palette: definition }).tools[0];
     const tool = native(), other = native(), binding = writeBindingFor(tool)!;
     const scope = new WriteInvocation(binding, args, () => {}, async () => {}, async () => {}), context = {} as ToolContext;
     scope.attach(context);
-    scope.addTargets("palette", new Map([["save", { owner: binding.owner, authority: binding.method.authority, method: methodValue(client, "save"), receiver: client }]]));
+    scope.addTargets("palette", new Map([["save", { owner: binding.owner, authority: binding.method.authority, receiver: client, method: client.save, invoke: methodValue(client, "save").bind(client) }]]));
     await assert.rejects(async () => (which === "wrong-binding" ? other : tool).execute(
       which === "wrong-fingerprint" ? { values: [2, 1] } : which === "invalid-input" ? { values: ["1", "2"] } : args, context),
       which === "method-throws" ? /Synthetic write failure/ : code("INVALID_ARGUMENT"));

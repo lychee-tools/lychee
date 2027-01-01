@@ -21,7 +21,7 @@ const heading = "Successful tool result type (the result field when status is co
 const params = parametersFixture(Type.Object({ value: Type.Union([Type.String(), Type.Null()]) }, { additionalProperties: false }));
 function sample(kind: "read" | "write", parameters: ParametersSchema = params) {
   return { description: "Synthetic sample", audits: {}, operations: { inspect: operation(kind, "Authored boolean outcome", parameters, { type: "boolean", description: "True means changed, false means unchanged." }) },
-    async createClient() { return { inspect() { return false; }, async [Symbol.asyncDispose]() {} }; } };
+    async clientFactory() { return { async inspect() { return false; }, async [Symbol.asyncDispose]() {} }; } };
 }
 
 test("composition retains strict TypeBox parameters and one native result hint across repeated capture", () => {
@@ -60,16 +60,16 @@ for (const kind of ["read", "write"] as const) test(`assembly applies business p
 
 test("generated write adapter validates raw results against full business constraints, with safe capture", async () => {
   let value: unknown = { code: "lower" }, traps = 0;
-  const receiver = { save() { return value; }, async [Symbol.asyncDispose]() {} };
+  const receiver = { async save() { return value; }, async [Symbol.asyncDispose]() {} };
   const writer = { description: "Synthetic writer", audits: {}, operations: { save: operation("write", "Save", noArguments,
     { type: "object", properties: { code: { type: "string", pattern: "^[A-Z]+$" } }, required: ["code"], additionalProperties: false }) },
-    async createClient() { return receiver; } };
+    async clientFactory() { return receiver; } };
   const [tool] = capturedFixtureTools({ writer }).tools, binding = writeBindingFor(tool)!;
   const invoke = async () => {
     const context = {} as import("../../conversation/tool-types.ts").ToolContext;
     const scope = new WriteInvocation(binding, {}, () => {}, async () => {}, async () => {});
     scope.attach(context);
-    scope.addTargets("writer", new Map([["save", { owner: binding.owner, authority: binding.method.authority, receiver, method: methodValue(receiver, "save") }]]));
+    scope.addTargets("writer", new Map([["save", { owner: binding.owner, authority: binding.method.authority, receiver, method: receiver.save, invoke: methodValue(receiver, "save").bind(receiver) }]]));
     try { return await tool.execute({}, context); } finally { scope.close(); }
   };
   await assert.rejects(invoke, code("INVALID_ARGUMENT"));

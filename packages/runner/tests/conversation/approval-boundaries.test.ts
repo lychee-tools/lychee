@@ -22,7 +22,7 @@ import { operation } from "./operation-fixtures.ts";
 function writer(onCreate: () => void = () => {}) {
   return { configureServices: () => ({ storage: {
     description: "Synthetic writer", audits: {}, operations: { applyChanges: operation("write", "Synthetic", noArguments, { type: "boolean" }) },
-    async createClient() { onCreate(); return { applyChanges() { return false; }, async [Symbol.asyncDispose]() {} }; },
+    async clientFactory() { onCreate(); return { async applyChanges() { return false; }, async [Symbol.asyncDispose]() {} }; },
   } }) };
 }
 const approval = { callIds: ["native"], decision: "approve" as const };

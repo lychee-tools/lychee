@@ -37,16 +37,16 @@ async function setup(t: Parameters<typeof conversationFixture>[0], onBind?: () =
 }
 test("different resources, parameters and result types share approval; failure skips only that proposal's untouched members", async t => {
   const model = modelFixture(t), order: string[] = []; let binds = 0;
-  const labels = { value: "before", rename(args: { label: string }) { assert.equal(this, labels); order.push(args.label); this.value = args.label; return this.value; } };
-  const totals = { fail(args: { count: number }) { assert.equal(this, totals); order.push(`failed:${args.count}`); throw new TypeError("Synthetic business failure"); },
-    report(args: { count: number }) { assert.equal(this, totals); order.push(`count:${args.count}`); return { count: args.count }; } };
+  const labels = { value: "before", async rename(args: { label: string }) { assert.equal(this, labels); order.push(args.label); this.value = args.label; return this.value; } };
+  const totals = { async fail(args: { count: number }) { assert.equal(this, totals); order.push(`failed:${args.count}`); throw new TypeError("Synthetic business failure"); },
+    async report(args: { count: number }) { assert.equal(this, totals); order.push(`count:${args.count}`); return { count: args.count }; } };
   const label = parametersFixture({ type: "object", properties: { label: { type: "string" } }, required: ["label"], additionalProperties: false });
   const count = parametersFixture({ type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false });
   const services = {
     labelsAlias: { description: "Synthetic label", audits: {}, operations: { rename: operation("write", "Rename", label, { type: "string" }) },
-      async createClient() { return { rename(input: {label: string}) { binds++; return labels.rename(input); }, async [Symbol.asyncDispose]() {} }; } },
+      async clientFactory() { return { async rename(input: {label: string}) { binds++; return labels.rename(input); }, async [Symbol.asyncDispose]() {} }; } },
     totalsAlias: { description: "Synthetic totals", audits: {}, operations: { fail: operation("write", "Fail", count, { type: "number" }), report: operation("write", "Report", count, { type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false }) },
-      async createClient() { return { fail(input: {count: number}) { binds++; return totals.fail(input); }, report(input: {count: number}) { binds++; return totals.report(input); }, async [Symbol.asyncDispose]() {} }; } },
+      async clientFactory() { return { async fail(input: {count: number}) { binds++; return totals.fail(input); }, async report(input: {count: number}) { binds++; return totals.report(input); }, async [Symbol.asyncDispose]() {} }; } },
   };
   const f = await conversationFixture(t, { ledgerFile: undefined, configureServices: () => services,
     fixtureOperations: [{ name: "read", description: "Synthetic", parameters: noArguments,

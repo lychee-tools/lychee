@@ -13,7 +13,7 @@ import { type ToolContext, answer, conversationFixture, conversationRows, create
 test("title/code admission, unchanged model-call count and code-only SDK execution retain original titles everywhere", async t => {
   const model = modelFixture(t);
   const data = { description: "Synthetic read Service", audits: {}, operations: { read: operation("read", "Read", { type: "object" }, {}) },
-    async createClient() { return { read: () => null }; } };
+    async clientFactory() { return { read: async () => null }; } };
   const { tools: [tool] } = capturedFixtureTools({ data });
   const f = await conversationFixture(t, { configureServices: () => ({ data }) });
   const titles = ["", " \n ", "R", "R".repeat(100), "Review todo items", "  Review\nraw records 😀e\u0301𠮷  ", "throw new Error('TITLE_MUST_NOT_EXECUTE');"];

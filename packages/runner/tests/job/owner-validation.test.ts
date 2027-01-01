@@ -25,7 +25,7 @@ test("audit readers accept JSON facts without a Service registration or business
   const llm = { description: "Synthetic scoped test service.", audits: {
     "storage.afterTransaction": event("Recorded a synthetic fact with a reused event name.",
       auditPayload({ callId: text, unexpected: auditPayload({ zero: number }, ["zero"]) }, ["callId", "unexpected"])),
-  }, async createClient(audit: import("@lychee-tools/contract").AuditCallback) {
+  }, async clientFactory(audit: import("@lychee-tools/contract").AuditCallback) {
     return { async emit() { await audit({ event: "storage.afterTransaction", payload }); }, async [Symbol.asyncDispose]() {} };
   } };
   const runner = createJobRunner({ recordDirectory, services: { llm } });

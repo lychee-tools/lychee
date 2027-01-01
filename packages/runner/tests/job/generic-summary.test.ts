@@ -9,8 +9,8 @@ import type { AuditEntry, JsonValue, SummarizeAudit } from "@lychee-tools/contra
 import { fixture, code, rawRecords, saveRun } from "../fixtures.ts";
 import { summaryLimits } from "../../result-summary.ts";
 import { io } from "../../store/files.ts";
-const createClient = async () => ({ async [Symbol.asyncDispose]() {} });
-const service = <T extends JsonValue>(summarizeAudit: SummarizeAudit<T>) => ({ description: "Synthetic scoped test service.", audits: {}, createClient, summarizeAudit });
+const clientFactory = async () => ({ async [Symbol.asyncDispose]() {} });
+const service = <T extends JsonValue>(summarizeAudit: SummarizeAudit<T>) => ({ description: "Synthetic scoped test service.", audits: {}, clientFactory, summarizeAudit });
 const opaque = { description: "Disposed the synthetic client." };
 const markerAudits = { marker: event("Marked a test run.", auditPayload({ id: { type: "string" } }, ["id"])) };
 const runJob = { jobId: "generic", async execute() {} };
@@ -20,7 +20,7 @@ test("owner-filtered frozen narrow stream includes dispose audit, arbitrary name
   const f = await fixture(t); let called = 0;
   const original = JSON.parse('{"__proto__":{"polluted":true},"type":"business","nested":{"count":0},"constructor":{"failure":false}}'); original.nested.count = -0;
   const definitions = {
-    "custom.model": { description: "Synthetic scoped test service.", audits: { "opaque.closed": event("Closed the client.", auditPayload({ nested: { type: "array", items: number } }, ["nested"])) }, createClient: async (audit: import("@lychee-tools/contract").AuditCallback) => ({ async [Symbol.asyncDispose]() { await audit({ event: "opaque.closed", payload: { nested: [-0] } }); } }),
+    "custom.model": { description: "Synthetic scoped test service.", audits: { "opaque.closed": event("Closed the client.", auditPayload({ nested: { type: "array", items: number } }, ["nested"])) }, clientFactory: async (audit: import("@lychee-tools/contract").AuditCallback) => ({ async [Symbol.asyncDispose]() { await audit({ event: "opaque.closed", payload: { nested: [-0] } }); } }),
       async summarizeAudit(this: void, records: AsyncIterable<AuditEntry>) {
         called++; assert.equal(this, undefined); assert.equal(arguments.length, 1);
         const seen = await Array.fromAsync(records); assert.equal(seen.length, 1);
@@ -30,7 +30,7 @@ test("owner-filtered frozen narrow stream includes dispose audit, arbitrary name
       } },
     empty: service(async records => { assert.deepEqual(await Array.fromAsync(records), []); return { zero: 0 }; }),
     nullable: service(async () => null),
-    noStatistics: { description: "Synthetic scoped test service.", audits: {}, createClient },
+    noStatistics: { description: "Synthetic scoped test service.", audits: {}, clientFactory },
   };
   const runner = createJobRunner({ recordDirectory: f.directory, services: definitions });
   const run = await runner.run(runJob);
@@ -42,7 +42,7 @@ test("owner-filtered frozen narrow stream includes dispose audit, arbitrary name
   assert.equal(JSON.parse(raw.toString().trim().split("\n").at(-1)!).type, "job.end");
   let factoryReads = 0;
   const maintenance = { ...definitions, "custom.model": { audits: definitions["custom.model"].audits, summarizeAudit: definitions["custom.model"].summarizeAudit,
-    get createClient(): never { factoryReads++; throw new Error("must not inspect createClient"); } } };
+    get clientFactory(): never { factoryReads++; throw new Error("must not inspect clientFactory"); } } };
   original.nested.count = -0;
   await rebuildJobResults({ recordDirectory: f.directory, services: maintenance });
   assert.equal(factoryReads, 0); assert.deepEqual(await runner.getRunResult(run.runId), run); assert.deepEqual(await readFile(pathOf(f.directory, run.runId)), raw);
@@ -60,7 +60,7 @@ test("all legal JSON scalar/array statistic values survive under their service k
 
 for (const mode of ["empty", "early", "throw", "open-iterator", "break", "repeat"] as const) test(`statistics ${mode}: finite readers and cleanup, original terminal retained`, async t => {
   const f = await fixture(t); let retained: AsyncIterable<AuditEntry> | undefined, iterator: AsyncIterator<AuditEntry> | undefined;
-  const runner = createJobRunner({ recordDirectory: f.directory, services: { custom: { description: "Synthetic scoped test service.", audits: { opaque }, createClient: async audit => ({ async [Symbol.asyncDispose]() { await audit({ event: "opaque" }); } }),
+  const runner = createJobRunner({ recordDirectory: f.directory, services: { custom: { description: "Synthetic scoped test service.", audits: { opaque }, clientFactory: async audit => ({ async [Symbol.asyncDispose]() { await audit({ event: "opaque" }); } }),
     async summarizeAudit(records: AsyncIterable<AuditEntry>) {
       retained = records;
       if (mode === "early" || mode === "break") for await (const fact of records) { assert.equal(fact.event, "opaque"); break; }

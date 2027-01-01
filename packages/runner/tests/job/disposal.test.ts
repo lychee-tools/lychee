@@ -3,6 +3,7 @@ import test from "node:test";
 import { createStore } from "../fixtures/storage.ts";
 import { createMessageBus } from "../fixtures/messages.ts";
 import { createJobRunner, RunnerError } from "../../index.ts";
+import { createAuditScope, createClient } from "@lychee-tools/contract";
 import { disposeServices } from "../../services.ts";
 import { fixture, job, audits, request, runRecords } from "../fixtures.ts";
 import { llmClient, gmailClient, storageClient } from "../fixtures/services.ts";
@@ -21,11 +22,20 @@ test("resource-free client fixtures also register before a method requests dispo
 });
 test("disposal invokes independent roots once, tries sync/async failures and waits every result", async () => {
   const gate = Promise.withResolvers<void>(); let calls = 0, last = false;
-  const alias = { async [Symbol.asyncDispose]() { calls++; await gate.promise; } };
-  const closing = disposeServices([alias, { [Symbol.asyncDispose]() { throw new Error("sync"); } }, alias,
-    { async [Symbol.asyncDispose]() { throw new Error("async"); } }, { async [Symbol.asyncDispose]() { last = true; } }]);
+  await using scope = createAuditScope({ record: async () => {} });
+  const client = (source: string, dispose: () => Promise<void>) => createClient({ scope, source, service: {
+    description: "Managed disposal fixture", audits: {}, async clientFactory() { return { [Symbol.asyncDispose]: dispose }; },
+  } });
+  const alias = await client("alias", async () => { calls++; await gate.promise; });
+  const sync = await client("sync", () => { throw new Error("sync"); });
+  const asyncFailure = await client("async", async () => { throw new Error("async"); });
+  const tail = await client("tail", async () => { last = true; });
+  let finished = false;
+  const closing = disposeServices([alias, sync, alias, asyncFailure, tail]).finally(() => { finished = true; });
   const rejected = assert.rejects(closing, error => error instanceof AggregateError && error.errors.length === 2);
-  assert.equal(calls, 1); assert.equal(last, true); gate.resolve(); await rejected;
+  await Promise.resolve();
+  assert.equal(calls, 1); assert.equal(last, true); assert.equal(finished, false);
+  gate.resolve(); await rejected;
 });
 test("partial Job client construction waits disposal and preserves creation plus cleanup failures", async t => {
   const f = await fixture(t), gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(); let disposed = 0;

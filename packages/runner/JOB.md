@@ -26,7 +26,7 @@ The [counter invocation](https://github.com/lychee-tools/lychee/blob/main/exampl
 
 ### Public API
 
-Import from the [Runner public entry](README.md#public-api).
+Import from the [Runner public entry](README.md#public-api). The signature below omits the registry type check: client methods, including those in directly registered structural Services, must return a native `Promise` as specified by the [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used).
 
 ```ts
 export declare function createJobRunner<const TServices extends ServiceDefinitions>(

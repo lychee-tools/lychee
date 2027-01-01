@@ -244,7 +244,7 @@ Before appending, writers must run new records through the same state machine an
 
 ## Service audit envelope
 
-`service.audit` uses the same envelope in both file types: `service` (any well-formed string, including the empty string for Jobs), a nonblank `event`, and an optional safe JSON object `payload`. The `service` is the source name bound at registration, which also serves as a key in the result's `summary`. The envelope does not prescribe the order of each Service's stages. Generic readers and subscriptions validate the stored envelope and protocol relationships without a Service registry. Runner's [writer-side declaration validation](README.md#service-registration-and-audit-sources) is an additional check, not a change to the wire envelope. A missing stage means missing evidence. A missing follow-up audit record does not establish that an external operation did not occur.
+`service.audit` uses the same envelope in both file types: `service` (any well-formed string, including the empty string for Jobs), a nonblank `event`, and an optional safe JSON object `payload`. The `service` is the source name bound at registration; see [Contents of summary](#contents-of-summary) for which sources appear in results. The envelope does not prescribe the order of each Service's stages. Generic readers and subscriptions validate the stored envelope and protocol relationships without a Service registry. Runner's [writer-side declaration validation](README.md#service-registration-and-audit-sources) is an additional check, not a change to the wire envelope. A missing stage means missing evidence. A missing follow-up audit record does not establish that an external operation did not occur.
 
 ### callId rules
 
@@ -264,7 +264,7 @@ Entries whose `service` is the [primary model's registration key](README.md#serv
 | `chat.response`, with `status` of `completed` or `cancelled` | `callId`, `status`, without `error` |
 | `chat.response`, with `status` of `failed`, `refused`, or `incomplete` | `callId`, `status`, `error` (a closed object with nonblank strings `code` and `message`) |
 
-`chat` events must contain `payload`. The `chat` source may use only the events in the table. The table defines the minimum payload protocol for storage; readers must preserve extra payload fields as written. Their meaning is defined by the registered Service. Assistant text, reasoning, and tool proposals are stored as separate projection records in native response order. A rejected or invalid response does not produce projection records for its batch. Audit records do not constitute tool approval.
+`chat` events must contain `payload`. The `chat` source may use only the events in the table. The table defines the minimum payload protocol for storage. See the [Chat audit contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-audit) for the live Service protocol. Readers must preserve extra payload fields as written. Their meaning is defined by the registered Service. Assistant text, reasoning, and tool proposals are stored as separate projection records in native response order. A rejected or invalid response does not produce projection records for its batch. Audit records do not constitute tool approval.
 
 ## Result files
 

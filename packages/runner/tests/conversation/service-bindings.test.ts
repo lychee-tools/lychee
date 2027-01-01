@@ -1,7 +1,7 @@
 /** Operations require live, identity-bound invocation authority, never names or replayed decisions. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defineService, type JsonValue } from "@lychee-tools/contract";
+import { createService, type JsonValue } from "@lychee-tools/contract";
 import type { ToolContext } from "../../conversation/tool-types.ts";
 import { WriteInvocation, writeBindingFor, methodValue } from "../../conversation/write-binding.ts";
 import { code } from "../fixtures.ts";
@@ -18,10 +18,10 @@ const toolCall = (callId: string, name: string, input: Record<string, JsonValue>
 for (const decision of ["approve", "reject", "stop"] as const) test(`generic external operation binds only after live ${decision} admission; receiver and cleanup`, async t => {
   const model = modelFixture(t);
   let creates = 0, calls = 0, disposals = 0;
-  const definition = defineService({ description: "Synthetic palette.", audits: {}, operations: { appendSwatches: save }, async createClient() {
+  const definition = createService({ description: "Synthetic palette.", audits: {}, operations: { appendSwatches: save }, async clientFactory() {
     creates++;
     const receiver = {
-      appendSwatches(input: { label: string; values: number[] }) {
+      async appendSwatches(input: { label: string; values: number[] }) {
         assert.equal(this, receiver);
         assert.deepEqual(structuredClone(input), args);
         assert.ok(Object.isFrozen(input) && Object.isFrozen(input.values));
@@ -46,27 +46,28 @@ for (const decision of ["approve", "reject", "stop"] as const) test(`generic ext
 
 for (const order of ["writer-first", "reader-first"] as const) test(`raw write/read alias is rejected across sources in ${order} order`, async t => {
   const model = modelFixture(t);
-  let entered = 0, disposed = 0;
-  const shared = (input: object) => { void input; return ++entered; };
-  const make = async () => ({ read: shared, save: shared, async [Symbol.asyncDispose]() { disposed++; } });
-  const writer = defineService({ description: "Writer", audits: {}, operations: { save: { ...read, kind: "write" as const } }, createClient: make });
-  const reader = defineService({ description: "Reader", audits: {}, operations: { read }, createClient: make });
+  let entered = 0, disposed = 0, acquisitions = 0;
+  const shared = async (input: object) => { void input; return ++entered; };
+  const make = async () => { acquisitions++; return { read: shared, save: shared, async [Symbol.asyncDispose]() { disposed++; } }; };
+  const writer = createService({ description: "Writer", audits: {}, operations: { save: { ...read, kind: "write" as const } }, clientFactory: make });
+  const reader = createService({ description: "Reader", audits: {}, operations: { read }, clientFactory: make });
   const services = order === "writer-first" ? { writer, reader } : { reader, writer };
   const f = await conversationFixture(t, { configureServices: () => services });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("read", "run_code", { title: "Synthetic read", code: "return await reader.read({});" })] } : answer();
   const { runId } = await send(f.runner, { text: "Try alias" });
   const view = await until(f.runner, runId, v => v.status === "idle");
   assert.equal(entered, 0);
-  assert.equal(disposed, 2);
-  assert.equal(view.messages.filter(isToolResult)[0].status, "failed");
+  assert.equal(acquisitions, 2); assert.equal(disposed, 2);
+  const result = view.messages.filter(isToolResult)[0];
+  assert.equal(result.status, "failed"); assert.equal((result.result as { code: string }).code, "MODEL_FAILED");
 });
 
 test("CodeMode exposes neither writes nor undeclared methods", async t => {
   const model = modelFixture(t);
   let writes = 0, reads = 0;
-  const definition = defineService({ description: "Palette", audits: {}, operations: { inspect: read, save }, async createClient() {
-    return { inspect(input: object) { void input; return ++reads; }, save(input: typeof args) { void input; writes++; return { caption: "x", count: 1 }; },
-      spare() { throw new Error("must not run"); }, async [Symbol.asyncDispose]() {} };
+  const definition = createService({ description: "Palette", audits: {}, operations: { inspect: read, save }, async clientFactory() {
+    return { async inspect(input: object) { void input; return ++reads; }, async save(input: typeof args) { void input; writes++; return { caption: "x", count: 1 }; },
+      async spare() { throw new Error("must not run"); }, async [Symbol.asyncDispose]() {} };
   } });
   const f = await conversationFixture(t, { configureServices: () => ({ palette: definition }) });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("query", "run_code", {
@@ -81,19 +82,19 @@ test("CodeMode exposes neither writes nor undeclared methods", async t => {
 for (const attack of ["no-approval", "wrong-operation", "wrong-owner", "wrong-adapter", "replacement", "replace-during-owner-check", "second", "closed"] as const)
   test(`managed write rejects ${attack} without another attempt`, async () => {
     let executions = 0;
-    const receiver = { save(input: typeof args) { void input; assert.equal(this, receiver); executions++; return { caption: "ok", count: 1 }; }, async [Symbol.asyncDispose]() {} };
-    const definition = defineService({ description: "Writer", audits: {}, operations: { save }, async createClient() { return receiver; } });
+    const receiver = { async save(input: typeof args) { void input; assert.equal(this, receiver); executions++; return { caption: "ok", count: 1 }; }, async [Symbol.asyncDispose]() {} };
+    const definition = createService({ description: "Writer", audits: {}, operations: { save }, async clientFactory() { return receiver; } });
     const native = () => capturedFixtureTools({ palette: definition }).tools[0];
     const tool = native(), otherTool = native();
     const binding = writeBindingFor(tool)!, other = writeBindingFor(otherTool)!;
     assert.equal(binding.name, other.name); assert.notEqual(binding.owner, other.owner);
     const method = methodValue(receiver, "save"), ctx = {} as ToolContext;
     const scope = new WriteInvocation(attack === "no-approval" ? undefined : binding, args, () => {}, async () => {
-      if (attack === "replace-during-owner-check") receiver.save = () => { executions++; return { caption: "replacement", count: 1 }; };
+      if (attack === "replace-during-owner-check") receiver.save = async () => { executions++; return { caption: "replacement", count: 1 }; };
     }, async () => {});
     scope.attach(ctx);
     scope.addTargets("palette", new Map([["save", { owner: attack === "wrong-owner" ? other.owner : binding.owner,
-      authority: attack === "wrong-operation" ? { ...save } : binding.method.authority, method, receiver }]]));
+      authority: attack === "wrong-operation" ? { ...save } : binding.method.authority, receiver, method, invoke: method.bind(receiver) }]]));
     if (attack === "second") assert.equal((await tool.execute(args, ctx)).status, "completed");
     if (attack === "closed") scope.close();
     await assert.rejects(async () => (attack === "wrong-adapter" ? otherTool : tool).execute(attack === "replacement" ? { ...args, label: "other" } : args, ctx),
@@ -112,7 +113,7 @@ for (const form of ["missing", "inherited", "getter", "proxy"] as const) test(`r
     if (form === "inherited") Object.setPrototypeOf(client, { save: trap });
     return client;
   };
-  const f = await conversationFixture(t, { configureServices: () => ({ palette: { description: "Malformed synthetic client", audits: {}, createClient: factory, operations: { save } } }) });
+  const f = await conversationFixture(t, { configureServices: () => ({ palette: { description: "Malformed synthetic client", audits: {}, clientFactory: factory, operations: { save } } }) });
   model.reply = () => model.calls.length === 1 ? { status: "completed", output: [toolCall("native", "palette_save", args)] } : answer();
   const { runId } = await send(f.runner, { text: "Try malformed client" });
   await until(f.runner, runId, v => !!v.pendingApprovals?.length);

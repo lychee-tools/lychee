@@ -13,7 +13,7 @@ test("factory receives only an identity-bound audit function; execute gets the f
     "factory.created": event("Created a synthetic client.", auditPayload({ creates: number }, ["creates"])),
     "factory.observation": event("Recorded synthetic identity-like fields.",
       auditPayload({ runId: text, sequence: number, type: text, nested: auditPayload({ zero: number }, ["zero"]) }, ["runId", "sequence", "type", "nested"])),
-  }, async createClient(this: void, audit) {
+  }, async clientFactory(this: void, audit) {
     assert.equal(this, undefined); assert.equal(arguments.length, 1); creates++; audits.push(audit);
     assert.equal(typeof audit, "function"); assert.deepEqual(Object.keys(audit), []);
     for (const key of ["info", "warning", "error", "audit"]) assert.equal(key in audit, false);
@@ -30,7 +30,7 @@ test("factory receives only an identity-bound audit function; execute gets the f
       if (i) {
         assert.notEqual(logger, business[i - 1]); assert.notEqual(audits[i], audits[i - 1]);
         await assert.rejects(business[i - 1].warning("old handle"), code("CONTEXT_CLOSED", true));
-        await assert.rejects(audits[i - 1]({ event: "old.audit" }), code("CONTEXT_CLOSED", true));
+        await assert.rejects(audits[i - 1]({ event: "old.audit" }), /closed/i);
       }
       business.push(logger);
       const { info } = logger; await info.call({ runId: "forged" }, "bound to this run", { i });
@@ -47,7 +47,7 @@ test("factory receives only an identity-bound audit function; execute gets the f
     await assert.rejects(business[i].error("late"), error => {
       code("CONTEXT_CLOSED", true)(error); assert.ok(error && typeof error === "object" && "runId" in error); assert.equal(error.runId, result.runId); return true;
     });
-    await assert.rejects(audits[i]({ event: "late.audit" }), code("CONTEXT_CLOSED", true));
+    await assert.rejects(audits[i]({ event: "late.audit" }), /closed/i);
     assert.deepEqual(await runner.getRunResult(result.runId), result);
   }
   assert.equal(creates, 2); assert.equal(calls, 2);
@@ -58,7 +58,7 @@ for (const fails of [false, true]) test(`a disposable service named log cannot r
   const runner = createJobRunner({ recordDirectory: f.directory, services: { log: { description: "Synthetic scoped test service.", audits: {
     "custom.response": event("Echoed a synthetic key.", auditPayload({ key: text }, ["key"])),
     "custom.closed": event("Closed the client.", auditPayload({ zero: number }, ["zero"])),
-  }, async createClient(audit) {
+  }, async clientFactory(audit) {
     retained = audit;
     const client = {
       async info(input: { key: string }): Promise<string> {
@@ -89,5 +89,5 @@ for (const fails of [false, true]) test(`a disposable service named log cannot r
   assert.ok(rows.some(row => row.type === "service.audit" && row.event === "custom.closed"));
   if (fails) assert.match(JSON.stringify(rows), /ORIGINAL_JOB_FAILURE/);
   assert.equal(rows.at(-1)?.type, "job.end"); assert.deepEqual(await runner.getRunResult(result.runId), result);
-  await assert.rejects(retained({ event: "after disposal" }), code("CONTEXT_CLOSED", true));
+  await assert.rejects(retained({ event: "after disposal" }), /closed/i);
 });

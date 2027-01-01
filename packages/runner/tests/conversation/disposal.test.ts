@@ -39,6 +39,6 @@ test("main-model disposal failure while parking closes the pending proposal with
 });
 test("an async-dispose symbol cannot be registered as a Service operation", () => {
   const service = { description: "Lifecycle only", audits: {}, operations: { [Symbol.asyncDispose]: { kind: "read" as const, description: "Invalid lifecycle operation", inputSchema: noArguments, outputSchema: {} } },
-    async createClient() { return { async [Symbol.asyncDispose]() { assert.fail("model invoked dispose"); } }; } };
+    async clientFactory() { return { async [Symbol.asyncDispose]() { assert.fail("model invoked dispose"); } }; } };
   assert.throws(() => capturedFixtureTools({ lifecycle: service }));
 });

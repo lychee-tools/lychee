@@ -6,6 +6,7 @@ import type { DerivedTool, ToolContext } from "../../conversation/tool-types.ts"
 import { captureOperationRegistry } from "../../conversation/operations.ts";
 import { createReadTools } from "../../conversation/codemode/tool.ts";
 import { createScopedClientMethod } from "../../conversation/client-method.ts";
+import { captureOperationResult } from "../../conversation/operation-result.ts";
 import { methodValue } from "../../conversation/write-binding.ts";
 import { assembleServiceTools } from "../../conversation/service-tools.ts";
 import { captureTools } from "../../conversation/tools.ts";
@@ -28,7 +29,7 @@ export function sandboxTool(services: ServiceDefinitions = {}): DerivedTool {
 export function scopedFixtureClients(clients: Record<string, object>): ToolContext["clients"] {
   return Object.fromEntries(Object.entries(clients).map(([name, client]) => [name, Object.fromEntries(Object.keys(client).map(key => {
     const fn = methodValue(client, key);
-    return [key, createScopedClientMethod((...args) => Reflect.apply(fn, client, args), (invoke, admit) => { admit?.(); return invoke(); })];
+    return [key, createScopedClientMethod((...args) => captureOperationResult(Reflect.apply(fn, client, args)), (invoke, admit) => { admit?.(); return invoke(); })];
   }))])) as ToolContext["clients"];
 }
 

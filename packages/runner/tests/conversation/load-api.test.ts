@@ -24,7 +24,7 @@ function service() {
       $defs: { value: { type: "string", description: "AUTHORED_RESULT_FIELD", pattern: "^result" } } }),
     ready: operation("read", "Read synthetic readiness", noArguments, { type: "integer" }),
     save: operation("write", "Synthetic native writer", noArguments, { type: "boolean" }),
-  }, async createClient() { assert.fail("Documentation must never open the Service"); } };
+  }, async clientFactory() { assert.fail("Documentation must never open the Service"); } };
 }
 function assemble(recordsAlias = service()) {
   const { tools, declarations } = capturedFixtureTools({ recordsAlias });
@@ -102,7 +102,7 @@ test("execution before load and restart use the fixed inventory; documentation i
   let executions = 0, creates = 0;
   const ready = service().operations.ready;
   const recordsAlias = { description: "Synthetic records", audits: {}, operations: { ready },
-    async createClient() { creates++; return { ready() { executions++; return 7; }, async [Symbol.asyncDispose]() {} }; } };
+    async clientFactory() { creates++; return { async ready() { executions++; return 7; }, async [Symbol.asyncDispose]() {} }; } };
   const f = await conversationFixture(t, { configureServices: () => ({ recordsAlias }) });
   model.reply = () => {
     const turn = model.calls.length;

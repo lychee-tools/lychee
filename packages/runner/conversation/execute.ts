@@ -1,12 +1,12 @@
 /** One claimed input's model/tool loop and durable stop/failure boundary. */
 import { isPromise } from "node:util/types";
-import type { ChatModel, AuditEntry, JsonValue } from "@lychee-tools/contract";
+import { createAuditScope, type AuditScope, type AuditEntry, type JsonValue, type ChatModel } from "@lychee-tools/contract";
 const CHAT_SOURCE = "chat";
 import { projectChatOutput } from "./chat-projection.ts";
 import { captureAuditEntry } from "../audit.ts";
 import type { ConversationErrorCode, ConversationToolResult } from "./contracts.ts";
 import { captureToolResult, freezeJson } from "./tools.ts";
-import { publicToolFailure } from "./failure.ts";
+import { captureServiceFailure, conversationDiagnostic, publicToolFailure } from "./failure.ts";
 import type { DerivedTool } from "./tool-types.ts";
 import type { ConversationConfig } from "./config.ts";
 import { conversationJson } from "./json.ts";
@@ -15,16 +15,16 @@ import { conversationFailureMessages as notices, sameConversationJson, type Conv
 import { methodValue } from "./write-binding.ts";
 import { bindConversationServices } from "./services.ts";
 import { sameCallIds } from "./decision.ts";
-import { diagnostic } from "../diagnostic.ts";
 import { error, RunnerError } from "../errors.ts";
 import { argument, captureJsonObjectPayload, nonempty } from "../value.ts";
-import { captureAsyncDisposable } from "../services.ts";
+import { acquireService, disposeServices } from "../services.ts";
 
 type TurnEndReason = { kind: "stopped" } | { kind: "failed"; code: ConversationErrorCode };
 /** Live identity only: never serialized, reconstructed from savedDecision, or reused after completion. */
 export type ToolExecutionScope = Readonly<{ callId: string; tool: DerivedTool; arguments: { [key: string]: JsonValue } }>;
 export class ConversationExecution {
   readonly controller = new AbortController();
+  readonly auditScope: AuditScope;
   readonly file: ConversationFile;
   readonly config: ConversationConfig;
   readonly turnSequence: number;
@@ -34,6 +34,8 @@ export class ConversationExecution {
   private readonly attempts = new Set<string>();
   constructor(file: ConversationFile, config: ConversationConfig) {
     this.file = file; this.config = config; this.turnSequence = file.state.active!.turnSequence;
+    this.auditScope = createAuditScope({ record: (source, entry) => this.audit(source, entry) });
+    this.auditScope.createAudit(CHAT_SOURCE).signal.addEventListener("abort", () => this.recordingFailure(), { once: true });
   }
   private fail(code: ConversationErrorCode): void {
     if (this.ended) return;
@@ -84,18 +86,17 @@ export class ConversationExecution {
     });
     return await checked.result;
   }
-  async audit(service: string, entry: AuditEntry): Promise<void> {
+  audit(service: string, entry: AuditEntry): Promise<void> {
     try {
       if (this.ended) throw error("CONTEXT_CLOSED", "conversation.audit");
-      argument(arguments.length === 2);
       const captured = captureAuditEntry(entry);
       const admit = captured.event.endsWith(".request");
       if (admit && this.reason?.kind === "failed" && this.reason.code === "RECORDING_FAILED") throw error("CONTEXT_CLOSED", "conversation.audit");
-      await this.file.update(async () => {
+      return this.file.update(async () => {
         if (this.ended || admit && this.reason?.kind === "failed" && this.reason.code === "RECORDING_FAILED") throw error("CONTEXT_CLOSED", "conversation.audit");
         await this.file.append([{ type: "service.audit", service, ...captured }]);
-      });
-    } catch (cause) { this.fail("RECORDING_FAILED"); throw this.contextual(cause); }
+      }).catch(cause => { throw this.contextual(cause); });
+    } catch (cause) { throw this.contextual(cause); }
   }
   /** Tool facts share the durable file queue and retain the exact executing call identity. */
   async log(level: "info" | "warning" | "error", event: string, data?: { [key: string]: JsonValue }): Promise<void> {
@@ -113,7 +114,7 @@ export class ConversationExecution {
   }
   private async saveDiagnostic(cause: unknown): Promise<void> {
     if (this.file.fault || this.ended) return;
-    const snapshot = diagnostic(cause);
+    const snapshot = conversationDiagnostic(cause);
     try { await this.file.update(() => this.file.append([{ type: "runner.log", level: "error", event: "conversation.dependency_failed", payload: snapshot }])); }
     catch { this.fail("RECORDING_FAILED"); }
   }
@@ -228,22 +229,16 @@ export class ConversationExecution {
     const first = this.file.state.active?.tools.entries().next().value;
     return !first || first[1].admission?.status !== "valid" || first[1].kind !== "write" || this.file.state.decisionsByCallId.has(first[0]);
   }
+  private async closeAudit(): Promise<void> {
+    try { await this.auditScope[Symbol.asyncDispose](); }
+    catch (cause) { if (!this.auditScope.auditFailure) throw cause; }
+  }
   async runTurn(): Promise<void> {
     let parked = false, finishFailure: unknown;
-    let chatClient: ChatModel | undefined, dispose: (() => unknown) | undefined, chat: ChatModel["chat"] | undefined;
-    let auditing = true;
-    const chatAudits = new Set<Promise<void>>();
-    const auditChat = (...args: Parameters<Parameters<ConversationConfig["chat"]["createClient"]>[0]>) => {
-      const operation = (async () => {
-        if (!auditing) throw error("CONTEXT_CLOSED", "conversation.chat");
-        await this.audit(CHAT_SOURCE, ...args);
-      })();
-      chatAudits.add(operation);
-      void operation.then(() => chatAudits.delete(operation), () => chatAudits.delete(operation));
-      return operation;
-    };
+    let chat: ChatModel["chat"] | undefined;
+    const modelClients: AsyncDisposable[] = [], roots = new WeakSet<object>();
     try {
-      for (;;) {
+      segment: for (;;) {
         this.admit();
         const calls = [...this.file.state.active!.tools];
         if (calls.length) {
@@ -252,7 +247,7 @@ export class ConversationExecution {
             if (!this.file.state.active!.tools.has(callId)) continue;
             if (call.kind === "write" && call.admission?.status === "valid") {
               const savedDecision = this.file.state.decisionsByCallId.get(callId);
-              if (!savedDecision) { parked = true; return; }
+              if (!savedDecision) { parked = true; break segment; }
               if (savedDecision.decision === "reject") {
                 await this.respond(callId, { status: "failed", result: { code: "REJECTED", message: "The user rejected this tool call." } });
                 continue;
@@ -267,19 +262,17 @@ export class ConversationExecution {
           if (this.reason) break;
         }
         this.admit();
-        if (!chatClient) {
-          const created = Reflect.apply(this.config.chat.createClient, undefined, [auditChat]);
-          argument(isPromise(created)); chatClient = await created;
-          const disposable = captureAsyncDisposable(chatClient);
-          dispose = disposable ? () => disposable[Symbol.asyncDispose]() : undefined;
-          chat = methodValue(chatClient, "chat") as ChatModel["chat"];
+        if (!chat) {
+          const { client, observeCall } = await acquireService(this.config.chat, this.auditScope, CHAT_SOURCE, modelClients, roots);
+          const invoke = methodValue(client, "chat") as ChatModel["chat"];
+          chat = request => captureServiceFailure(observeCall, () => invoke(request));
           await this.checkOwnership();
         }
         this.admit();
         const before = this.file.state.sequence;
-        const response = await Reflect.apply(chat!, chatClient, [{ instructions: this.file.state.lastInstructions,
+        const response = await chat({ instructions: this.file.state.lastInstructions,
           input: structuredClone(this.file.state.chatInputItems()), signal: this.controller.signal,
-          tools: this.config.declarations }]);
+          tools: this.config.declarations });
         const saved = this.file.state.active?.chatResponse;
         if (this.reason) break;
         const reported = saved?.status === response.status || saved?.status === "cancelled" && response.status === "failed";
@@ -298,11 +291,18 @@ export class ConversationExecution {
       if (!this.reason) { this.fail("MODEL_FAILED"); await this.saveDiagnostic(cause); }
       else if (this.reason.kind === "failed" && this.reason.code === "RECORDING_FAILED") await this.saveDiagnostic(cause);
     } finally {
-      try { await dispose?.(); }
+      try { await disposeServices(modelClients); }
       catch (cause) { parked = false; this.fail("RECORDING_FAILED"); await this.saveDiagnostic(cause); }
-      auditing = false;
-      await Promise.allSettled([...chatAudits]);
-      try { if (!parked) await this.finish(); }
+      if (this.auditScope.auditFailure) {
+        parked = false;
+        await this.saveDiagnostic(this.auditScope.auditFailure.cause);
+      }
+      try {
+        if (!parked) {
+          await this.closeAudit();
+          await this.finish();
+        }
+      }
       catch (cause) { finishFailure = this.file.fail(cause); this.ended = true; this.controller.abort(); }
     }
     if (finishFailure) throw finishFailure;

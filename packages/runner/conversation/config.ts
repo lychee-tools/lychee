@@ -11,7 +11,7 @@ import { argument, directoryArgument, nonempty, properties } from "../value.ts";
 
 export type ConversationConfig = Pick<ConversationRunnerOptions, "recordDirectory" | "instructions"> & {
   tools: readonly CapturedTool[]; declarations: readonly ChatFunctionTool[];
-  chat: Pick<ChatDefinition<ChatAuditEntry>, "createClient">;
+  chat: Pick<ChatDefinition<ChatAuditEntry>, "description" | "audits" | "clientFactory">;
   auxiliaryServices: CapturedServices;
   auditServices: CapturedAuditServices;
   operationSources: Readonly<Record<string, CapturedOperationSource>>;

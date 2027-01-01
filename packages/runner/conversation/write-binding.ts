@@ -1,16 +1,17 @@
 /** Private in-process capabilities. Wire names and historical decisions are not authority. */
-import { isPromise, isProxy } from "node:util/types";
+import { isProxy } from "node:util/types";
 import type { JsonValue } from "@lychee-tools/contract";
 import { argument } from "../value.ts";
 import { RunnerError } from "../errors.ts";
 import { conversationJson, freezeJson } from "./json.ts";
+import { isInvalidOperationResult } from "./operation-result.ts";
 import { fingerprint } from "../json.ts";
 import type { DerivedTool, ToolContext, ToolInput } from "./tool-types.ts";
 import type { ConversationToolResult } from "./contracts.ts";
 import type { CapturedOperation, CapturedOperationSource } from "./operations.ts";
 
 export type WriteBinding = Readonly<{ name: string; owner: CapturedOperationSource; method: CapturedOperation }>;
-export type WriteTarget = Readonly<{ owner: CapturedOperationSource; receiver: object; method: (...args: unknown[]) => unknown; authority: object }>;
+export type WriteTarget = Readonly<{ owner: CapturedOperationSource; receiver: object; method: unknown; invoke: (...args: unknown[]) => Promise<unknown>; authority: object }>;
 const sameJson = (a: unknown, b: unknown) => fingerprint(a as JsonValue) === fingerprint(b as JsonValue);
 const bindings = new WeakMap<DerivedTool["execute"], WriteBinding>();
 const invocations = new WeakMap<object, WriteInvocation>();
@@ -30,7 +31,7 @@ function input(value: unknown, validate: (value: unknown) => boolean): ToolInput
   argument(captured !== null && typeof captured === "object" && !Array.isArray(captured) && validate(captured));
   freezeJson(captured); return captured;
 }
-export function methodValue(receiver: object, name: string): (...args: unknown[]) => unknown {
+export function methodValue(receiver: object, name: string): (...args: unknown[]) => Promise<unknown> {
   argument(receiver !== null && typeof receiver === "object" && !isProxy(receiver));
   const descriptor = Object.getOwnPropertyDescriptor(receiver, name);
   argument(descriptor && descriptor.enumerable && "value" in descriptor && typeof descriptor.value === "function" && !isProxy(descriptor.value));
@@ -72,12 +73,12 @@ export class WriteInvocation {
     const target = this.targets.get(owner.name)?.get(method.name);
     argument(target && target.owner === owner && target.authority === method.authority);
     await this.checkOwner(); this.check();
-    argument(methodValue(target.receiver, binding.method.name) === target.method);
+    argument(methodValue(target.receiver, method.name) === target.method);
     let resolved: unknown;
     try {
-      const returned = Reflect.apply(target.method, target.receiver, [captured]);
-      resolved = isPromise(returned) ? await returned : returned;
+      resolved = await target.invoke(captured);
     } catch (cause) {
+      if (isInvalidOperationResult(cause)) throw cause.cause;
       await this.report(cause); throw cause;
     }
     return capture(resolved);

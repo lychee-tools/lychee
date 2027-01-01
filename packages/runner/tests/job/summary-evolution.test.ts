@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { defineService, type AuditEntryOf } from "@lychee-tools/contract";
+import { createService, type AuditEntryOf } from "@lychee-tools/contract";
 import { createJobRunner, rebuildJobResults } from "../../index.ts";
 
 const sample = {
@@ -33,9 +33,9 @@ test("Job rebuild applies additive audit evolution per run and registered source
   const recordDirectory = await mkdtemp(join(tmpdir(), "runner-job-evolution-"));
   t.after(() => rm(recordDirectory, { recursive: true, force: true }));
   let clientCreations = 0, executions = 0;
-  const legacy = defineService({
+  const legacy = createService({
     description: "Fixture meter before recording durations.", audits: legacyAudits,
-    async createClient(audit) {
+    async clientFactory(audit) {
       clientCreations++;
       return { record: (units: number) => audit({ event: "sample", payload: { units } }) };
     },
@@ -45,16 +45,16 @@ test("Job rebuild applies additive audit evolution per run and registered source
       return { units };
     },
   });
-  const current = defineService({
+  const current = createService({
     description: "Fixture meter with optional durations.", audits: currentAudits,
-    async createClient(audit) {
+    async clientFactory(audit) {
       clientCreations++;
       return { record: (units: number, elapsedMs?: number) => audit({ event: "sample", payload: elapsedMs === undefined ? { units } : { units, elapsedMs } }) };
     },
     summarizeAudit: summarizeCurrent,
   });
-  const { description, audits, createClient } = legacy;
-  const evidenceOnly = { description, audits, createClient };
+  const { description, audits, clientFactory } = legacy;
+  const evidenceOnly = { description, audits, clientFactory };
   const jobId = "samples";
   const oldRunner = createJobRunner({ recordDirectory, services: { primary: legacy, secondary: legacy, empty: legacy, evidenceOnly } });
   const old = await oldRunner.run({ jobId, async execute({ primary, secondary, evidenceOnly }) {
