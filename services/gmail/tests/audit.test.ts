@@ -1,13 +1,12 @@
-import type { AuditCallback } from "@lychee-tools/contract";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { bindClient as bindUnauditedClient } from "../dist/client.js";
 import { assertGmailAuditPayloads } from "./audit-schema.ts";
-import { fetchClient as bindClient, installFetch } from "./fetch-fixture.ts";
+import { fetchClient as bindClient, gmailScope, installFetch, managedClient } from "./fetch-fixture.ts";
 import { createGmailService, GmailAuditError, GmailError } from "@lychee-tools/service-gmail";
-import type { GmailAuditEntry, GmailClientOptions, GmailRequestRecord, GmailResponseRecord } from "@lychee-tools/service-gmail";
+import type { GmailAuditEntry, GmailRequestRecord, GmailResponseRecord } from "@lychee-tools/service-gmail";
 import { account, code, credentials, message, part, service, summary, thread } from "./fixtures.ts";
 
 test("an internal unaudited local refusal needs neither audit entropy nor transport", async t => {
@@ -15,7 +14,7 @@ test("an internal unaudited local refusal needs neither audit entropy nor transp
   syncBuiltinESMExports();
   t.after(() => { entropy.mock.restore(); syncBuiltinESMExports(); });
   const unused = t.mock.fn(async () => assert.fail("Request must not read Gmail"));
-  await using client = bindUnauditedClient({ searchPage: unused, getThread: unused });
+  const client = bindUnauditedClient({ searchPage: unused, getThread: unused });
   await assert.rejects(client.search({ query: "" }), code("INVALID_REQUEST"));
   for (const threadId of [".", ".."]) await assert.rejects(client.thread({ threadId }), code("INVALID_REQUEST"));
   assert.equal(entropy.mock.callCount(), 0);
@@ -28,7 +27,7 @@ test("one logical paginated search produces one paired audit and preserves all r
   const client = await bindClient(account, async () => {
     assert.equal(requests.length, 1, "request audit precedes the first fetch");
     return service({ searchThreads: async () => ++pages === 1 ? { threads: [summary("t1")], nextPageToken: "more" } : { threads: [summary("t2")] } });
-  }, { audit: async (entry) => {
+  }, { record: async (entry) => {
     const { event, payload: record } = entry;
     if (event === "gmail.request") {
       await Promise.resolve();
@@ -53,7 +52,7 @@ test("one logical paginated search produces one paired audit and preserves all r
 test("request/response hooks receive isolated copies", async () => {
   let query = "";
   const seen: GmailAuditEntry[] = [];
-  const options: GmailClientOptions = { audit: async (entry) => {
+  const options = { record: async (entry: GmailAuditEntry) => {
     seen.push(structuredClone(entry));
     const { event, payload: record } = entry;
     if (event === "gmail.request") {
@@ -69,8 +68,7 @@ test("request/response hooks receive isolated copies", async () => {
     }
   } };
   const client = await bindClient(account, async () => service({ searchThreads: async (_account, input) => { query = input; return { threads: [] }; } }), options);
-  options.audit = () => { throw new Error("replaced hook"); };
-  options.audit = undefined;
+  options.record = () => { throw new Error("replaced recorder"); };
   assert.deepEqual(await client.search({ query: "original" }), []); assert.equal(query, "original");
   assert.deepEqual(seen.map(({ event }) => event), ["gmail.request", "gmail.response"]);
   assert.equal(seen[1].event, "gmail.response");
@@ -88,7 +86,7 @@ test("thread audit keeps only message references while complete headers, bodies 
   ] }), message(part("text/plain", "Second complete body"), "m2")];
   const records: GmailResponseRecord[] = [];
   const client = await bindClient(account, async () => service({ getThread: async () => thread(rows) }),
-    { audit: async (entry) => { const { event, payload: record } = entry;  if (event === "gmail.response") { records.push(record); } } });
+    { record: async (entry) => { const { event, payload: record } = entry;  if (event === "gmail.response") { records.push(record); } } });
   const result = await client.thread({ threadId: "t1" }), record = records[0];
   assert.equal(result[0].text, body); assert.equal(result[0].from, "sender@example.test"); assert.equal(result[0].to, account);
   assert.equal(result[0].date, "2026-09-24"); assert.equal(result[1].text, "Second complete body");
@@ -104,7 +102,7 @@ test("thread audit keeps only message references while complete headers, bodies 
 for (const id of ["id/?#&%\u4e2d\u6587", "...", " .. ", "%2e"]) test(`audit preserves ${JSON.stringify(id)} verbatim without account or derived URLs`, async () => {
   const bound = "fixture+tag&?#/\u7528\u6237@example.test", records: GmailResponseRecord[] = [];
   await using client = await bindClient(bound, async () => service({ searchThreads: async () => ({ threads: [summary(id)] }),
-    getThread: async (_account, input) => thread([message(part(), id, input)], input) }), { audit: async ({ event, payload }) => {
+    getThread: async (_account, input) => thread([message(part(), id, input)], input) }), { record: async ({ event, payload }) => {
     if (event === "gmail.request" && payload.operation === "thread") assert.deepEqual(payload.request, { threadId: id });
     if (event === "gmail.response") records.push(payload);
   } });
@@ -119,14 +117,10 @@ for (const id of ["id/?#&%\u4e2d\u6587", "...", " .. ", "%2e"]) test(`audit pres
 });
 
 for (const operation of ["search", "thread"] as const) for (const phase of ["beforeRequest", "afterResponse"] as const) {
-  test(`${operation} ${phase} audit failure stays distinct and never replays the read`, async () => {
+  test(`${operation} ${phase} audit failure stays distinct and never replays the read`, async t => {
     let loads = 0, reads = 0, before = 0, after = 0;
     const cause = new Error("PRIVATE_HOOK_ERROR");
-    const client = await bindClient(account, async () => {
-      loads++; const sdk = service();
-      return { ...sdk, searchThreads: async (...args) => { reads++; return sdk.searchThreads(...args); },
-        getThread: async (...args) => { reads++; return sdk.getThread(...args); } };
-    }, { audit: async (entry) => {
+    const scope = gmailScope(entry => {
       const { event, payload: record } = entry;
       if (event === "gmail.request") {
         before++;
@@ -142,7 +136,14 @@ for (const operation of ["search", "thread"] as const) for (const phase of ["bef
           throw cause;
         }
       }
-    } });
+      return Promise.resolve();
+    });
+    t.after(() => assert.rejects(scope[Symbol.asyncDispose](), { message: "Audit scope acknowledgement failed." }));
+    await using client = await bindClient(account, async () => {
+      loads++; const sdk = service();
+      return { ...sdk, searchThreads: async (...args) => { reads++; return sdk.searchThreads(...args); },
+        getThread: async (...args) => { reads++; return sdk.getThread(...args); } };
+    }, { scope });
     await assert.rejects((operation === "search" ? client.search({ query: "q" }) : client.thread({ threadId: "t1" })), error => {
       assert.ok(error instanceof GmailAuditError); assert.equal(error.phase, phase); assert.equal(error.cause, cause);
       assert.notEqual(error.record.callId, "mutated"); assert.equal(error.record.operation, operation);
@@ -153,29 +154,34 @@ for (const operation of ["search", "thread"] as const) for (const phase of ["bef
       }
       assert.doesNotMatch(error.message, /PRIVATE/); return true;
     });
+    assert.deepEqual(scope.auditFailure, { source: "gmail", cause });
     assert.equal(before, 1); assert.equal(after, phase === "beforeRequest" ? 0 : 1);
     assert.equal(loads, phase === "beforeRequest" ? 0 : 1); assert.equal(reads, phase === "beforeRequest" ? 0 : 1);
   });
 }
 
-test("read failure plus response-audit failure retains the safe failed response without partial data", async () => {
+test("read failure plus response-audit failure retains the safe failed response without partial data", async t => {
   let reads = 0;
-  const client = await bindClient(account, async () => service({ searchThreads: async () => {
+  const cause = new Error("PRIVATE_LOG_FAILURE");
+  const scope = gmailScope(async ({ event }) => { if (event === "gmail.response") throw cause; });
+  t.after(() => assert.rejects(scope[Symbol.asyncDispose](), { message: "Audit scope acknowledgement failed." }));
+  await using client = await bindClient(account, async () => service({ searchThreads: async () => {
     if (++reads === 1) return { threads: [summary()], nextPageToken: "more" };
     throw new Error("PRIVATE_NETWORK fake-secret");
-  } }), { audit: async ({ event }) => { if (event === "gmail.response") { throw new Error("PRIVATE_LOG_FAILURE"); } } });
+  } }), { scope });
   await assert.rejects(client.search({ query: "q" }), error => {
     assert.ok(error instanceof GmailAuditError); assert.ok("response" in error.record);
     assert.deepEqual(error.record.response, { status: "failed", error: { code: "READ_FAILED", message: new GmailError("READ_FAILED").message } });
     assert.doesNotMatch(JSON.stringify(error.record), /PRIVATE_NETWORK|fake-secret|threadId/); return true;
   });
   assert.equal(reads, 2);
+  assert.deepEqual(scope.auditFailure, { source: "gmail", cause });
 });
 
 test("invalid request produces only a failure audit, without accessing input getters or starting fetch", async () => {
   const records: GmailResponseRecord[] = [];
   let before = 0, getters = 0;
-  const client = await bindClient(account, async () => assert.fail("no SDK initialization"), { audit: async (entry) => {
+  const client = await bindClient(account, async () => assert.fail("no SDK initialization"), { record: async (entry) => {
     const { event, payload: record } = entry;
     if (event === "gmail.request") {
       before++;
@@ -195,7 +201,7 @@ test("invalid request produces only a failure audit, without accessing input get
 for (const threadId of [".", ".."]) test(`thread ${JSON.stringify(threadId)} emits only a safe failed response and waits for its ACK`, async () => {
   const fetch = installFetch(() => assert.fail("Invalid input must not fetch OAuth or Gmail"));
   const gate = Promise.withResolvers<void>(), entries: GmailAuditEntry[] = [];
-  await using client = await createGmailService({ credentials }).createClient(async entry => {
+  await using client = await managedClient(createGmailService({ credentials }), async entry => {
     entries.push(entry);
     if (entry.event === "gmail.response") await gate.promise;
   });
@@ -222,7 +228,7 @@ for (const threadId of [".", ".."]) test(`thread ${JSON.stringify(threadId)} emi
 
 test("concurrent calls keep unique identities, correct operations, and independent complete responses", async () => {
   const requests: GmailRequestRecord[] = [], responses: GmailResponseRecord[] = [];
-  const audit: AuditCallback<GmailAuditEntry> = async (entry) => {
+  const record = async (entry: GmailAuditEntry) => {
     const { event, payload: record } = entry;
     if (event === "gmail.request") {
       requests.push(record);
@@ -231,7 +237,7 @@ test("concurrent calls keep unique identities, correct operations, and independe
       responses.push(record);
     }
   };
-  const client = await bindClient(account, async () => service(), { audit });
+  const client = await bindClient(account, async () => service(), { record });
   await Promise.all([client.search({ query: "first" }), client.thread({ threadId: "t1" }), client.search({ query: "second" })]);
   assert.equal(new Set(requests.map(record => record.callId)).size, 3);
   for (const request of requests) {

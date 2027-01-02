@@ -11,7 +11,7 @@ import { account, code, credentials, message, part, service, summary, thread } f
 test("pure Agent declarations share the full public business schemas and only expose read methods", async () => {
   const module = createGmailService({ credentials });
   assert.equal(createGmailService({ credentials }).operations, module.operations);
-  assert.deepEqual(Object.keys(module), ["description", "createClient", "operations", "audits"]);
+  assert.deepEqual(Object.keys(module), ["description", "clientFactory", "operations", "audits"]);
   assert.ok(module.description.trim() && module.description.isWellFormed());
   assert.match(module.description, /host-bound mailbox/);
   assert.ok(Object.isFrozen(module));
@@ -35,7 +35,7 @@ test("one closed business object is captured before awaiting audit; hostile inpu
   let traps = 0, loads = 0, seen = "";
   const gate = Promise.withResolvers<void>();
   const client = await bindClient(account, async () => { loads++; return service({ searchThreads: async (_account, query) => { seen = query; return { threads: [] }; } }); },
-    { audit: async ({ event }) => { if (event === "gmail.request") { await (gate.promise); } } });
+    { record: async ({ event }) => { if (event === "gmail.request") { await (gate.promise); } } });
   const proxy = new Proxy({ query: "private" }, { ownKeys() { traps++; throw new Error("trap"); }, getPrototypeOf() { traps++; throw new Error("trap"); } });
   for (const value of ["old string", {}, [], null, { query: "" }, { query: " " }, { query: "\ud800" }, { query: 1 },
     { query: "x", account }, { query: "x", cursor: "next" }, { query: "x", timeoutMs: 1 }, proxy,

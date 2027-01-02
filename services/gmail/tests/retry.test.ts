@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { createClient } from "@lychee-tools/contract";
 import { createGmailService, GmailAuditError, type GmailAuditEntry } from "@lychee-tools/service-gmail";
 import { assertGmailAuditPayloads } from "./audit-schema.ts";
 import { code, credentials, summary, thread } from "./fixtures.ts";
-import { installFetch, json, threadPath, token, tokenUrl } from "./fetch-fixture.ts";
+import { gmailScope, installFetch, json, managedClient, threadPath, token, tokenUrl } from "./fetch-fixture.ts";
 
 const timeout = 3_000;
 const epoch = Date.UTC(2026, 0, 1);
@@ -24,7 +25,7 @@ function clock(t: TestContext, random = 0) {
 }
 
 async function clientWithAudit(audit: GmailAuditEntry[] = []) {
-  return createGmailService({ credentials }).createClient(async entry => { audit.push(entry); });
+  return managedClient(createGmailService({ credentials }), async entry => { audit.push(entry); });
 }
 
 function assertAudit(audit: GmailAuditEntry[], status: "completed" | "failed") {
@@ -300,7 +301,7 @@ test("concurrent reads have independent backoff budgets and share a refresh afte
     return json({});
   });
   const service = createGmailService({ credentials });
-  const [first, second] = await Promise.all([service.createClient(async () => {}), service.createClient(async () => {})]);
+  const [first, second] = await Promise.all([managedClient(service), managedClient(service)]);
   const read = Promise.all([first.search({ query: "one" }), second.search({ query: "two" })]);
   await tick(5000);
   assert.equal(exchanges, 2);
@@ -330,10 +331,12 @@ test("response audit rejection after recovery does not replay the read", { timeo
   const { tick } = clock(t), audit: GmailAuditEntry[] = [];
   let reads = 0;
   installFetch(url => url.href === tokenUrl ? token() : ++reads === 1 ? error(429) : json(thread()));
-  const client = await createGmailService({ credentials }).createClient(async entry => {
+  const scope = gmailScope(async entry => {
     audit.push(entry);
     if (entry.event === "gmail.response") throw new Error("sink unavailable");
   });
+  t.after(() => assert.rejects(scope[Symbol.asyncDispose](), { message: "Audit scope acknowledgement failed." }));
+  await using client = await createClient({ service: createGmailService({ credentials }), scope, source: "gmail" });
   const outcome = assert.rejects(client.thread({ threadId: "t1" }), err => err instanceof GmailAuditError && err.phase === "afterResponse");
   await tick(1000);
   await outcome;

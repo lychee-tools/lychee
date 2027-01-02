@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import { createGmailService, type GmailAuditEntry } from "@lychee-tools/service-gmail";
 import { assertGmailAuditPayloads } from "./audit-schema.ts";
 import { code, credentials, summary, thread } from "./fixtures.ts";
-import { installFetch, json, threadPath, token, tokenUrl } from "./fetch-fixture.ts";
+import { installFetch, json, managedClient, threadPath, token, tokenUrl } from "./fetch-fixture.ts";
 
 function clock(t: TestContext) {
   let now = 0;
@@ -61,7 +61,7 @@ for (const target of ["oauth", "list", "detail", "thread", "retry"] as const) {
       assert.equal(target, "retry");
       return new Response("unused error body", { status: 401 });
     });
-    const client = await createGmailService({ credentials }).createClient(async entry => { audit.push(entry); });
+    const client = await managedClient(createGmailService({ credentials }), async entry => { audit.push(entry); });
     const read = target === "list" || target === "detail" ? client.search({ query: "q" }) : client.thread({ threadId: "t1" });
     const rejected = assert.rejects(read, code("READ_FAILED"));
     const signal = await stalled.entered;
@@ -96,7 +96,7 @@ for (const target of ["page", "detail", "retry"] as const) test(`the search budg
     if (target === "retry" && details === 9) return new Response(null, { status: 401 });
     return stalled.response(init);
   });
-  const client = await createGmailService({ credentials }).createClient(async entry => { audit.push(entry); });
+  const client = await managedClient(createGmailService({ credentials }), async entry => { audit.push(entry); });
   const rejected = assert.rejects(client.search({ query: "q" }), code("READ_FAILED"));
   const signal = await stalled.entered;
   const beforeTimeout = [...calls];
@@ -130,8 +130,8 @@ test("an expired search leaves a shared refresh alive for a different client", {
     return json(summary(url.pathname.slice(threadPath.length + 1)));
   });
   const service = createGmailService({ credentials });
-  const searcher = await service.createClient(async entry => { audit.push(entry); });
-  const reader = await service.createClient(async () => {});
+  const searcher = await managedClient(service, async entry => { audit.push(entry); });
+  const reader = await managedClient(service);
   const rejected = assert.rejects(searcher.search({ query: "q" }), code("READ_FAILED"));
   const exchangeSignal = await refreshing.promise;
   const read = reader.thread({ threadId: "t1" });
@@ -161,7 +161,7 @@ test("a timed-out shared refresh fails all waiters and a later call can refresh 
     return json({});
   });
   const service = createGmailService({ credentials });
-  const one = await service.createClient(async () => {}), two = await service.createClient(async () => {});
+  const one = await managedClient(service), two = await managedClient(service);
   const rejected = Promise.all([one, two].map(client => assert.rejects(client.search({ query: "q" }), code("READ_FAILED"))));
   await stalled.entered;
   tick(15_000);
@@ -178,7 +178,7 @@ test("search budgets exclude audit waits; disposal drains a timed-out search and
   const requestAck = Promise.withResolvers<void>(), responseAck = Promise.withResolvers<void>();
   const auditingFailure = Promise.withResolvers<void>();
   const fetch = installFetch((url, init) => url.href === tokenUrl ? token() : stalled.response(init));
-  const client = await createGmailService({ credentials }).createClient(async entry => {
+  const client = await managedClient(createGmailService({ credentials }), async entry => {
     audit.push(entry);
     if (entry.event === "gmail.request") return requestAck.promise;
     auditingFailure.resolve();
@@ -201,7 +201,7 @@ test("search budgets exclude audit waits; disposal drains a timed-out search and
   tick(121_000);
   assert.equal(audit[1].event, "gmail.response");
   assert.equal(audit[1].payload.metadata.elapsedMs, 136_000, "includes request ACK and read, excludes response ACK");
-  await assert.rejects(client.search({ query: "late" }), { code: "CONTEXT_CLOSED" });
+  await assert.rejects(client.search({ query: "late" }), { message: "Service client is closed." });
   assert.equal(closed, false);
   assert.equal(settled, false);
   responseAck.resolve();

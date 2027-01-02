@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fetchClient as bindClient } from "./fetch-fixture.ts";
+import { fetchClient as bindClient, gmailScope } from "./fetch-fixture.ts";
 import { account, service, summary } from "./fixtures.ts";
 
 for (const phase of ["beforeRequest", "refresh", "page", "afterResponse"] as const) test(`Gmail dispose waits ${phase}, full pagination and auditing without cancellation`, async () => {
@@ -11,11 +11,11 @@ for (const phase of ["beforeRequest", "refresh", "page", "afterResponse"] as con
     return { threads: [summary(`t${pages}`)], ...(pages === 1 ? { nextPageToken: "next" } : {}) };
   } });
   const client = await bindClient(account, async () => { if (phase === "refresh") await wait(); return sdk; },
-    { audit: phase === "beforeRequest" || phase === "afterResponse" ? async ({ event }) => { if (event === (phase === "beforeRequest" ? "gmail.request" : "gmail.response")) { await wait(); return; } } : undefined });
+    { record: phase === "beforeRequest" || phase === "afterResponse" ? async ({ event }) => { if (event === (phase === "beforeRequest" ? "gmail.request" : "gmail.response")) { await wait(); return; } } : undefined });
   const operation = client.search({ query: "fixture" }); await entered.promise;
   const closing = client[Symbol.asyncDispose](); assert.equal(closing, client[Symbol.asyncDispose]());
   let done = false; void closing.then(() => { done = true; });
-  await assert.rejects(client.thread({ threadId: "t1" }), { code: "CONTEXT_CLOSED" }); assert.equal(done, false);
+  await assert.rejects(client.thread({ threadId: "t1" }), { message: "Service client is closed." }); assert.equal(done, false);
   gate.resolve(); assert.equal((await operation).length, 2); await closing; assert.equal(pages, 2);
 });
 test("Gmail reentrant dispose from synchronous beforeRequest waits for the admitted call and all audits", async () => {
@@ -27,7 +27,7 @@ test("Gmail reentrant dispose from synchronous beforeRequest waits for the admit
     if (calls === 1) { reading.resolve(); await io.promise; }
     return { threads: [summary(`t${calls}`)], ...(calls === 1 ? { nextPageToken: "next" } : {}) };
   } });
-  const client = await bindClient(account, async () => { loads++; return sdk; }, { audit: async ({ event }) => {
+  const client = await bindClient(account, async () => { loads++; return sdk; }, { record: async ({ event }) => {
     if (event === "gmail.request") {
       hooks++;
       closing = client[Symbol.asyncDispose]();
@@ -62,7 +62,7 @@ test("Gmail reentrant dispose from synchronous beforeRequest waits for the admit
 });
 test("Gmail response-only local rejection remains a business error under reentrant disposal", async () => {
   const gate = Promise.withResolvers<void>(); let closing: Promise<void> | undefined, disposed = false, responses = 0, loads = 0;
-  const client = await bindClient(account, async () => { loads++; return service(); }, { audit: async (entry) => {
+  const client = await bindClient(account, async () => { loads++; return service(); }, { record: async (entry) => {
     const { event, payload: record } = entry;
     if (event === "gmail.response") {
       responses++;
@@ -82,9 +82,17 @@ test("Gmail response-only local rejection remains a business error under reentra
   await rejected; await closing;
   assert.equal(loads, 0); assert.equal(responses, 1); assert.equal(client[Symbol.asyncDispose](), closing);
 });
-test("Gmail dispose reports audit errors, not caught read failures", async () => {
-  const ordinary = await bindClient(account, async () => service({ async searchThreads() { throw new Error("read failure"); } }));
-  await assert.rejects(ordinary.search({ query: "fixture" })); await ordinary[Symbol.asyncDispose]();
-  const broken = await bindClient(account, async () => service(), { audit: async ({ event }) => { if (event === "gmail.response") { throw new Error("audit failure"); } } });
-  await assert.rejects(broken.thread({ threadId: "t1" })); await assert.rejects(broken[Symbol.asyncDispose](), AggregateError);
+test("only the scope reports an ACK fault on disposal; a caught read failure leaves it healthy", async t => {
+  {
+    await using scope = gmailScope();
+    await using client = await bindClient(account, async () => service({ async searchThreads() { throw new Error("read failure"); } }), { scope });
+    await assert.rejects(client.search({ query: "fixture" }), { code: "READ_FAILED" });
+    assert.equal(scope.auditFailure, undefined);
+  }
+  const cause = new Error("audit failure");
+  const scope = gmailScope(async ({ event }) => { if (event === "gmail.response") throw cause; });
+  t.after(() => assert.rejects(scope[Symbol.asyncDispose](), { message: "Audit scope acknowledgement failed." }));
+  await using client = await bindClient(account, async () => service(), { scope });
+  await assert.rejects(client.thread({ threadId: "t1" }), { code: "AUDIT_FAILED", cause });
+  assert.deepEqual(scope.auditFailure, { source: "gmail", cause });
 });
