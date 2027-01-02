@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, mkdir, writeFile, readFile, lstat, link, symlink, chmod, readdir, rename, rm, truncate } from "node:fs/promises";
+import { mkdtemp, realpath, mkdir, open, writeFile, readFile, lstat, link, symlink, chmod, readdir, rename, rm, truncate } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { PDFDocument } from "pdf-lib";
+import { createAuditScope, createClient } from "@lychee-tools/contract";
 import { createPdfService, PdfError, type PdfAuditEntry, type PdfPath } from "@lychee-tools/service-pdf";
 import { publishIo } from "../dist/publish.js";
 import { fileIo } from "../dist/files.js";
@@ -18,11 +19,16 @@ async function pdf(widths: number[]) {
 async function widths(bytes: Uint8Array) { return (await PDFDocument.load(bytes)).getPages().map(page => page.getWidth()); }
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(await realpath(tmpdir()), "lychee-pdf-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const resources = new AsyncDisposableStack();
+  resources.defer(() => rm(root, { recursive: true, force: true }));
+  t.after(() => resources.disposeAsync());
   const records: PdfAuditEntry[] = [];
   const service = createPdfService(root);
   const conforms = compileAuditSchemas(service.audits);
-  const client = await service.createClient(async row => { assert.ok(conforms(row), JSON.stringify(row)); records.push(row); });
+  const scope = resources.use(createAuditScope({
+    async record(_, row) { assert.ok(conforms(row), JSON.stringify(row)); records.push(row); },
+  }));
+  const client = resources.use(await createClient({ service, scope, source: "pdf" }));
   const bytes = await pdf([201, 202, 203, 204]);
   await writeFile(join(root, "source"), bytes);
   const ref = async (path: string) => ({ path, ctime: (await client.countPages({ path })).ctime });
@@ -95,7 +101,9 @@ test("path validation, symlinks, root pinning and distinct underlying sources", 
   await mkdir(actual);
   await writeFile(join(actual, "doc"), await pdf([300]));
   await symlink(actual, join(root, "alias"));
-  const pinned = await createPdfService(join(root, "alias")).createClient(async () => {});
+  const service = createPdfService(join(root, "alias"));
+  await using scope = createAuditScope({ async record() {} });
+  await using pinned = await createClient({ service, scope, source: "pinned-pdf" });
   await rm(join(root, "alias"));
   await symlink(other, join(root, "alias"));
   assert.equal((await pinned.countPages({ path: "doc" })).totalPages, 1);
@@ -273,26 +281,69 @@ test("audit acknowledgement gates writes and preserves trusted write evidence on
   const { service, root, ref } = await fixture(t);
   const source = await ref("source");
   const operation = { source, destination: "out", pages: "1" };
-  const first = await service.createClient(async () => { throw Error("unavailable"); });
-  await assert.rejects(first.extract(operation), {
-    code: "AUDIT_REQUEST_FAILED", message: new PdfError("AUDIT_REQUEST_FAILED").message,
+  const cause = Error("unavailable");
+  const conforms = compileAuditSchemas(service.audits);
+  const attempted: string[] = [];
+  const requestScope = createAuditScope({
+    async record(_, row) { assert.ok(conforms(row)); attempted.push(row.event); throw cause; },
   });
-  assert.deepEqual(await readdir(root), ["source"]);
-  const second = await service.createClient(async record => {
-    if (record.event === "pdf.response" && "effects" in record.payload) {
-      record.payload.effects.created[0].path = "not-ours";
-      record.payload.effects.uncertain.push("not-ours");
-      throw Error("unavailable");
-    }
+  t.after(() => assert.rejects(requestScope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/));
+  {
+    await using first = await createClient({ service, scope: requestScope, source: "request-fault" });
+    await assert.rejects(first.extract(operation), {
+      code: "AUDIT_REQUEST_FAILED", message: new PdfError("AUDIT_REQUEST_FAILED").message,
+    });
+    assert.deepEqual(attempted, ["pdf.request"]);
+    assert.deepEqual(await readdir(root), ["source"]);
+  }
+
+  const auditPath = join(root, "audit.ndjson");
+  const log = await open(auditPath, "ax");
+  let recorderCloses = 0;
+  const responseScope = createAuditScope({
+    async record(source, row) {
+      assert.ok(conforms(row));
+      attempted.push(row.event);
+      if (row.event === "pdf.response") {
+        assert.equal(row.payload.operation, "extract");
+        assert.equal(row.payload.status, "completed");
+        row.payload.effects.created[0].path = "not-ours";
+        row.payload.effects.uncertain.push("not-ours");
+        throw cause;
+      }
+      await log.appendFile(`${JSON.stringify({ source, entry: row })}\n`);
+      await log.sync();
+    },
+    async [Symbol.asyncDispose]() { recorderCloses++; await log.close(); },
   });
-  await assert.rejects(second.extract(operation), error => {
-    assert.ok(error instanceof PdfError);
-    assert.match(error.message, /Created: 1 \("out"\)/u);
-    assert.equal(error.code, "AUDIT_RESPONSE_FAILED");
-    assert.ok(error.effects);
-    assert.deepEqual(error.effects.created.map(item => item.path), ["out"]);
-    assert.deepEqual(error.effects.uncertain, []);
-    return true;
-  });
+  t.after(() => assert.rejects(responseScope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/));
+  {
+    await using second = await createClient({ service, scope: responseScope, source: "pdf" });
+    await using sibling = await createClient({ service, scope: responseScope, source: "sibling" });
+    await assert.rejects(second.extract(operation), error => {
+      assert.ok(error instanceof PdfError);
+      assert.match(error.message, /Created: 1 \("out"\)/u);
+      assert.equal(error.code, "AUDIT_RESPONSE_FAILED");
+      assert.ok(error.effects);
+      assert.deepEqual(error.effects.created.map(item => item.path), ["out"]);
+      assert.deepEqual(error.effects.uncertain, []);
+      return true;
+    });
+    assert.deepEqual(responseScope.auditFailure, { source: "pdf", cause });
+    await assert.rejects(sibling.extract({ ...operation, destination: "blocked" }), /Audit scope acknowledgement failed/);
+    await assert.rejects(createClient({ service, scope: responseScope, source: "late" }), /Audit scope acknowledgement failed/);
+  }
+  assert.equal(recorderCloses, 0);
+  await assert.rejects(responseScope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/);
+  assert.equal(recorderCloses, 1);
+  assert.deepEqual(attempted, ["pdf.request", "pdf.request", "pdf.response"]);
+  assert.deepEqual((await readdir(root)).sort(), ["audit.ndjson", "out", "source"]);
   assert.deepEqual(await widths(await readFile(join(root, "out"))), [201]);
+  const stored = JSON.parse(await readFile(auditPath, "utf8")) as { source: string; entry: PdfAuditEntry };
+  assert.ok(conforms(stored.entry));
+  assert.deepEqual(stored, {
+    source: "pdf",
+    entry: { event: "pdf.request", payload: { callId: stored.entry.payload.callId, operation: "extract", request: operation } },
+  });
+  assert.deepEqual(await service.summarizeAudit((async function* () { yield stored.entry; })()), { created: 0, uncertain: 1 });
 });

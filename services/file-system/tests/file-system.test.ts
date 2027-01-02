@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { Compile } from "typebox/compile";
+import { createAuditScope, createClient } from "@lychee-tools/contract";
 import { createFileSystemService, FileSystemError, type FileSystemAuditEntry, type FileSystemErrorCode } from "@lychee-tools/service-file-system";
 import { createDirectoryIo } from "../dist/create-directory.js";
 import { compileAuditSchemas } from "./audit-schema.ts";
@@ -25,10 +26,14 @@ async function temp(t: TestContext) {
   return root;
 }
 async function fixture(t: TestContext) {
-  const root = await temp(t);
+  const root = await mkdtemp(join(await realpath(tmpdir()), "lychee-file-system-"));
+  const resources = new AsyncDisposableStack();
+  resources.defer(() => rm(root, { recursive: true, force: true }));
+  t.after(() => resources.disposeAsync());
   const service = createFileSystemService(root);
   const conforms = compileAuditSchemas(service.audits);
-  const client = await service.createClient(async entry => { assert.ok(conforms(entry), JSON.stringify(entry)); });
+  const scope = resources.use(createAuditScope({ async record(_, entry) { assert.ok(conforms(entry), JSON.stringify(entry)); } }));
+  const client = resources.use(await createClient({ service, scope, source: "files" }));
   return { root, service, client };
 }
 function parseNanos(time: string) {
@@ -59,7 +64,9 @@ test("accepts a root reached through a symlinked ancestor", posix, async t => {
   await mkdir(join(parent, "actual", "chosen"), { recursive: true });
   await writeFile(join(parent, "actual", "chosen", "entry"), "contents");
   await symlink("actual", join(parent, "alias"));
-  const client = await createFileSystemService(join(parent, "alias", "chosen")).createClient(async () => {});
+  const service = createFileSystemService(join(parent, "alias", "chosen"));
+  await using scope = createAuditScope({ async record() {} });
+  await using client = await createClient({ service, scope, source: "files" });
   assert.deepEqual((await client.list({ path: "" })).map(({ path }) => path), ["entry"]);
 });
 
@@ -76,7 +83,9 @@ test("pins a symlink root at construction even when the original link is retarge
   await symlink("second", alias);
 
   const records: FileSystemAuditEntry[] = [];
-  const client = await service.createClient(async record => { records.push(record); });
+  const conforms = compileAuditSchemas(service.audits);
+  await using scope = createAuditScope({ async record(_, entry) { assert.ok(conforms(entry)); records.push(entry); } });
+  await using client = await createClient({ service, scope, source: "files" });
   const [original] = await client.list({ path: "" });
   assert.equal(original.path, "original");
   const moved = await client.move({ path: original.path, ctime: original.ctime, destination: "moved" });
@@ -88,7 +97,8 @@ test("pins a symlink root at construction even when the original link is retarge
 
 test("enforces path, timestamp, and closed data-object validation before audit or I/O", posix, async t => {
   const { service } = await fixture(t);
-  const client = await service.createClient(async () => assert.fail("invalid requests are not audited"));
+  await using scope = createAuditScope({ async record() { assert.fail("invalid requests are not audited"); } });
+  await using client = await createClient({ service, scope, source: "files" });
   for (const path of ["/absolute", "//absolute", "..", "x/../y", "x/.", "x//y", "x/", ".", "x\u0000", "x\u009d", "x\u200d", "x\ud800", "é".repeat(128)]) {
     await assert.rejects(client.list({ path }), rejects("INVALID_REQUEST"));
     await assert.rejects(client.delete({ path, ctime: epoch }), rejects("INVALID_REQUEST"));
@@ -292,8 +302,9 @@ test("Linux uses the default data home, preserves reservations, and cleans faile
   assert.equal(await present(join(info, "collision.trashinfo")), false);
   assert.equal((await readdir(info)).length, 1);
   // Renaming the parent into its own Trash descendant fails; only reservations are cleaned.
-  const host = createFileSystemService(home);
-  const nested = await host.createClient(async () => {});
+  const service = createFileSystemService(home);
+  await using scope = createAuditScope({ async record() {} });
+  await using nested = await createClient({ service, scope, source: "trash-parent" });
   const [parent] = await nested.list({ path: "" });
   await assert.rejects(nested.delete(fileRequest(parent)), rejects("IO_FAILED"));
   assert.equal((await readdir(info)).length, 1);
@@ -323,35 +334,64 @@ test("waits for audit before touching files and before reporting results; audits
   const after = Promise.withResolvers<void>();
   const responding = Promise.withResolvers<void>();
   const records: FileSystemAuditEntry[] = [];
-  const audited = await service.createClient(async entry => {
-    records.push(entry);
-    if (entry.event === "file-system.request") await before.promise;
-    else { responding.resolve(); await after.promise; }
+  const conforms = compileAuditSchemas(service.audits);
+  const auditPath = join(await temp(t), "audit.ndjson");
+  await using log = await open(auditPath, "ax");
+  await using scope = createAuditScope({
+    async record(source, entry) {
+      assert.ok(conforms(entry), JSON.stringify(entry));
+      records.push(entry);
+      if (entry.event === "file-system.request") await before.promise;
+      else { responding.resolve(); await after.promise; }
+      await log.appendFile(`${JSON.stringify({ source, entry })}\n`);
+      await log.sync();
+    },
   });
-  let returned = false;
-  const moved = audited.move({ ...fileRequest(source), destination: "renamed" }).then(value => { returned = true; return value; });
-  assert.equal(records.length, 1);
-  assert.equal(await present(join(root, "source")), true);
-  assert.equal(await present(join(root, "renamed")), false);
-  before.resolve();
-  await responding.promise;
-  assert.equal(await present(join(root, "renamed")), true);
-  assert.equal(returned, false);
-  after.resolve();
+  await using audited = await createClient({ service, scope, source: "files" });
+  let returned = false, released = false;
+  let closing: Promise<void> | undefined;
+  const moved = audited.move({ ...fileRequest(source), destination: "renamed" });
+  void moved.then(() => { returned = true; }, () => {});
+  try {
+    assert.equal(records.length, 1);
+    assert.equal(await present(join(root, "source")), true);
+    assert.equal(await present(join(root, "renamed")), false);
+    before.resolve();
+    await Promise.race([responding.promise, moved]);
+    assert.equal(await present(join(root, "renamed")), true);
+    assert.equal(returned, false);
+    closing = audited[Symbol.asyncDispose]().then(() => { released = true; });
+    await assert.rejects(audited.list({ path: "" }), /Service client is closed/);
+    assert.equal(released, false);
+  } finally {
+    before.resolve();
+    after.resolve();
+  }
   const result = await moved;
+  await closing;
+  assert.equal(released, true);
+  assert.equal(scope.active, true);
   const callId = records[0].payload.callId;
   assert.deepEqual(records, [
     { event: "file-system.request", payload: { callId, operation: "move", path: "source", ctime: source.ctime, destination: "renamed" } },
     { event: "file-system.response", payload: { callId, operation: "move", status: "completed", ctime: result.ctime } },
   ]);
-  await assert.rejects(audited.list({ path: "missing" }), rejects("NOT_FOUND"));
+  await using sibling = await createClient({ service, scope, source: "sibling" });
+  await assert.rejects(sibling.list({ path: "missing" }), rejects("NOT_FOUND"));
+  assert.equal(scope.auditFailure, undefined);
   const request = records[2];
   assert.deepEqual(records[3], { event: "file-system.response", payload: { callId: request.payload.callId, operation: "list", status: "failed", code: "NOT_FOUND" } });
   const serialized = JSON.stringify(records);
   assert.ok(!serialized.includes(root));
   assert.ok(!serialized.includes("private file contents"));
   assert.deepEqual(records, JSON.parse(serialized));
-  assert.ok(records.every(compileAuditSchemas(service.audits)));
+  const stored = (await readFile(auditPath, "utf8")).trimEnd().split("\n").map(line => JSON.parse(line) as {
+    source: string; entry: FileSystemAuditEntry;
+  });
+  assert.deepEqual(stored, records.map((entry, index) => ({ source: index < 2 ? "files" : "sibling", entry })));
+  assert.deepEqual(await service.summarizeAudit((async function* () {
+    for (const { source, entry } of stored) if (source === "files") yield entry;
+  })()), { created: 0, moved: 1, trashed: 0, uncertain: 0 });
 });
 
 test("fails closed on a request audit rejection and does not replay a write after a response audit rejection", posix, async t => {
@@ -361,16 +401,30 @@ test("fails closed on a request audit rejection and does not replay a write afte
   await writeFile(join(root, path), "contents");
   const [entry] = await client.list({ path: "" });
   const request = { path, ctime: entry.ctime, destination };
-  const first = await service.createClient(async () => { throw new Error("audit unavailable"); });
-  await assert.rejects(first.move(request), rejects("AUDIT_REQUEST_FAILED"));
-  assert.equal(await present(join(root, path)), true);
-  assert.equal(await present(join(root, destination)), false);
+  const cause = new Error("audit unavailable");
+  const requestEvents: string[] = [];
+  const requestScope = createAuditScope({ record(_, { event }) { requestEvents.push(event); throw cause; } });
+  t.after(() => assert.rejects(requestScope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/));
+  {
+    await using first = await createClient({ service, scope: requestScope, source: "request-fault" });
+    await assert.rejects(first.move(request), rejects("AUDIT_REQUEST_FAILED"));
+    assert.deepEqual(requestEvents, ["file-system.request"]);
+    assert.deepEqual(requestScope.auditFailure, { source: "request-fault", cause });
+    assert.equal(await present(join(root, path)), true);
+    assert.equal(await present(join(root, destination)), false);
+  }
   const events: string[] = [];
-  const second = await service.createClient(async ({ event }) => {
-    events.push(event);
-    if (event === "file-system.response") throw new Error("audit unavailable");
+  const responseScope = createAuditScope({
+    async record(_, { event }) {
+      events.push(event);
+      if (event === "file-system.response") throw cause;
+    },
   });
+  t.after(() => assert.rejects(responseScope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/));
+  await using second = await createClient({ service, scope: responseScope, source: "response-fault" });
   await assert.rejects(second.move(request), rejects("AUDIT_RESPONSE_FAILED"));
+  assert.deepEqual(responseScope.auditFailure, { source: "response-fault", cause });
+  await assert.rejects(second.move(request), /Audit scope acknowledgement failed/);
   assert.deepEqual(events, ["file-system.request", "file-system.response"]);
   assert.equal(await present(join(root, path)), false);
   assert.equal(await readFile(join(root, destination), "utf8"), "contents");
@@ -438,7 +492,9 @@ test("createDirectory does not claim a directory created by another caller", pos
 for (const code of ["EACCES", "EIO"]) test(`createDirectory reports partial failure evidence on ${code} without rollback`, posix, async t => {
   const { root, service } = await fixture(t);
   const entries: FileSystemAuditEntry[] = [];
-  const client = await service.createClient(async entry => { entries.push(entry); });
+  const conforms = compileAuditSchemas(service.audits);
+  await using scope = createAuditScope({ async record(_, entry) { assert.ok(conforms(entry)); entries.push(entry); } });
+  await using client = await createClient({ service, scope, source: "files" });
   const native = createDirectoryIo.mkdir;
   const call = t.mock.method(createDirectoryIo, "mkdir", async (path: string) => {
     if (basename(path) === "second") {
@@ -507,19 +563,30 @@ test("createDirectory keeps large outcome messages within the Runner limit", pos
 
 test("createDirectory audit acknowledgements gate the write and preserve confirmed evidence", posix, async t => {
   const { root, service } = await fixture(t);
-  const requests = await service.createClient(async () => { throw new Error("request audit unavailable"); });
-  await assert.rejects(requests.createDirectory({ path: "before" }), {
-    code: "AUDIT_REQUEST_FAILED", message: new FileSystemError("AUDIT_REQUEST_FAILED").message,
-  });
-  assert.equal(await present(join(root, "before")), false);
+  const requestScope = createAuditScope({ async record() { throw new Error("request audit unavailable"); } });
+  t.after(() => assert.rejects(requestScope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/));
+  {
+    await using requests = await createClient({ service, scope: requestScope, source: "request-fault" });
+    await assert.rejects(requests.createDirectory({ path: "before" }), {
+      code: "AUDIT_REQUEST_FAILED", message: new FileSystemError("AUDIT_REQUEST_FAILED").message,
+    });
+    assert.equal(await present(join(root, "before")), false);
+  }
   const entries: FileSystemAuditEntry[] = [];
-  const responses = await service.createClient(async entry => {
-    entries.push(entry);
-    if (entry.event === "file-system.response") {
-      if (entry.payload.operation === "createDirectory") entry.payload.effects.created.push("not-ours");
-      throw new Error("response audit unavailable");
-    }
+  const conforms = compileAuditSchemas(service.audits);
+  const responseScope = createAuditScope({
+    async record(_, entry) {
+      assert.ok(conforms(entry));
+      entries.push(entry);
+      if (entry.event === "file-system.response") {
+        assert.equal(entry.payload.operation, "createDirectory");
+        entry.payload.effects.created.push("not-ours");
+        throw new Error("response audit unavailable");
+      }
+    },
   });
+  t.after(() => assert.rejects(responseScope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/));
+  await using responses = await createClient({ service, scope: responseScope, source: "response-fault" });
   await assert.rejects(responses.createDirectory({ path: "after" }), error => {
     assert.ok(error instanceof FileSystemError);
     assert.match(error.message, /Created: 1 \("after"\)/u);
@@ -529,6 +596,7 @@ test("createDirectory audit acknowledgements gate the write and preserve confirm
     return true;
   });
   assert.deepEqual(await readdir(root), ["after"]);
+  assert.equal(entries.length, 2);
   assert.equal(entries[0].payload.callId, entries[1].payload.callId);
   assert.equal(entries[1].event, "file-system.response");
   assert.equal(entries[1].payload.status, "completed");
@@ -538,7 +606,9 @@ test("does not use a replacement directory at the configured root path", posix, 
   const parent = await temp(t);
   const root = join(parent, "root");
   await mkdir(root);
-  const client = await createFileSystemService(root).createClient(async () => {});
+  const service = createFileSystemService(root);
+  await using scope = createAuditScope({ async record() {} });
+  await using client = await createClient({ service, scope, source: "files" });
   await rename(root, join(parent, "original"));
   await mkdir(root);
   await assert.rejects(client.list({ path: "" }), rejects("REVALIDATE"));
