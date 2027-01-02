@@ -109,6 +109,65 @@ test("an ACK fault cooperatively stops native Chat transport without discarding 
   await assert.rejects(scope[Symbol.asyncDispose](), scopeFault);
 });
 
+for (const [phase, wiring, first] of [
+  ["request ACK", "shared", "audit"],
+  ["request ACK", "forwarded", "audit"],
+  ["in flight", "shared", "audit"],
+  ["in flight", "forwarded", "audit"],
+  ["request ACK", "forwarded", "cancelled"],
+  ["in flight", "forwarded", "cancelled"],
+  ["in flight", "forwarded", "timeout"],
+] as const) test(`Chat ${phase} with a ${wiring} signal preserves ${first} as the first stop`, { timeout: 10_000 }, async t => {
+  if (first === "timeout") t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ready = Promise.withResolvers<void>(), ack = Promise.withResolvers<void>();
+  const inFlight = phase === "in flight";
+  let pulls = 0, releases = 0;
+  const wire = await mockLlmHttp(t, () => new Response(new ReadableStream({
+    pull(stream) {
+      if (++pulls === 1) stream.enqueue(new TextEncoder().encode(eventStream(chatEvents([textItem("private output")]))));
+      else ready.resolve(); // The parser has observed usage and is waiting for EOF.
+    },
+    cancel() { releases++; },
+  }, { highWaterMark: 0 }), { headers: { "content-type": "text/event-stream" } }), ["gpt-6.1-terra"]);
+  const cause = new Error("private sink rejection"), records: AuditEntry[] = [];
+  const scope = createAuditScope({ record(source, entry) {
+    if (source === "sibling") throw cause;
+    records.push(entry);
+    if (!inFlight && entry.event === "chat.request") { ready.resolve(); return ack.promise; }
+    return Promise.resolve();
+  } });
+  const sibling = scope.createAudit("sibling"), caller = new AbortController();
+  if (wiring === "forwarded") sibling.signal.addEventListener("abort", () => caller.abort(), { once: true });
+  const signal = wiring === "shared" ? sibling.signal : caller.signal;
+  const primary = await createClient({ service: chat(wire.credentials), scope, source: "primary" });
+  try {
+    const work = assert.rejects(primary.chat({ ...chatRequest(), signal }), scopeFault);
+    try {
+      await ready.promise;
+      if (first === "cancelled") caller.abort("private caller reason");
+      if (first === "timeout") t.mock.timers.tick(timeoutMs);
+      await assert.rejects(sibling({ event: "test.failure" }), error => error === cause);
+    } finally { ack.resolve(); }
+    await work;
+    assert.deepEqual(scope.auditFailure, { source: "sibling", cause });
+    assert.equal(wire.calls, inFlight ? 1 : 0);
+    assert.equal(releases, inFlight ? 1 : 0);
+    assert.deepEqual(records.map(entry => entry.event), ["chat.request", "chat.response"]);
+    const response = records[1].payload;
+    assert.equal(response?.callId, records[0].payload?.callId);
+    assert.equal(response?.status, first === "cancelled" ? "cancelled" : "failed");
+    if (first === "cancelled") assert.equal(response?.error, undefined);
+    else assert.deepEqual(response?.error, first === "timeout"
+      ? { code: "TIMEOUT", message: "The model request exceeded its deadline." }
+      : { code: "TRANSPORT", message: "The model request failed; consult private diagnostics if available." });
+    assert.deepEqual(response?.tokenUsage, inFlight ? { inputTokens: 17, outputTokens: 9, cacheReadTokens: 3, reasoningTokens: 4 } : undefined);
+    assert.doesNotMatch(JSON.stringify(records), /private output|private sink rejection|private caller reason/);
+  } finally {
+    await primary[Symbol.asyncDispose]();
+    await assert.rejects(scope[Symbol.asyncDispose](), scopeFault);
+  }
+});
+
 test("a scoped Chat failure stops native search without losing its partial search count or reporting a timeout", { timeout: 10_000 }, async t => {
   const reading = Promise.withResolvers<void>(); let releases = 0, pulls = 0;
   const wire = await mockLlmHttp(t, () => new Response(new ReadableStream({

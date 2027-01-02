@@ -7,7 +7,7 @@ import { LlmCallError, publicError } from "../errors.ts";
 import { PiClient } from "../pi/client.ts";
 import { captureServiceOptions, type ModelSettings } from "../pi/settings.ts";
 import type { LlmServiceOptions } from "../service-options.ts";
-import { captureAbortSignal, isAborted } from "../request-abort.ts";
+import { captureAbortSignal, isAborted, onAbort } from "../request-abort.ts";
 import { clientLifetime } from "../lifecycle.ts";
 import { validTokenUsage } from "../usage.ts";
 import { summarizeChatAudit } from "../summarize-audit.ts";
@@ -111,10 +111,17 @@ export function createChatService(options: LlmServiceOptions) {
         return { status: "failed", error };
       }
       const { body, signal, instructions, input } = captured;
-      if (isAborted(signal)) return cancelled();
-      await save({ event: "chat.request", payload: { callId, provider: settings.provider, model: settings.model, timeoutMs,
-        instructionsSha256: createHash("sha256").update(instructions).digest("hex"), toolsSha256: chatToolsSha256(body.tools) } });
-      if (isAborted(signal)) return cancelled();
+      let callerCancelled = false;
+      const unlisten = onAbort(signal, () => {
+        // Latch genuine cancellation so a later scope fault cannot reclassify it at the ACK gate.
+        if (!isAborted(auditSignal)) callerCancelled = true;
+      });
+      try {
+        if (callerCancelled) return cancelled();
+        await save({ event: "chat.request", payload: { callId, provider: settings.provider, model: settings.model, timeoutMs,
+          instructionsSha256: createHash("sha256").update(instructions).digest("hex"), toolsSha256: chatToolsSha256(body.tools) } });
+      } finally { unlisten(); }
+      if (callerCancelled) return cancelled();
       let reply;
       try {
         const prepared = client.prepareResponse(body, values => decodeItems(values, input));

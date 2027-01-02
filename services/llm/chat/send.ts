@@ -1,7 +1,7 @@
 /** Per-invocation cancellation/deadline arbitration; late transport results never produce a second result. */
 import type { ChatObservations, ChatReply, PreparedChat } from "../pi/types.ts";
 import { LlmCallError, publicError } from "../errors.ts";
-import { onAbort, onAuditFailure } from "../request-abort.ts";
+import { isAborted, onAbort, onAuditFailure } from "../request-abort.ts";
 import { captureChatJson } from "./input.ts";
 import { responseJsonLimits } from "../limits.ts";
 export async function sendChat<Item>(prepared: PreparedChat<Item>, timeoutMs: number, abortSignal?: AbortSignal,
@@ -28,7 +28,10 @@ export async function sendChat<Item>(prepared: PreparedChat<Item>, timeoutMs: nu
         : { ...partial, status: "failed", error: publicError("TIMEOUT", "chat") });
     });
   }
-  const dispose = onAbort(abortSignal, () => stop("cancelled"));
+  const dispose = onAbort(abortSignal, () => {
+    // The host can forward a scope fault before our audit listener runs.
+    if (!isAborted(auditSignal)) stop("cancelled");
+  });
   const unlisten = onAuditFailure(auditSignal, controller);
   const timer = setTimeout(() => stop("timeout"), timeoutMs);
   const pending = observe(() => Promise.resolve().then(() => {
