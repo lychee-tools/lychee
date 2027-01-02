@@ -14,7 +14,7 @@ Validate and derive PDFs under a host-selected directory on **macOS and Linux, u
 Install the package with its only peer, `@lychee-tools/contract`:
 
 ```sh
-npm install @lychee-tools/service-pdf "@lychee-tools/contract@^0.3.0"
+npm install @lychee-tools/service-pdf @lychee-tools/contract
 ```
 
 ## Usage

@@ -14,7 +14,7 @@ Give a Lychee job or conversation access to one local directory on **macOS and L
 Install the package with its only peer, `@lychee-tools/contract`:
 
 ```sh
-npm install @lychee-tools/service-file-system "@lychee-tools/contract@^0.3.0"
+npm install @lychee-tools/service-file-system @lychee-tools/contract
 ```
 
 ## Usage
