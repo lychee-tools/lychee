@@ -1,8 +1,8 @@
 /** One claimed input's model/tool loop and durable stop/failure boundary. */
 import { isPromise } from "node:util/types";
-import { createAuditScope, type AuditScope, type AuditEntry, type JsonValue, type ChatModel } from "@lychee-tools/contract";
+import { createAuditScope, type AuditScope, type AuditEntry, type JsonValue, type ChatRequest } from "@lychee-tools/contract";
 const CHAT_SOURCE = "chat";
-import { projectChatOutput } from "./chat-projection.ts";
+import { captureChatResponse, projectChatOutput, type CapturedChatResponse } from "./chat-projection.ts";
 import { captureAuditEntry } from "../audit.ts";
 import type { ConversationErrorCode, ConversationToolResult } from "./contracts.ts";
 import { captureToolResult, freezeJson } from "./tools.ts";
@@ -20,6 +20,7 @@ import { argument, captureJsonObjectPayload, nonempty } from "../value.ts";
 import { acquireService, disposeServices } from "../services.ts";
 
 type TurnEndReason = { kind: "stopped" } | { kind: "failed"; code: ConversationErrorCode };
+type ChatCall = (request: ChatRequest) => Promise<CapturedChatResponse>;
 /** Live identity only: never serialized, reconstructed from savedDecision, or reused after completion. */
 export type ToolExecutionScope = Readonly<{ callId: string; tool: DerivedTool; arguments: { [key: string]: JsonValue } }>;
 export class ConversationExecution {
@@ -235,7 +236,7 @@ export class ConversationExecution {
   }
   async runTurn(): Promise<void> {
     let parked = false, finishFailure: unknown;
-    let chat: ChatModel["chat"] | undefined;
+    let chat: ChatCall | undefined;
     const modelClients: AsyncDisposable[] = [], roots = new WeakSet<object>();
     try {
       segment: for (;;) {
@@ -263,8 +264,10 @@ export class ConversationExecution {
         }
         this.admit();
         if (!chat) {
-          const { client, observeCall } = await acquireService(this.config.chat, this.auditScope, CHAT_SOURCE, modelClients, roots);
-          const invoke = methodValue(client, "chat") as ChatModel["chat"];
+          const { client, observeCall } = await acquireService(this.config.chat, this.auditScope, CHAT_SOURCE, modelClients, roots, {
+            capture: (name, result, reject) => name === "chat" ? captureChatResponse(result, reject) : undefined,
+          });
+          const invoke = methodValue(client, "chat") as ChatCall;
           chat = request => captureServiceFailure(observeCall, () => invoke(request));
           await this.checkOwnership();
         }
@@ -278,7 +281,7 @@ export class ConversationExecution {
         const reported = saved?.status === response.status || saved?.status === "cancelled" && response.status === "failed";
         if (!saved || saved.sequence <= before || !reported) { this.fail("RECORDING_FAILED"); break; }
         if (response.status !== "completed") { this.fail("MODEL_FAILED"); break; }
-        const projection = projectChatOutput(response.output, this.config.tools);
+        const projection = projectChatOutput(response.output(), this.config.tools);
         await this.file.update(async () => {
           if (!this.accepting) return;
           try { await this.file.append(projection.rows, projection.admissions); }

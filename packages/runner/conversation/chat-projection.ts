@@ -1,5 +1,6 @@
 /** Convert native Responses items at the durable projection boundary, without granting tool execution. */
-import type { ChatOutputItem, JsonValue } from "@lychee-tools/contract";
+import { isProxy } from "node:util/types";
+import type { JsonValue } from "@lychee-tools/contract";
 import type { CapturedTool } from "./tools.ts";
 import { conversationJson } from "./json.ts";
 import { object } from "../value.ts";
@@ -7,8 +8,29 @@ import type { ConversationPayload, ToolArgumentAdmission } from "./state.ts";
 
 function invalid(): never { throw new TypeError("Invalid completed Responses output."); }
 function isNativeId(value: unknown): value is string { return typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}(?![\s\S])/.test(value); }
-export function projectChatOutput(output: readonly ChatOutputItem[], tools: readonly CapturedTool[]) {
-  const captured = conversationJson(output, 100_000_000);
+export type CapturedChatResponse = { status: string | undefined; output: () => JsonValue };
+
+export function captureChatResponse(result: unknown, reject: (cause: unknown) => never): Promise<CapturedChatResponse> {
+  function capture(value: unknown): CapturedChatResponse {
+    if (value === null || value === undefined || isProxy(value)) throw new TypeError("Invalid Chat response.");
+    const field = Object.getOwnPropertyDescriptor(value, "status");
+    if (field && !Object.hasOwn(field, "value")) throw new TypeError("Invalid Chat response status.");
+    const rawStatus: unknown = field?.value;
+    const status = typeof rawStatus === "string" ? rawStatus : undefined;
+    if (status !== "completed") return { status, output: invalid };
+    try {
+      const field = Object.getOwnPropertyDescriptor(value, "output");
+      const output = conversationJson(field && Object.hasOwn(field, "value") ? field.value : undefined, 100_000_000);
+      return { status, output: () => output };
+    } catch (cause) {
+      // A missing or mismatched ACK takes precedence over invalid output.
+      return { status, output: () => { throw cause; } };
+    }
+  }
+  return Promise.prototype.then.call(result, capture, reject) as Promise<CapturedChatResponse>;
+}
+
+export function projectChatOutput(captured: JsonValue, tools: readonly CapturedTool[]) {
   if (!Array.isArray(captured) || !captured.length) invalid();
   const admissions = new Map<string, ToolArgumentAdmission>();
   const rows: ConversationPayload[] = [], failures: ConversationPayload[] = [];
