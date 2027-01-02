@@ -1,0 +1,9 @@
+---
+"@lychee-tools/contract": minor
+---
+
+Breaking: replace `defineService` with `createService(definition)`, the inference, Operation-checking and shallow snapshot helper. Add the required `audits` map with each emitted event's description and, for entries with a payload, its JSON Schema. Use `audits: {}` only if the Service emits no events. Replace explicit `Service<Client, Entry>` with `Service<Client, typeof audits>` and use `AuditEntryOf<typeof audits>` for separately typed producers and reducers.
+
+Rename the declaration's `createClient(audit)` hook to `clientFactory(audit)`. Its callable `AuditCallback<TEntry>` now has a required read-only `signal`; pass it to work that can stop cooperatively on acknowledgement failure. Return a native Promise from the factory and every public business method, including unaudited methods. Hand over independently owned resources on every acquisition.
+
+For direct use, replace `service.createClient(audit)` with the package's root helpers: `await using scope = createAuditScope({ record: persistAuditDurably })` followed by `await using client = await createClient({ service, scope, source })`. The recorder receives `(source, entry)` and returns a Promise that acknowledges durable storage. Use an explicit async no-op to opt out of retention. Release each client before closing the scope. The first rejected acknowledgement faults the scope and stops new managed work; scope disposal reports the fault even if the operation error was caught. The scope drains submitted acknowledgements, not factories or clients, then awaits the optional `[Symbol.asyncDispose]` on its options for recorder resources it owns. Leave the disposer off when recorder resources are shared and released by an external owner. Await acquisitions and calls before releasing the scope so admitted work and cleanup can record final evidence.

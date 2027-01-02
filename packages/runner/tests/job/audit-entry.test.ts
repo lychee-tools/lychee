@@ -38,13 +38,22 @@ for (const name of ["extra", "non-object", "array", "missing-event", "bad-event"
       before: event("Recorded before the injected error.", callPayload),
       after: event("Drained accepted work after the error.", callPayload),
     },
-      async createClient(callback) { audit = callback; return { async [Symbol.asyncDispose]() {} }; },
+      async clientFactory(callback) { audit = callback; return { async [Symbol.asyncDispose]() {} }; },
     } } });
+    const badArity = name === "extra-argument" || name === "missing-argument";
     const run = await runner.run({ jobId: "closed-entry", async execute() {
       await audit({ event: "before", payload: drain });
-      await assert.rejects(Reflect.apply(audit, undefined, args), { code: "INVALID_ARGUMENT" });
-      await assert.rejects(audit({ event: "not-admitted", payload: { callId: "not-recorded" } }), { code: "INVALID_ARGUMENT" });
-      await assert.rejects(audit({ event: "no-id" }), { code: "INVALID_ARGUMENT" });
+      if (badArity) {
+        await assert.rejects(Reflect.apply(audit, undefined, args), /exactly one entry/);
+        assert.equal(audit.signal.aborted, false, "malformed invocation never submits an ACK");
+      } else {
+        await assert.rejects(Reflect.apply(audit, undefined, args), { code: "INVALID_ARGUMENT" });
+        assert.equal(audit.signal.aborted, true);
+      }
+      await assert.rejects(audit({ event: "not-admitted", payload: { callId: "not-recorded" } }),
+        badArity ? { code: "INVALID_ARGUMENT" } : /acknowledgement failed/);
+      assert.equal(audit.signal.aborted, true);
+      await assert.rejects(audit({ event: "no-id" }), /acknowledgement failed/);
       await audit({ event: "after", payload: drain });
     } });
     assert.equal(run.status, "failed"); assert.equal(run.errorCode, "RECORDING_FAILED"); assert.equal(traps, 0);
@@ -63,7 +72,7 @@ test("recording and statistics use the same entry fields, without materializing 
     object: event("Supplied an empty object.", { type: "object", additionalProperties: false }),
     data: event("Supplied a nested object.", auditPayload({ nested: { type: "array", items: {} } }, ["nested"])),
   },
-    async createClient(audit) {
+    async clientFactory(audit) {
       return { send: audit, async [Symbol.asyncDispose]() {} };
     },
     async summarizeAudit(entries) {

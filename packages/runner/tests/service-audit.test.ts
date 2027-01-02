@@ -183,7 +183,7 @@ for (const [name, payload] of Object.entries({
   assert.deepEqual(await readFile(output), previous); assert.deepEqual(await handle.getSummary(), good);
   assert.equal(await readFile(source, "utf8"), bad.bytes);
 
-  const services = { llm: { description: "Synthetic scoped test service.", audits: responseAudits, summarizeAudit: summarizeLlmAudit, createClient: async (emit: AuditCallback) => ({ emit, async [Symbol.asyncDispose]() {} }) } };
+  const services = { llm: { description: "Synthetic scoped test service.", audits: responseAudits, summarizeAudit: summarizeLlmAudit, clientFactory: async (emit: AuditCallback) => ({ emit, async [Symbol.asyncDispose]() {} }) } };
   const job = createJobRunner({ recordDirectory: f.recordDirectory, services });
   const goodJob = await job.run({ jobId: "metering", async execute({ llm }) { await llm.emit({ event: "llm.response", payload: metering }); } });
   const jobSummary = join(f.recordDirectory, "results", "jobs", "metering.jsonl"), earlier = await readFile(jobSummary);
@@ -221,7 +221,7 @@ test("Job checks complete LLM repeats before counting them on write, replay, and
   const first = { event: "llm.response", payload: metering };
   // Only the business output changes. Equal metrics cannot hide a conflicting record.
   const conflict = { ...first, payload: { ...metering, response: { status: "completed", output: "different" } } };
-  const services = { llm: { description: "Synthetic scoped test service.", audits: responseAudits, summarizeAudit: summarizeLlmAudit, createClient: async (emit: AuditCallback) => ({ emit, async [Symbol.asyncDispose]() {} }) } };
+  const services = { llm: { description: "Synthetic scoped test service.", audits: responseAudits, summarizeAudit: summarizeLlmAudit, clientFactory: async (emit: AuditCallback) => ({ emit, async [Symbol.asyncDispose]() {} }) } };
   const runner = createJobRunner({ recordDirectory, services });
   const result = await runner.run({ jobId, async execute({ llm }) {
     await llm.emit(first); await llm.emit(first);

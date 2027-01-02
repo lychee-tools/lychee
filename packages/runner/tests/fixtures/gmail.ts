@@ -28,5 +28,5 @@ const gmailAudits = {
     auditPayload({ ...gmailCall, request: object, response: object, metadata: auditPayload({ elapsedMs: number }, ["elapsedMs"]) }, ["callId", "account", "operation", "response"])),
 };
 export function createGmailService(account: string) {
-  return { description: "Synthetic archive lookup", audits: gmailAudits, async createClient(audit: AuditCallback<GmailAuditEntry>) { return gmailClient.create(account, { audit }); } };
+  return { description: "Synthetic archive lookup", audits: gmailAudits, async clientFactory(audit: AuditCallback<GmailAuditEntry>) { return gmailClient.create(account, { audit }); } };
 }

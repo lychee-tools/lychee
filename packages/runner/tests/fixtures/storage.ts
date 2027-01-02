@@ -99,5 +99,5 @@ const storageAudits = {
   ] }),
 };
 export function createStorageService(filePath: string) {
-  return { description: "Synthetic JSON file", audits: storageAudits, async createClient(audit: AuditCallback<AuditEntry>) { return storageClient.create(filePath, { audit }); }, summarizeAudit: summarizeStorageAudit };
+  return { description: "Synthetic JSON file", audits: storageAudits, async clientFactory(audit: AuditCallback<AuditEntry>) { return storageClient.create(filePath, { audit }); }, summarizeAudit: summarizeStorageAudit };
 }

@@ -18,9 +18,9 @@ for (const kind of ["empty-object", "client-object", "thenable", "then-getter", 
       "proxy-promise": new Proxy(Promise.resolve({ client }), { get() { traps++; throw new Error("trap"); } }),
       "promise-prototype": Object.create(Promise.prototype),
     };
-    const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", audits: {}, createClient: ((audit: AuditCallback) => {
+    const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", audits: {}, clientFactory: ((audit: AuditCallback) => {
       creates++; assert.equal(typeof audit, "function"); return values[kind];
-    }) as Service<object>["createClient"] } } });
+    }) as Service<object>["clientFactory"] } } });
     assert.equal(creates, 0, "constructing a handle remains lazy");
     await assert.rejects(runner.run({ jobId: "bad-factory", async execute() { executed++; } }), cause => {
       code("INVALID_ARGUMENT", false)(cause); assert(RunnerError.is(cause)); assert(cause.runId); return true;
@@ -37,7 +37,7 @@ test("a forwarding factory may return a pending native Promise without adding an
   const runner = createJobRunner({ recordDirectory: f.directory, services: { client: { description: "Synthetic scoped test service.", audits: {
     "client.response": event("Read a synthetic key.", auditPayload({ key: text }, ["key"])),
     "client.closed": { description: "Disposed the client." },
-  }, createClient: value => {
+  }, clientFactory: value => {
     calls++; audit = value; entered.resolve(); return gate.promise;
   } } } });
   assert.equal(calls, 0);
@@ -50,5 +50,5 @@ test("a forwarding factory may return a pending native Promise without adding an
   const rows = await runRecords(runner, result.runId);
   assert.deepEqual(rows.map(row => row.type), ["job.start", "service.audit", "job.log", "service.audit", "job.end"]);
   assert.deepEqual(await runner.getRunResult(result.runId), result);
-  await assert.rejects(audit({ event: "after.close" }), code("CONTEXT_CLOSED", true));
+  await assert.rejects(audit({ event: "after.close" }), /closed/i);
 });

@@ -13,7 +13,7 @@ test("LLM Agent factory has only declared auxiliary operations, reusing frozen b
     assert.equal(Object.values(module.operations)[index].inputSchema, parameters); assert.equal(Object.values(module.operations)[index].outputSchema, resultSchema);
     assert.ok(Object.isFrozen(Object.values(module.operations)[index]));
   }
-  assert.deepEqual(Object.keys(module).sort(), ["audits", "createClient", "description", "operations", "summarizeAudit"]);
+  assert.deepEqual(Object.keys(module).sort(), ["audits", "clientFactory", "description", "operations", "summarizeAudit"]);
   assert.deepEqual(Object.keys(module.audits).sort(), ["llm.request", "llm.response"]);
   assert.ok(module.description.trim() && module.description.isWellFormed());
   assert.match(module.description, /Inputs are sent externally/);

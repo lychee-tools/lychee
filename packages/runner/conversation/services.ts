@@ -1,24 +1,21 @@
 /** Per-call audited services and invocation-local views of explicitly supplied read capabilities. */
-import { isPromise } from "node:util/types";
-import { argument, object } from "../value.ts";
+import type { JsonValue } from "@lychee-tools/contract";
+import { argument } from "../value.ts";
 import { RunnerError } from "../errors.ts";
 import type { ToolContext } from "./tool-types.ts";
 import type { LogPayload } from "../types.ts";
 import { WriteInvocation, writeBindingFor, methodValue, type WriteTarget } from "./write-binding.ts";
-import { captureAsyncDisposable, clientMethods, disposeServices } from "../services.ts";
-import type { AuditCallback } from "@lychee-tools/contract";
+import { acquireService, disposeServices } from "../services.ts";
 import type { ConversationExecution, ToolExecutionScope } from "./execute.ts";
 import { isApiLoader } from "./codemode/load-api.ts";
+import { captureOperationResult } from "./operation-result.ts";
 import { createScopedClientMethod } from "./client-method.ts";
+import { captureServiceFailure } from "./failure.ts";
 
 const unsafeMembers = new Set(["__proto__", "constructor", "prototype", "then", "toJSON"]);
-function plain(value: unknown): asserts value is object {
-  argument(object(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value)));
-}
-
 export async function bindConversationServices(execution: ConversationExecution, scope: ToolExecutionScope) {
-  let accepting = true, auditing = true, factoryFailed = false;
-  const owned = new Map<object, AsyncDisposable>();
+  let accepting = true, factoryFailed = false;
+  const owned: AsyncDisposable[] = [], roots = new WeakSet<object>();
   const invocation = new WriteInvocation(writeBindingFor(scope.tool), scope.arguments,
     () => execution.admitCall(scope), () => execution.checkOwnership(), cause => execution.serviceFailure(cause));
   const pending = new Set<Promise<unknown>>();
@@ -41,57 +38,48 @@ export async function bindConversationServices(execution: ConversationExecution,
       return track(invoke());
     } catch (cause) { const rejected = Promise.reject<T>(cause); void rejected.catch(() => {}); return rejected; }
   }
-  const bindAudit = (source: string): AuditCallback => (...args) => {
-    const operation = (async () => {
-      if (!auditing) throw closed("conversation.audit");
-      await execution.audit(source, ...args);
-    })();
-    return track(operation);
-  };
   async function cleanup() {
     accepting = false; invocation.close();
-    try {
-      try { await disposeServices(owned.values()); }
-      finally { await Promise.allSettled([...pending]); }
-    } finally { auditing = false; }
+    try { await disposeServices(owned); }
+    finally { await Promise.allSettled([...pending]); }
   }
   try {
     const clients: Record<string, object> = Object.create(null);
     const managedFunctions = new Set<unknown>(), readFunctions = new Set<unknown>();
     for (const [source, definition] of isApiLoader(scope.tool.execute) ? [] : Object.entries(execution.config.auxiliaryServices)) {
       admit();
-      let created: unknown, client: unknown;
-      // Only a factory throw/rejection is a tool-scoped initialization failure.
-      try { created = Reflect.apply(definition.createClient, undefined, [bindAudit(source)]); }
-      catch (cause) { factoryFailed = true; throw cause; }
-      argument(isPromise(created));
-      try { client = await created; }
-      catch (cause) { factoryFailed = true; throw cause; }
-      plain(client);
-      const disposable = captureAsyncDisposable(client);
-      if (disposable && !owned.has(client)) owned.set(client, disposable);
-      await execution.checkOwnership(); admit();
-      const methods = clientMethods(client);
-      const view: Record<string, unknown> = Object.create(null);
-      argument(!Object.hasOwn(methods, "managedWrites"));
       const owner = execution.config.operationSources[source];
+      const operations = new Set(owner?.methods.map(method => method.name));
+      const { client, raw, methods, observeCall } = await acquireService(definition, execution.auditScope, source, owned, roots, {
+        onFactoryFailure: () => { factoryFailed = true; },
+        capture: (name, result, reject) => operations.has(name) ? captureOperationResult(result, reject) : undefined,
+      });
+      await execution.checkOwnership(); admit();
+      const view: Record<string, unknown> = Object.create(null);
+      argument(!Object.hasOwn(client, "managedWrites"));
       if (owner) {
         const targets = new Map<string, WriteTarget>();
         for (const operation of owner.methods) {
-          const method = methodValue(client, operation.name);
+          const method = methods.get(operation.name);
+          argument(typeof method === "function");
           if (operation.kind !== "write") continue;
           argument(!readFunctions.has(method));
           managedFunctions.add(method);
-          targets.set(operation.name, Object.freeze({ owner, receiver: client, method, authority: operation.authority }));
+          const invoke = methodValue(client, operation.name);
+          targets.set(operation.name, Object.freeze({ owner, authority: operation.authority, receiver: raw, method,
+            invoke: (...args: unknown[]) => captureServiceFailure(observeCall, () => invoke(...args)) }));
         }
         invocation.addTargets(source, targets);
       }
       const reads = owner?.methods.filter(operation => operation.kind === "read").map(operation => operation.name) ?? [];
       for (const name of reads) {
         argument(!unsafeMembers.has(name));
-        const method = methodValue(client, name);
+        const method = methods.get(name);
+        argument(typeof method === "function");
         argument(!managedFunctions.has(method)); readFunctions.add(method);
-        view[name] = createScopedClientMethod((...args) => Reflect.apply(method, client, args),
+        // Declared reads are detached as JsonValue by the acquisition capture hook.
+        const invoke = methodValue(client, name) as (...args: unknown[]) => Promise<JsonValue>;
+        view[name] = createScopedClientMethod((...args) => captureServiceFailure(observeCall, () => invoke(...args)),
           (invoke, admitChild) => tracked(() => execution.checkOwnership(() => {
             admit();
             admitChild?.();

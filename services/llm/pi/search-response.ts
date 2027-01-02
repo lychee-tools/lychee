@@ -1,4 +1,5 @@
 import { LlmCallError, errorDetails, publicError } from "../errors.ts";
+import { modelAbortCode } from "../request-abort.ts";
 import { responseByteLimits } from "../limits.ts";
 import type { PiReply } from "./types.ts";
 import { parseOutput } from "./structured-output.ts";
@@ -166,6 +167,8 @@ export async function readSearchResponse(response: Response, signal: AbortSignal
       consume(decoder.decode(value, { stream: true }));
     }
     consume(decoder.decode(), true);
+    // Cancelling the reader can resolve read() with done rather than reject it.
+    signal.throwIfAborted();
     if (!terminal) {
       const webSearchUsage = publishWebUsage(false);
       return { status: "incomplete", error: publicError("INCOMPLETE"), diagnostics: diagnostics(),
@@ -174,7 +177,7 @@ export async function readSearchResponse(response: Response, signal: AbortSignal
     const content = [...items.values()];
     const details = isRecord(terminal.incomplete_details) ? terminal.incomplete_details : {};
     // A populated terminal is authoritative; a compact one can only use bound completed items.
-    const evidenceComplete = !signal.aborted && ["response.completed", "response.done"].includes(terminalType)
+    const evidenceComplete = ["response.completed", "response.done"].includes(terminalType)
       && terminal.status === "completed" && items.size > 0
       && observedSearchItems.every(item => items.get(text(item.id))?.type === "web_search_call");
     const webSearchUsage = publishWebUsage(evidenceComplete);
@@ -209,7 +212,7 @@ export async function readSearchResponse(response: Response, signal: AbortSignal
     // Cancel without awaiting an uncooperative stream; the common client bounds even ignored abort signals.
     cancel();
     const webSearchUsage = publishWebUsage(false);
-    return { ...metadata, ...(webSearchUsage ? { webSearchUsage } : {}), status: "failed", error: publicError(signal.aborted ? "TIMEOUT" : error instanceof LlmCallError ? error.code : "TRANSPORT"),
+    return { ...metadata, ...(webSearchUsage ? { webSearchUsage } : {}), status: "failed", error: publicError(signal.aborted ? modelAbortCode(signal) : error instanceof LlmCallError ? error.code : "TRANSPORT"),
       diagnostics: { ...diagnostics(), error: errorDetails(error) } };
   } finally { signal.removeEventListener("abort", cancel); reader?.releaseLock(); }
 }

@@ -4,9 +4,9 @@ import type { JsonValue, SummarizeAudit } from "@lychee-tools/contract";
 
 /** Runtime clients own disposal; dependency keys remain project-defined. */
 export type JobClients = Readonly<Record<string, object>>;
-/** Maintenance definitions may contain arbitrary unread metadata, including createClient. */
+/** Maintenance definitions may contain arbitrary unread metadata, including clientFactory. */
 export type AuditSummaryServices = Readonly<Record<string, AuditSummaryService | undefined>>;
-export type ClientsOf<T extends ServiceDefinitions> = { readonly [K in keyof T]: Awaited<ReturnType<NonNullable<T[K]>["createClient"]>> };
+export type ClientsOf<T extends ServiceDefinitions> = { readonly [K in keyof T]: Awaited<ReturnType<NonNullable<T[K]>["clientFactory"]>> };
 export type SummaryOf<T extends AuditSummaryServices> = [string, ServiceDefinitions] extends [keyof T, T] ? JobRunSummary : {
   readonly [K in keyof T as NonNullable<T[K]> extends { readonly summarizeAudit: SummarizeAudit<JsonValue, never> } ? K : never]:
     NonNullable<T[K]> extends { readonly summarizeAudit: SummarizeAudit<infer R, never> } ? R : never;

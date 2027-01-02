@@ -84,7 +84,7 @@ for (const event of ["chat.request", "chat.response"] as const) test(`audit ackn
   const cause = new Error("private fsync error");
   const f = await chatFixture(t, undefined, async entry => {
     if (entry.event === event) { entry.payload.callId = "corrupted"; throw cause; }
-  });
+  }, { expectAuditFailure: true });
   await assert.rejects(f.client.chat(chatRequest()), error => {
     assert(error instanceof ChatAuditError);
     assert.equal(error.cause, cause); assert.equal(error.entry.event, event); assert.notEqual(error.entry.payload.callId, "corrupted");
@@ -92,7 +92,9 @@ for (const event of ["chat.request", "chat.response"] as const) test(`audit ackn
   });
   assert.equal(f.send.mock.callCount(), event === "chat.request" ? 0 : 1);
   assert.equal(f.responses.length, event === "chat.request" ? 0 : 1);
-  await assert.rejects(f.client[Symbol.asyncDispose](), AggregateError);
+  assert.deepEqual(f.scope.auditFailure, { source: "chat", cause });
+  await f.client[Symbol.asyncDispose]();
+  await assert.rejects(f.scope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/);
 });
 
 test("provider/private error strings are replaced by controlled public errors, including the response audit", async t => {
@@ -106,10 +108,10 @@ test("provider/private error strings are replaced by controlled public errors, i
 
 test("only fixed service construction and one request argument are admitted", async t => {
   assert.throws(() => Reflect.apply(createChatService, undefined, [{ model: "other" }]), TypeError);
-  await assert.rejects(createChatService({ credentials: emptyCredentials(), model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 }).createClient({} as never), TypeError);
+  await assert.rejects(createChatService({ credentials: emptyCredentials(), model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 }).clientFactory({} as never), TypeError);
   let invoked = 0;
   const proxy = new Proxy(() => {}, { apply() { invoked++; } });
-  await assert.rejects(createChatService({ credentials: emptyCredentials(), model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 }).createClient(proxy as never), TypeError);
+  await assert.rejects(createChatService({ credentials: emptyCredentials(), model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 }).clientFactory(proxy as never), TypeError);
   assert.equal(invoked, 0);
   const f = await chatFixture(t);
   const reply = await Reflect.apply(f.client.chat, f.client, [chatRequest(), {}]);

@@ -1,4 +1,6 @@
 /** Host-selected model routing and separate audit surfaces, through synthetic local transport. */
+import { createClient } from "@lychee-tools/contract";
+import { testAuditScope } from "./fixtures/audit-scope.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Ajv } from "ajv";
@@ -50,12 +52,14 @@ test("concurrent auxiliary and native chat calls use their bound models, distinc
     assert.ok(validate(saved.payload), JSON.stringify(validate.errors));
     return saved;
   };
-  await using chat = await chatService.createClient(async entry => { audit.push(retained(entry)); });
-  await using auxiliary = await llmService.createClient(async entry => {
+  await using chatScope = testAuditScope<LlmChatAuditEntry>(async entry => { audit.push(retained(entry)); });
+  await using chat = await createClient({ service: chatService, scope: chatScope, source: "chat" });
+  await using llmScope = testAuditScope<LlmAuditEntry>(async entry => {
     const { event, payload } = retained(entry);
     if (event === "llm.request") before.push(payload);
     else after.push(payload);
   });
+  await using auxiliary = await createClient({ service: llmService, scope: llmScope, source: "llm" });
   for (let round=0; round<2; round++) {
     const results=await Promise.all([chat.chat(chatRequest()),auxiliary.generate({instructions:"Synthetic",input:"fixture",outputSchema:schema}),
       auxiliary.search({query:"synthetic",outputSchema:schema})]);
@@ -150,9 +154,11 @@ test("Services snapshot distinct selections and send the resolved native thinkin
     if (event === "llm.request") audit.push(payload);
     else responses.push(payload);
   };
-  await using first = await auxiliary.createClient(save);
-  await using second = await other.createClient(save);
-  await using chat = await conversation.createClient(async entry => { chatAudit.push(entry); });
+  await using llmScope = testAuditScope(save);
+  await using chatScope = testAuditScope<LlmChatAuditEntry>(async entry => { chatAudit.push(entry); });
+  await using first = await createClient({ service: auxiliary, scope: llmScope, source: "auxiliary" });
+  await using second = await createClient({ service: other, scope: llmScope, source: "other" });
+  await using chat = await createClient({ service: conversation, scope: chatScope, source: "chat" });
   const generate = { instructions: "Synthetic", input: "fixture", outputSchema: schema };
   const results = await Promise.all([first.generate(generate), second.generate(generate),
     first.search({ query: "synthetic", outputSchema: schema }), chat.chat(chatRequest())]);
@@ -169,7 +175,7 @@ test("Services snapshot distinct selections and send the resolved native thinkin
 test("wrong response model fails closed rather than relabeling or replaying output", async t => {
   const http=await mockChatHttp(t,()=>sse(...chatEvents([reasoningItem(),textItem()],false,luna)));
   const audit: LlmChatAuditEntry[]=[];
-  const chat=await openChat(async entry=>{audit.push(entry);}, http.credentials);
+  const chat=await openChat(t, async entry=>{audit.push(entry);}, http.credentials);
   const reply=await chat.chat(chatRequest());
   assert(reply.status==="failed"&&reply.error.code==="INVALID_OUTPUT");
   assert.equal(http.calls,1);assert.equal(audit.length,2);

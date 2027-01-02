@@ -14,19 +14,29 @@ Validate and derive PDFs under a host-selected directory on **macOS and Linux, u
 Install the package with its only peer, `@lychee-tools/contract`:
 
 ```sh
-npm install @lychee-tools/service-pdf "@lychee-tools/contract@^0.3.0"
+npm install @lychee-tools/service-pdf @lychee-tools/contract
 ```
 
 ## Usage
 
-Register the Service under a name of your choice:
+In a TypeScript ESM application using [Runner Jobs](https://github.com/lychee-tools/lychee/blob/main/packages/runner/JOB.md#wiring-jobrunner), pass an absolute `recordDirectory` from your application configuration and place `source.pdf` under the configured document root. Register the Service as `pdf`; Runner injects its client under that name in `execute`. Runner is a dependency of this example, not a peer of the Service.
 
 ```ts
+import { createJobRunner } from "@lychee-tools/runner";
 import { createPdfService } from "@lychee-tools/service-pdf";
 
 const pdf = createPdfService("/home/operator/documents");
-// In Runner: services: { pdf }
+const runner = createJobRunner({ recordDirectory, services: { pdf } });
+await runner.run({
+  jobId: "count-pdf-pages",
+  async execute({ pdf }, logger) {
+    const { totalPages } = await pdf.countPages({ path: "source.pdf" });
+    await logger.info("PDF pages counted", { totalPages });
+  },
+});
 ```
+
+For direct use without Runner, see the [Contract guide](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used) and [direct example](https://github.com/lychee-tools/lychee/blob/main/examples/basic/direct.ts).
 
 The factory resolves the absolute POSIX root once and pins its resolved directory path and identity, including when the configured root is reached through a symlink. Afterwards, file paths are relative to that directory. Each segment is well-formed Unicode, nonempty, no more than 255 UTF-8 bytes, and excludes `.`, `..`, control and format characters. Paths use `/` and may include existing subdirectories. Sources are regular files; the service checks path components with `lstat` and rejects symlink traversal on a best-effort basis. Use file names and directories controlled by trusted writers: the path checks do not make the service a sandbox against concurrent replacements.
 
@@ -66,6 +76,8 @@ Sources are **never removed**. Use the [File System Service](https://github.com/
 Write responses include `effects: { created, uncertain }`. `effects.created` contains confirmed output references (`{ path, ctime }`); `effects.uncertain` names outputs with an unconfirmed publication attempt. Programmatic clients can check `error instanceof PdfError` and read `error.effects`, a deeply frozen snapshot when evidence is available. The response audit's `effects` is the persisted record. To identify other destinations, compare the request with both lists; this does not establish that a name is unused. Missing evidence does not prove no effects.
 
 For its [audit evidence](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit), the Service emits `pdf.request` before I/O and `pdf.response` afterwards for each validated call, paired by `callId`. Both acknowledgements are awaited. Audit keeps relative requests, status, error codes, and compact metadata or write evidence, never absolute paths, raw platform errors, PDF contents, or base64. An unacknowledged response does not undo an already published output.
+
+A failed acknowledgement faults the host's audit scope, even if the caller catches the operation error. The scope rejects new managed work and rejects on disposal. See [Contract acknowledgement rules](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#audit-acknowledgement).
 
 The Service's `audits` exposes the request and response payload schemas for these records. The schemas describe what is recorded, separate from operation validation and acknowledgement; the exported summary also accepts raw audit streams.
 

@@ -52,7 +52,7 @@ for (const [name, fields] of auxiliaryPayloads) test(`Conversation records a dec
   const { runner, recordDirectory } = await conversationFixture(t, { configureServices: () => ({ receipts: {
     description: "Synthetic evidence source",
     audits: { "fixture.response": payload === undefined ? { description: "Recorded a marker." } : event("Recorded test data.", { const: payload }) },
-    async createClient() { return {}; },
+    async clientFactory() { return {}; },
   } }) });
   const handle = await runner.createConversation();
   await handle.sendMessage({ text: "synthetic message" });
@@ -78,13 +78,14 @@ for (const [name, response] of [["missing status", {}], ["null status", { status
     t.mock.method(ConversationExecution.prototype, "audit", async function (this: ConversationExecution, ...args: Parameters<typeof forward>) {
       if (args[0] !== "chat" || args[1].event !== "chat.response") return Reflect.apply(forward, this, args);
       turnSequence = this.turnSequence;
+      this.controller.signal.addEventListener("abort", () => { aborted = true; }, { once: true });
       try {
         const original = args[1].payload;
         assert.ok(original && typeof original === "object" && "callId" in original && "elapsedMs" in original);
         return await forward.call(this, "chat", { event: "chat.response", payload: {
           callId: original.callId, elapsedMs: original.elapsedMs, ...response,
         } });
-      } catch (cause) { error = cause; aborted = this.controller.signal.aborted; throw cause; }
+      } catch (cause) { error = cause; throw cause; }
     });
     const { runner, recordDirectory } = await conversationFixture(t);
     const handle = await runner.createConversation();

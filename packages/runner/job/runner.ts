@@ -4,11 +4,11 @@ import { execute } from "./execute.ts";
 import { captureServices } from "../service-definitions.ts";
 import { queries } from "./queries.ts";
 import { rebuildJobResults } from "./rebuild.ts";
-import type { ServiceDefinitions } from "../types.ts";
+import type { CheckedServiceDefinitions, ServiceDefinitions } from "../types.ts";
 import type { JobRunner, ClientsOf, HistorySummary, SummaryOf } from "./types.ts";
 
 export function createJobRunner<const TServices extends ServiceDefinitions>(
-  options: { recordDirectory: string; services: TServices },
+  options: { recordDirectory: string; services: TServices & NoInfer<CheckedServiceDefinitions<TServices>> },
 ): JobRunner<TServices> {
   argument(arguments.length === 1);
   const values = properties(options, ["recordDirectory", "services"]);

@@ -1,4 +1,4 @@
-import { defineService, type AuditCallback, type AuditEntryOf, type AuditEvents } from "@lychee-tools/contract";
+import { createService, type AuditCallback, type AuditEntryOf, type AuditEvents } from "@lychee-tools/contract";
 
 const audits = {
   "counter.read": {
@@ -14,10 +14,10 @@ interface CounterClient {
 }
 
 export function createCounterService(value: number) {
-  return defineService({
+  return createService({
     description: "Read a scoped counter.",
     audits,
-    async createClient(audit: AuditCallback<CounterAuditEntry>): Promise<CounterClient> {
+    async clientFactory(audit: AuditCallback<CounterAuditEntry>): Promise<CounterClient> {
       return {
         async read() {
           await audit({ event: "counter.read", payload: {} });

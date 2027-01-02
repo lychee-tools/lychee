@@ -8,8 +8,12 @@ These examples show how to use Lychee packages from a consumer project. The pack
 
 ## Run the examples
 
-From the repository root, run `npm run test:examples`. See [Contributing](../CONTRIBUTING.md#verify) for what the check verifies. After building, run `node --test examples/tests/audit-history.test.ts` to check that the current reducers can rebuild the archived example results.
+From the repository root, run `npm run test:examples`. See [Contributing](../CONTRIBUTING.md#verify) for what the check verifies. After building, run `node --test examples/tests/*.test.ts` to check the direct Stock audit behavior and that the current reducers can rebuild the archived example results without touching the raw records.
 
-To run an example in your own Node.js project, copy its directory into an ESM project and follow the [Runner installation instructions](../packages/runner/README.md#installation-and-runtime-requirements). Run `node basic/run.ts /absolute/path/to/new-record-directory` or `node realistic/run.ts /absolute/path/to/new-record-directory` from that project. Use a fresh record directory for each invocation.
+To run a Runner example in your own Node.js project, copy its directory into an ESM project and follow the [Runner installation instructions](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#installation-and-runtime-requirements). Run `node basic/run.ts /absolute/path/to/new-record-directory` or `node realistic/run.ts /absolute/path/to/new-record-directory` from that project. Use a fresh record directory for each invocation.
 
 For the PDF inbox, also install `@lychee-tools/service-clock`, `@lychee-tools/service-file-system`, `@lychee-tools/service-pdf`, and `pdf-lib@1.17.1` for [demo data generation](file-system-pdf/prepare-demo.ts). Run `node file-system-pdf/run.ts /absolute/path/to/new-record-directory`. It creates and cleans up its own temporary inbox and keeps the Job records in the directory you pass.
+
+## Advanced: use a Service without Runner
+
+The [standalone Counter](basic/direct.ts) is an optional, offline example using the same Counter Service with an in-memory audit recorder. It does not persist audit entries. To run it on its own in a Node.js 24+ ESM project, install `@lychee-tools/contract`, copy `basic/direct.ts` and `basic/counter.ts`, and run `node basic/direct.ts`.

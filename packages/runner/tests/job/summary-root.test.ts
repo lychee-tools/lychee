@@ -42,7 +42,7 @@ for (const summary of [{}, { service: null }, { service: false }, { service: 123
 test("public get/list reject a non-mapping root without source reads, statistics or repair", async t => {
   const f = await temporaryHistory(t); let factories = 0, reductions = 0, executions = 0;
   const runner = createJobRunner({ recordDirectory: f.directory, services: { custom: { description: "Synthetic scoped test service.", audits: {},
-    createClient: async () => { factories++; return { async [Symbol.asyncDispose]() {} }; },
+    clientFactory: async () => { factories++; return { async [Symbol.asyncDispose]() {} }; },
     summarizeAudit: async () => { reductions++; return null; },
   } } });
   const history: Pick<JobRunner, "getRunResult" | "listRunResults" | "listJobs"> = runner;

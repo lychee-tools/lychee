@@ -1,5 +1,5 @@
 /** Runtime admission of Service audit declarations and of detached audit facts. */
-import type { AuditEntry } from "@lychee-tools/contract";
+import type { AuditEntry, AuditEvents } from "@lychee-tools/contract";
 import type { JSONSchema7 } from "json-schema";
 import { compileBusinessSchema } from "./business-schema.ts";
 import { error } from "./errors.ts";
@@ -19,7 +19,7 @@ function declaresObject(schema: unknown): boolean {
   return possible.length > 0 && possible.every(declaresObject);
 }
 
-export function captureAuditValidator(definition: object): AuditValidator {
+export function captureAuditDeclaration(definition: object): { audits: AuditEvents; validateAudit: AuditValidator } {
   try {
     const field = Object.getOwnPropertyDescriptor(definition, "audits");
     argument(field && field.enumerable && "value" in field);
@@ -35,10 +35,12 @@ export function captureAuditValidator(definition: object): AuditValidator {
       const validate = compileBusinessSchema(payloadSchema as JSONSchema7, true);
       checks.set(event, payload => validate(payload) === true);
     }
-    return ({ event, payload }) => {
+    const validateAudit: AuditValidator = ({ event, payload }) => {
       const check = checks.get(event);
       return check === null ? payload === undefined : !!check && object(payload) && check(payload);
     };
+    // Every event and schema above is validated against the detached declaration.
+    return { audits: audits as unknown as AuditEvents, validateAudit };
   } catch {
     // Compiler messages may contain schema literals and property names.
     throw error("INVALID_ARGUMENT", "audit.schema");

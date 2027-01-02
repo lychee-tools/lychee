@@ -1,4 +1,5 @@
 /** Registered unified native adapters with test-only factory observation and exact-argument fault injection. */
+import { createAuditScope } from "@lychee-tools/contract";
 import { capturedFixtureTools, fixtureStorage, type ConversationRunnerOptions, type ToolContext } from "./fixtures.ts";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
@@ -47,10 +48,11 @@ export async function storageAttempt(t: TestContext, operation: string, original
   const binding = writeBindingFor(tool)!;
   void t;
   let transactions = 0;
-  const store = createStore(ledgerFile, { audit: async ({ event }) => { if (event === "storage.beforeTransaction") { transactions++; } } });
+  await using auditScope = createAuditScope({ async record(_, { event }) { if (event === "storage.beforeTransaction") transactions++; } });
+  const store = createStore(ledgerFile, { audit: auditScope.createAudit("storage") });
   const scope = new WriteInvocation(binding, original, () => {}, async () => {}, async () => {});
   scope.addTargets("storage", new Map([["applyChanges", { owner: binding.owner, authority: binding.method.authority,
-    receiver: store, method: store.applyChanges as (...args: unknown[]) => unknown }]]));
+    receiver: store, method: store.applyChanges, invoke: (...args) => Reflect.apply(store.applyChanges, store, args) }]]));
   const context = {} as ToolContext;
   scope.attach(context);
   if (violation === "replacement") await assert.rejects(async () => tool.execute(replacement, context), code("INVALID_ARGUMENT"));

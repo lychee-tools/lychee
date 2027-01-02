@@ -2,29 +2,36 @@
 
 Use the [shared Service configuration](README.md#service-configuration) to create a Chat Service. Its client's `chat(request)` makes a single model request under the [shared Chat Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-model-service) and its [Open Responses subset](https://github.com/lychee-tools/lychee/blob/main/packages/contract/OPEN-RESPONSES.md). The context comes exclusively from the explicit input to this call, not a remote session or local session files. [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md) manages conversations, messages, approvals, tool execution, and replay.
 
+## Use as the primary Conversation model
+
+In the host's Conversation setup, register the Chat Service at `services.chat`. Runner constructs the model requests from the conversation and any auxiliary Services registered alongside `chat`. See the [Conversation guide](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#conversation-public-api) for sending messages and observing replies.
+
+```ts
+import { createConversationRunner } from "@lychee-tools/runner";
+import { createChatService, type CredentialStore } from "@lychee-tools/service-llm";
+
+declare const credentials: CredentialStore; // Supplied by the host.
+declare const recordDirectory: string; // Absolute path to a private directory.
+
+const chat = createChatService({
+  credentials,
+  model: { id: "gpt-6.1-terra", thinking: "high" },
+  timeoutMs: 60_000,
+});
+const runner = createConversationRunner({
+  recordDirectory,
+  instructions: "Reply in one sentence.",
+  services: { chat },
+});
+```
+
 ## Requests
 
-Supply nonblank `instructions`, nonempty ordered `input`, and explicit `tools` (which may be empty). Tools use function declarations with names of 1–64 ASCII letters, digits, underscores, or hyphens, unique within the request. Model requests enable reasoning summaries and request opaque reasoning continuation data.
+A `chat(request)` call supplies nonblank `instructions`, nonempty ordered `input`, and explicit `tools` (which may be empty). Tools use function declarations with names of 1–64 ASCII letters, digits, underscores, or hyphens, unique within the request. Model requests enable reasoning summaries and request opaque reasoning continuation data.
 
 ### Tool argument schemas
 
 `parameters` accepts a schema under the [shared tool contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-model-service). The adapter uses the [strict generation subset](SCHEMAS.md#strict-generation-subset) and sends a strict declaration if the original schema already complies or can be projected. Otherwise, it sends the original parameter schema without `strict`, subject to the [Chat request budgets](#request-and-response-budgets). This decision is the same whether the caller omits `strict` or supplies either boolean value. The adapter decides whether to fall back before submission. The tool executor validates arguments against the original schema; Runner follows its [call admission rules](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#model-call-admission-and-history-validation).
-
-```ts
-import { createChatService, type CredentialStore, type LlmChatAuditEntry, type LlmModelConfig } from "@lychee-tools/service-llm";
-declare const credentials: CredentialStore;
-declare const model: LlmModelConfig;
-declare const timeoutMs: number;
-declare function savePrivateAudit(entry: LlmChatAuditEntry): Promise<void>;
-
-await using client = await createChatService({ credentials, model, timeoutMs }).createClient(savePrivateAudit);
-const response = await client.chat({
-  instructions: "Reply in one sentence.",
-  input: [{ role: "user", content: "Hello." }],
-  tools: [],
-});
-if (response.status === "completed") console.log(response.output);
-```
 
 ## Response statuses and errors
 

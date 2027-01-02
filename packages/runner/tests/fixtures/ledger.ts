@@ -15,7 +15,7 @@ export type LedgerAuditEntry = AuditEntryOf<typeof ledgerAudits>;
 export function createLedgerService() {
   return { description: "Synthetic arithmetic", audits: ledgerAudits, operations: { sumAmounts: {
     kind: "read" as const, description: "Add a list of numbers", inputSchema: { type: "object", required: ["amounts"], properties: { amounts: { type: "array", items: { type: "number" } } }, additionalProperties: false } as const, outputSchema: { type: "string" } as const,
-  } }, async createClient(audit: AuditCallback<LedgerAuditEntry>) {
+  } }, async clientFactory(audit: AuditCallback<LedgerAuditEntry>) {
     return fakeClient({ async sumAmounts({ amounts }: { amounts: number[] }) {
       const callId = randomUUID(), operation = "sumAmounts", request = { arguments: [{ amounts }] };
       await audit({ event: "ledger.request", payload: { callId, operation, request } });
@@ -25,4 +25,4 @@ export function createLedgerService() {
     } });
   } };
 }
-export type LedgerClient = Awaited<ReturnType<ReturnType<typeof createLedgerService>["createClient"]>>;
+export type LedgerClient = Awaited<ReturnType<ReturnType<typeof createLedgerService>["clientFactory"]>>;

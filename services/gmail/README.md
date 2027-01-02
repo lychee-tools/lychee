@@ -11,22 +11,35 @@ Search Gmail threads and read complete inline message text on Node.js 24 or late
 
 ## Installation
 
-Install the package with its only peer, `@lychee-tools/contract`:
+Install the package with its only peer, a compatible `@lychee-tools/contract` that provides managed Service clients:
 
 ```sh
-npm install @lychee-tools/service-gmail "@lychee-tools/contract@^0.3.0"
+npm install @lychee-tools/service-gmail @lychee-tools/contract
 ```
 
 ## Usage
 
+In your Node.js app, register Gmail with a [Job Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/JOB.md#wiring-jobrunner). This example runs in an ES module with `@lychee-tools/runner` installed. The host supplies an absolute `recordDirectory`, the OAuth values below, and the Gmail `threadId` to read. Runner injects the registered client as `gmail` into `execute`.
+
 ```ts
+import { createJobRunner } from "@lychee-tools/runner";
 import { createGmailService } from "@lychee-tools/service-gmail";
 
 const gmail = createGmailService({ credentials: { clientId, clientSecret, refreshToken } });
-// Register with createJobRunner or createConversationRunner: services: { gmail }
+const runner = createJobRunner({ recordDirectory, services: { gmail } });
+
+await runner.run({
+  jobId: "read-mail",
+  async execute({ gmail }) {
+    const messages = await gmail.thread({ threadId });
+    // Use the message text in this Job.
+  },
+});
 ```
 
-Jobs can call `await clients.gmail.search({ query })`. Conversation scripts can call the same read operations through [Runner's `run_code` tool](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#javascript-json-query-tool).
+Conversation scripts can call the same read operations through [Runner's `run_code` tool](https://github.com/lychee-tools/lychee/blob/main/packages/runner/CONVERSATION.md#javascript-json-query-tool).
+
+For advanced use outside Runner, see Contract's [How a Service is used](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used) and the [standalone example](https://github.com/lychee-tools/lychee/blob/main/examples/basic/direct.ts).
 
 ## Credentials
 
@@ -39,7 +52,7 @@ The host supplies `{ clientId, clientSecret, refreshToken }` for one Google acco
 | `search` | `{ query: string }` in Gmail query syntax | `GmailThreadSummary[]` with `threadId`, `messageCount`, `subjects`, `date`, and `snippet` |
 | `thread` | `{ threadId: string }` | `GmailMessage[]` with `messageId`, `threadId`, `subject`, `from`, `to`, `date`, and `text` |
 
-Both operations take a single closed data object. The client checks that strings are well-formed Unicode and that queries, identities, and bodies are nonblank, while preserving the query and IDs as supplied. A `threadId` of `.` or `..` is invalid because URL parsing normalizes those path segments. The JSON Schemas for the request and result shapes are available on `service.operations` and at the package's public entry.
+Both operations return Promises and take a single closed data object. The client checks that strings are well-formed Unicode and that queries, identities, and bodies are nonblank, while preserving the query and IDs as supplied. A `threadId` of `.` or `..` is invalid because URL parsing normalizes those path segments. The JSON Schemas for the request and result shapes are available on `service.operations` and at the package's public entry.
 
 ### Time limits
 
@@ -76,8 +89,6 @@ Invalid construction arguments throw synchronously. Operation errors reject the 
 
 ### Audit events
 
-For direct use, call `await service.createClient(audit)` and dispose of the client when done. With [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources), Runner supplies the callback and manages disposal.
-
 For its [audit evidence](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit), the Service declares events on `service.audits` using the exported `gmailRequestRecordSchema` and `gmailResponseRecordSchema`. The declaration describes the existing records; it does not validate records or add a summary.
 
 | Event | Recorded fact |
@@ -94,13 +105,11 @@ Within a Service source, pair records by `callId`; the paired records have the s
 
 Records omit credentials and the bound account identity and do not copy body, address, date, or snippet fields. Treat queries and references as private data.
 
-A failed acknowledgement throws `GmailAuditError` (`AUDIT_FAILED`) with its phase, a copy of the original payload, and the callback's cause; it is not a `response.error` code. A failed response acknowledgement does not mean the mailbox was not read, and it does not trigger a second read.
+When a Gmail audit callback rejects, its operation rejects with `GmailAuditError` (`AUDIT_FAILED`), including the phase, an isolated copy of the payload, and the callback's cause. This is not a `response.error` code. A failed response acknowledgement does not mean the mailbox was not read, and it does not trigger a second read. Catching the operation error does not clear the audit fault or let new work start in that scope. Gmail responds to that fault by cooperatively stopping Gmail requests, retry waits, or token waits in the affected scope without cancelling the Service's shared OAuth exchange or affecting clients in other scopes.
 
-## Client lifecycle
+## OAuth refresh and recovery
 
 Clients from the same Service share an in-memory access token and coalesce concurrent token refreshes. The service obtains a token on the first valid read and refreshes it near expiration. If a Gmail request receives HTTP 401, the service refreshes the token (or reuses one already refreshed by another call) and retries that request once. This recovery is independent of transient retries and neither resets the other's retry count. The caller controls batch concurrency; there is no caller-facing cancellation API.
-
-`[Symbol.asyncDispose]()` stops admission of new calls (`CONTEXT_CLOSED`), waits for accepted reads and their audit callbacks, and reports audit failures in an `AggregateError`. Disposal does not cancel work or impose a separate time limit.
 
 ## Verify
 

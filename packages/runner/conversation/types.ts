@@ -1,6 +1,6 @@
 /** Public conversation capabilities, independent of transport, provider objects and file handles. */
 import type { AuditCallback, ChatAuditEntry, JsonValue, SummarizeAudit, ChatModel } from "@lychee-tools/contract";
-import type { RunResultFields, ServiceDefinitions } from "../types.ts";
+import type { CheckedServiceDefinitions, RunResultFields, ServiceDefinitions } from "../types.ts";
 import type { ChatAuditFor, ConversationErrorCode, ConversationRecord, ToolDecision } from "./contracts.ts";
 type ChatSummary<S> = S extends { readonly chat: { readonly summarizeAudit: SummarizeAudit<infer R, never> } }
   ? { readonly chat: R } : object;
@@ -40,11 +40,11 @@ export interface ConversationRunner<S extends ServiceDefinitions = ServiceDefini
   rebuildConversationResults(): Promise<void>;
 }
 export type ChatDefinition<E extends ChatAuditEntry> = Pick<ServiceDefinitions[string], "description" | "audits" | "operations"> & {
-  readonly createClient: (this: void, audit: AuditCallback<E>) => Promise<ChatModel & Partial<AsyncDisposable>>;
+  readonly clientFactory: (this: void, audit: AuditCallback<E>) => Promise<ChatModel & Partial<AsyncDisposable>>;
   readonly summarizeAudit?: SummarizeAudit<JsonValue, E>;
 };
 export interface ConversationRunnerOptions<S extends ServiceDefinitions = ServiceDefinitions> {
   recordDirectory: string;
   instructions: string;
-  services: S & { readonly chat: ChatDefinition<ChatAuditFor<S>> };
+  services: S & NoInfer<CheckedServiceDefinitions<S>> & { readonly chat: ChatDefinition<ChatAuditFor<S>> };
 }

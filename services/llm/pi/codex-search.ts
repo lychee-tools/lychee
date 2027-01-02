@@ -1,5 +1,6 @@
 /** Native hosted search shares authentication/HTTP policy with chat, while retaining its own evidence rules. */
 import type { Api, Model } from "@earendil-works/pi-ai";
+import { modelAbortCode } from "../request-abort.ts";
 import type { JsonObject } from "../types.ts";
 import { LlmCallError, errorDetails, publicError } from "../errors.ts";
 import type { PiReply } from "./types.ts";
@@ -16,7 +17,7 @@ export async function runSearch(runtime: SearchRuntime, model: Model<Api>, body:
     const reply = await readSearchResponse(connection.response, signal, onWebSearchUsage);
     return protectStructuredReply(reply, connection.redact);
   } catch (cause) {
-    const code = signal.aborted ? "TIMEOUT" : cause instanceof LlmCallError ? cause.code : "TRANSPORT";
+    const code = signal.aborted ? modelAbortCode(signal) : cause instanceof LlmCallError ? cause.code : "TRANSPORT";
     return { status: "failed", error: publicError(code), diagnostics: { phase: "request",
       error: Object.fromEntries(Object.entries(errorDetails(cause)).map(([key, value]) => [key, connection.redact(value)])) } };
   }

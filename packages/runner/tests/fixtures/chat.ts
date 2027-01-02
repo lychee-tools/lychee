@@ -1,5 +1,5 @@
 /** Contract-only Chat double. Tests install an explicit script or fail closed. */
-import { defineService, type AuditCallback, type AuditEntryOf, type ChatModel } from "@lychee-tools/contract";
+import { createService, type AuditCallback, type AuditEntryOf, type ChatModel } from "@lychee-tools/contract";
 import { fingerprint } from "../../json.ts";
 import { copyJson } from "../../value.ts";
 import { summarizeChatAudit } from "./usage.ts";
@@ -22,6 +22,6 @@ export const chatTesting: { create(audit: AuditCallback<FixtureChatAuditEntry>):
   async create() { throw new Error("Missing synthetic Chat model fixture"); },
 };
 export function createChatService() {
-  return defineService({ description: "Synthetic conversation model", audits: fixtureChatAudits, summarizeAudit: summarizeChatAudit,
-    createClient: (audit: AuditCallback<FixtureChatAuditEntry>) => chatTesting.create(audit) });
+  return createService({ description: "Synthetic conversation model", audits: fixtureChatAudits, summarizeAudit: summarizeChatAudit,
+    clientFactory: (audit: AuditCallback<FixtureChatAuditEntry>) => chatTesting.create(audit) });
 }

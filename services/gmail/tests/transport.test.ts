@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createGmailService, type GmailAuditEntry, type GmailCredentials } from "@lychee-tools/service-gmail";
 import { code, credentials, summary, thread } from "./fixtures.ts";
-import { installFetch, json, threadPath, token, tokenUrl } from "./fetch-fixture.ts";
+import { installFetch, json, managedClient, threadPath, token, tokenUrl } from "./fetch-fixture.ts";
 
-const noop = async () => {};
 const unauthorized = () => new Response("PRIVATE-DIAGNOSTIC fake-secret", { status: 401 });
 const bearer = (init?: RequestInit) => new Headers(init?.headers).get("authorization");
 
@@ -43,7 +42,7 @@ test("first audited read exchanges the captured credentials and uses Gmail REST 
     calls.push("thread");
     return json(thread([{ ...(thread().messages[0] as object), threadId: id }], id));
   });
-  const a = await definition.createClient(async entry => { audit.push(entry); }), b = await definition.createClient(async entry => { audit.push(entry); });
+  const a = await managedClient(definition, async entry => { audit.push(entry); }), b = await managedClient(definition, async entry => { audit.push(entry); });
   assert.deepEqual(calls, []);
   assert.deepEqual((await a.search({ query: ' -label:spam "a+b/#\u4e2d\u6587" ' }))[0].subjects, ["Subject 0"]);
   assert.equal((await b.thread({ threadId: id }))[0].text, "Full fixture body");
@@ -64,7 +63,7 @@ test("refresh ahead of expiry is shared across clients, including the first conc
     assert.equal(bearer(init), `Bearer token-${exchanges}`);
     return json({});
   });
-  const service = createGmailService({ credentials }), first = await service.createClient(noop), second = await service.createClient(noop);
+  const service = createGmailService({ credentials }), first = await managedClient(service), second = await managedClient(service);
   const one = first.search({ query: "first" }), two = second.search({ query: "second" });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(exchanges, 1); gate.resolve(); await Promise.all([one, two]);
@@ -86,7 +85,7 @@ for (const rejectRetry of [false, true]) test(`401 refreshes and retries the sam
     reads.push(bearer(init)!);
     return reads.length === 1 || rejectRetry ? unauthorized() : json(thread());
   });
-  const client = await createGmailService({ credentials }).createClient(async entry => { audit.push(entry); });
+  const client = await managedClient(createGmailService({ credentials }), async entry => { audit.push(entry); });
   const read = client.thread({ threadId: "t1" });
   if (rejectRetry) await assert.rejects(read, code("READ_FAILED"));
   else assert.equal((await read)[0].text, "Full fixture body");
@@ -107,7 +106,7 @@ test("late 401 from a stale token does not discard another read's refreshed toke
     assert.equal(bearer(init), "Bearer token-2");
     return json({});
   });
-  const client = await createGmailService({ credentials }).createClient(noop);
+  const client = await managedClient(createGmailService({ credentials }));
   const stale = client.search({ query: "first" });
   await firstEntered.promise;
   try { await client.search({ query: "second" }); }
@@ -125,7 +124,7 @@ test("failed refresh is sanitized and shared, and later explicit reads can try a
     await gate.promise;
     return new Response("PRIVATE-DIAGNOSTIC fake-secret fake-refresh", { status: 400 });
   });
-  const client = await createGmailService({ credentials }).createClient(async entry => { audit.push(entry); });
+  const client = await managedClient(createGmailService({ credentials }), async entry => { audit.push(entry); });
   const rejects = Promise.all(["a", "b"].map(query => assert.rejects(client.search({ query }), code("READ_FAILED"))));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(exchanges, 1); gate.resolve(); await rejects;
@@ -141,7 +140,7 @@ test("search fails closed when detail identity differs from the list; invalid JS
     if (url.pathname === threadPath) return json({ threads: [{ id: "listed" }] });
     return invalidJson ? new Response("PRIVATE-DIAGNOSTIC invalid JSON") : json(summary("different"));
   });
-  const client = await createGmailService({ credentials }).createClient(noop);
+  const client = await managedClient(createGmailService({ credentials }));
   await assert.rejects(client.search({ query: "q" }), code("INVALID_RESPONSE"));
   invalidJson = true;
   await assert.rejects(client.search({ query: "q" }), code("INVALID_RESPONSE"));

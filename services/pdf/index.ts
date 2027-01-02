@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
-import { defineService, type AuditCallback, type AuditEntryOf } from "@lychee-tools/contract";
+import { createService, type AuditCallback, type Service } from "@lychee-tools/contract";
 import { audits, type PdfAuditEntry } from "./audit.js";
 import { argument } from "./capture.js";
 import { fileAccess, pdfError, resolveDirectory } from "./files.js";
@@ -65,11 +65,8 @@ function describeEffects(message: string, effects: PdfEffects): string {
   return message + hint;
 }
 
-type PdfService = {
-  readonly description: string;
+type PdfService = Pick<Service<PdfClient, typeof audits>, "description" | "audits" | "clientFactory"> & {
   readonly operations: typeof operations;
-  readonly audits: typeof audits;
-  readonly createClient: (audit: AuditCallback<PdfAuditEntry>) => Promise<PdfClient>;
   readonly summarizeAudit: typeof summarizePdfAudit;
 };
 
@@ -78,12 +75,12 @@ export function createPdfService(root: string): PdfService {
   if (process.platform !== "darwin" && process.platform !== "linux") throw new PdfError("UNSUPPORTED_PLATFORM");
   const { path, identity } = resolveDirectory(root);
   const files = fileAccess(path, identity);
-  return defineService({
+  return createService({
     description: "Validate PDFs, read their bytes, or create new PDFs from their pages under a host-selected directory.",
     operations,
     audits,
     summarizeAudit: summarizePdfAudit,
-    async createClient(audit: AuditCallback<AuditEntryOf<typeof audits>>): Promise<PdfClient> {
+    async clientFactory(audit: AuditCallback<PdfAuditEntry>): Promise<PdfClient> {
       async function run<T>(call: AuditedCall<T>, work: () => Promise<T>): Promise<T> {
         const callId = randomUUID();
         try { await audit({ event: "pdf.request", payload: { callId, ...structuredClone(call.input) } }); }

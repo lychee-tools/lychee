@@ -1,7 +1,7 @@
 import { isProxy } from "node:util/types";
 import { GmailAuditError } from "./errors.js";
 import type { AuditCallback } from "@lychee-tools/contract";
-import type { GmailAuditEntry, GmailClientOptions } from "./types.js";
+import type { GmailAuditEntry } from "./types.js";
 
 export function properties(value: unknown, keys: string[]): Record<string, unknown> {
   if (!value || typeof value !== "object" || isProxy(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) {
@@ -16,10 +16,11 @@ export function properties(value: unknown, keys: string[]): Record<string, unkno
   }
   return result;
 }
-export function captureAudit(options: GmailClientOptions): AuditCallback<GmailAuditEntry> | undefined {
-  const { audit } = properties(options, ["audit"]);
-  if (audit !== undefined && (typeof audit !== "function" || isProxy(audit))) throw new TypeError("The Gmail audit callback must be a function.");
-  return audit as AuditCallback<GmailAuditEntry> | undefined;
+export function captureAuditSignal(audit: AuditCallback<GmailAuditEntry>): AbortSignal {
+  if (typeof audit !== "function" || isProxy(audit)) throw new TypeError("The Gmail audit callback must be a function.");
+  const { signal } = audit;
+  if (!(signal instanceof AbortSignal) || isProxy(signal)) throw new TypeError("The Gmail audit callback must carry an AbortSignal.");
+  return signal;
 }
 export async function notify(audit: AuditCallback<GmailAuditEntry> | undefined, entry: GmailAuditEntry): Promise<void> {
   if (!audit) return;

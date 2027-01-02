@@ -1,7 +1,8 @@
 /** Global fetch mock for Gmail library tests; all requests stay offline. */
 import assert from "node:assert/strict";
 import { afterEach, mock } from "node:test";
-import { createGmailService, type GmailClientOptions } from "@lychee-tools/service-gmail";
+import { createAuditScope, createClient, type AuditScope } from "@lychee-tools/contract";
+import { createGmailService, type GmailAuditEntry, type GmailService } from "@lychee-tools/service-gmail";
 import { credentials, service } from "./fixtures.ts";
 
 type Handler = (url: URL, init?: RequestInit) => Response | Promise<Response>;
@@ -12,9 +13,25 @@ export const token = (access_token = "fake-access", expires_in = 3600) => json({
 export function installFetch(handle: Handler) {
   return mock.method(globalThis, "fetch", (input: string | URL, init?: RequestInit) => handle(new URL(input), init));
 }
-afterEach(() => mock.restoreAll());
+type RecordGmail = (entry: GmailAuditEntry) => Promise<void>;
+export function gmailScope(record: RecordGmail = async () => {}) {
+  return createAuditScope({ record: (_source, entry) => record(entry as GmailAuditEntry) });
+}
 
-export async function fetchClient(bound: string, load: () => Promise<ReturnType<typeof service>>, options: GmailClientOptions = {}) {
+let owned = new AsyncDisposableStack();
+afterEach(async () => {
+  try { await owned.disposeAsync(); }
+  finally { owned = new AsyncDisposableStack(); mock.restoreAll(); }
+});
+
+// Routine healthy-scope tests can use automatic teardown; fault tests own their scope explicitly.
+export async function managedClient(service: GmailService, record?: RecordGmail) {
+  const scope = owned.use(gmailScope(record));
+  return owned.use(await createClient({ service, scope, source: "gmail" }));
+}
+
+export async function fetchClient(bound: string, load: () => Promise<ReturnType<typeof service>>,
+  options: { record?: RecordGmail; scope?: never } | { scope: AuditScope; record?: never } = {}) {
   const details = new Map<string, unknown>();
   let mail: ReturnType<typeof service>;
   installFetch(async (url, init) => {
@@ -36,6 +53,7 @@ export async function fetchClient(bound: string, load: () => Promise<ReturnType<
     const id = decodeURIComponent(url.pathname.slice(threadPath.length + 1));
     return json(url.searchParams.has("fields") ? details.get(id) : await mail.getThread(bound, id, false));
   });
-  return createGmailService({ credentials }).createClient(options.audit ?? (async () => {}));
+  const gmail = createGmailService({ credentials });
+  return options.scope ? createClient({ service: gmail, scope: options.scope, source: "gmail" }) : managedClient(gmail, options.record);
 }
 export const client = (bound: string, mail: ReturnType<typeof service>) => fetchClient(bound, async () => mail);

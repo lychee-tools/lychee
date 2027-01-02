@@ -14,17 +14,29 @@ Give a Lychee job or conversation access to one local directory on **macOS and L
 Install the package with its only peer, `@lychee-tools/contract`:
 
 ```sh
-npm install @lychee-tools/service-file-system "@lychee-tools/contract@^0.3.0"
+npm install @lychee-tools/service-file-system @lychee-tools/contract
 ```
 
 ## Usage
 
+In a TypeScript ESM application using [Runner Jobs](https://github.com/lychee-tools/lychee/blob/main/packages/runner/JOB.md#wiring-jobrunner), pass an absolute `recordDirectory` from your application configuration. Register the Service as `files`; Runner injects its client under that name in `execute`. Runner is a dependency of this example, not a peer of the Service.
+
 ```ts
+import { createJobRunner } from "@lychee-tools/runner";
 import { createFileSystemService } from "@lychee-tools/service-file-system";
 
 const files = createFileSystemService("/Users/example/Documents/Receipts");
-// Register files under a host-chosen name, e.g. services: { files }.
+const runner = createJobRunner({ recordDirectory, services: { files } });
+await runner.run({
+  jobId: "list-receipts",
+  async execute({ files }, logger) {
+    const entries = await files.list({ path: "" });
+    await logger.info("Receipts listed", { count: entries.length });
+  },
+});
 ```
+
+For direct use without Runner, see the [Contract guide](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used) and [direct example](https://github.com/lychee-tools/lychee/blob/main/examples/basic/direct.ts).
 
 The factory takes an absolute POSIX path to an existing directory. It resolves the path once at construction, including any symlinks in the root or its ancestors, and pins the resolved path and directory identity. Retargeting the original link does not redirect the service. If the directory at the pinned path is replaced, operations fail rather than use the replacement. The root cannot be a write target. The package exports the Service factory, its client/request/result and audit types, and `FileSystemError` and `FileSystemErrorCode`. The JSON Schemas are available on the returned Service's `operations`.
 
@@ -69,6 +81,8 @@ The service reserves each name exclusively and renames over its own empty reserv
 | `UNSUPPORTED_PLATFORM` | The host is neither macOS nor Linux. |
 
 Each validated request emits `file-system.request` before operation I/O. After I/O it emits one `file-system.response` for success or failure. Both are awaited, and the same `callId` and operation name pair the records. Requests include validated relative paths and any supplied `ctime` or `parents`; responses record status and a failure code or compact success evidence (such as the list count or new move `ctime`). Directory creation responses include `effects: { created, uncertain }`. Audit contains no absolute paths, file contents, raw platform errors, or listing results.
+
+A failed acknowledgement faults the host's audit scope, even if the caller catches the operation error. The scope rejects new managed work and rejects on disposal; existing writes are not replayed or rolled back. See [Contract acknowledgement rules](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#audit-acknowledgement).
 
 The Service's `audits` exposes the request and response payload schemas for these records. The schemas describe what is recorded, separate from operation validation and acknowledgement; the exported summary also accepts raw audit streams.
 

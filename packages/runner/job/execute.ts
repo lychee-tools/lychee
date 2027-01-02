@@ -56,7 +56,7 @@ export async function execute<TClients extends JobClients, TSummary extends JobR
       // Capture the original failure before publication can invoke caller-owned handlers.
       jobDiagnostic = diagnostic(cause);
       reason = failure("JOB_FAILED"); jobFailed = true; jobError = cause;
-    } finally { bound.stop(); }
+    }
     const failures = await bound.close();
     if (failures.length) {
       const captured = diagnostic(new AggregateError(failures, "Client disposal failed."));

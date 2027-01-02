@@ -28,6 +28,6 @@ export const messageAudits = {
   "message.response": event("Buffered a message.", auditPayload({ callId: text, message: text, outcome: { const: "buffered" } }, ["callId", "message", "outcome"])),
 };
 export function createMessageBufferService<M extends string>(bus: MessageBus<M>) {
-  return { description: "Synthetic disposal observer", audits: messageAudits, async createClient(audit: AuditCallback) { return bus.createMessageBuffer({ audit }); } };
+  return { description: "Synthetic disposal observer", audits: messageAudits, async clientFactory(audit: AuditCallback) { return bus.createMessageBuffer({ audit }); } };
 }
 export function messageServices<M extends string>(bus: MessageBus<M>) { return { messageBuffer: createMessageBufferService(bus) }; }

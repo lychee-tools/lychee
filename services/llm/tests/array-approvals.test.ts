@@ -17,7 +17,7 @@ test("completed false, failed and skipped results retain native identities and e
     ...ids.map((call_id,index)=>({type:"function_call_output" as const,call_id,output:JSON.stringify(values[index])}))];
   const snapshot=JSON.parse(JSON.stringify(replay));
   const wire=await mockChatHttp(t,()=>sse(...chatEvents([textItem()])));
-  const result=await (await openChat(undefined, wire.credentials)).chat({...chatRequest(),input:snapshot,tools:[sumTool]});
+  const result=await (await openChat(t, undefined, wire.credentials)).chat({...chatRequest(),input:snapshot,tools:[sumTool]});
   assert.equal(result.status,"completed");assert.deepEqual(wire.requests[0].input,replay);
   assert.equal(wire.calls,1);
   assert.deepEqual(replay.slice(-3).map(item=>{assert(item.type==="function_call_output"&&typeof item.output==="string");return JSON.parse(item.output);}),values);

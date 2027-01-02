@@ -244,7 +244,7 @@ Before appending, writers must run new records through the same state machine an
 
 ## Service audit envelope
 
-`service.audit` uses the same envelope in both file types: `service` (any well-formed string, including the empty string for Jobs), a nonblank `event`, and an optional safe JSON object `payload`. The `service` is the source name bound at registration, which also serves as a key in the result's `summary`. The envelope does not prescribe the order of each Service's stages. Generic readers and subscriptions validate the stored envelope and protocol relationships without a Service registry. Runner's [writer-side declaration validation](README.md#service-registration-and-audit-sources) is an additional check, not a change to the wire envelope. A missing stage means missing evidence. A missing follow-up audit record does not establish that an external operation did not occur.
+`service.audit` uses the same envelope in both file types: `service` (any well-formed string, including the empty string for Jobs), a nonblank `event`, and an optional safe JSON object `payload`. The `service` is the source name bound at registration; see [Contents of summary](#contents-of-summary) for which sources appear in results. The envelope does not prescribe the order of each Service's stages. Generic readers and subscriptions validate the stored envelope and protocol relationships without a Service registry. Runner's [writer-side declaration validation](README.md#service-registration-and-audit-sources) is an additional check, not a change to the wire envelope. A missing stage means missing evidence. A missing follow-up audit record does not establish that an external operation did not occur.
 
 ### callId rules
 
@@ -264,7 +264,7 @@ Entries whose `service` is the [primary model's registration key](README.md#serv
 | `chat.response`, with `status` of `completed` or `cancelled` | `callId`, `status`, without `error` |
 | `chat.response`, with `status` of `failed`, `refused`, or `incomplete` | `callId`, `status`, `error` (a closed object with nonblank strings `code` and `message`) |
 
-`chat` events must contain `payload`. The `chat` source may use only the events in the table. The table defines the minimum payload protocol for storage; readers must preserve extra payload fields as written. Their meaning is defined by the registered Service. Assistant text, reasoning, and tool proposals are stored as separate projection records in native response order. A rejected or invalid response does not produce projection records for its batch. Audit records do not constitute tool approval.
+`chat` events must contain `payload`. The `chat` source may use only the events in the table. The table defines the minimum payload protocol for storage. See the [Chat audit contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#chat-audit) for the live Service protocol. Readers must preserve extra payload fields as written. Their meaning is defined by the registered Service. Assistant text, reasoning, and tool proposals are stored as separate projection records in native response order. A rejected or invalid response does not produce projection records for its batch. Audit records do not constitute tool approval.
 
 ## Result files
 
@@ -313,7 +313,7 @@ The file must begin with an info line, followed by one `run.result` per subseque
 
 ### Contents of summary
 
-The keys of `summary` must be the source names registered with a pure summary function (`summarizeAudit`). Each such source must have a key even when its input stream is empty. Its value is the safe JSON returned by that function. The [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#pure-summaries) and each Service define the business meaning of the keys and values. The entire mapping shares one budget.
+The keys of `summary` must be the source names registered with a pure summary function (`summarizeAudit`). Each such source must have a key even when its input stream is empty. Its value is the safe JSON returned by that function. The [Service contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#pure-summaries) and each Service define the business meaning of the keys and values. The entire mapping shares the [summary budget](#safe-json).
 
 ## runId format and allocation
 
@@ -351,7 +351,7 @@ New files (Job raw files, Conversation raw files, and result files) must be publ
 ### Persist terminal state before deriving results
 
 1. The terminal record (`job.end` for a Job, `turn.end` for a Conversation) must be durably appended first. A failed run does not erase recorded business facts.
-2. The writer must then read the run's complete native audit stream for each source registered with a summary function (`service.audit` from the whole file for a Job or from the current processing interval for a Conversation), compute summaries sequentially in registration order, and combine them into `summary`. Each source receives all its entries, including an empty stream when there are none.
+2. The writer must then compute summaries sequentially in registration order and combine them into `summary`. Each summary function receives an iterable over all native `service.audit` entries for its source (from the whole file for a Job or from the current processing interval for a Conversation), or an empty stream if there are none. Each invocation may start at most 16 sequential traversals, with at most one active iterator at a time and no overlapping `next()` calls. An iteration violation prevents result publication even if the function catches the error. The function may stop reading early; the writer closes any iterator still active when the function finishes.
 3. For a Job, before computing summaries the writer must validate the entire raw file (format, relationships, and completeness) and derive `logCounts` from `job.log`. Every `service` that appears in the file must be registered; otherwise the operation fails with `INVALID_DATA` and no result is published.
 4. The writer must append a result line only after successfully computing `summary` (see [Appending and durability](#appending-and-durability)). If computation or append fails, the raw terminal state and previously published results must remain unchanged. [Rebuild](#rebuild-rules) when needed.
 5. On the first run of a Job, the writer must publish an empty result set before `job.start`. If raw files already exist but no result file does, or if the result set is corrupt, the writer must reject the start (`INVALID_DATA`). A rebuild is required first.

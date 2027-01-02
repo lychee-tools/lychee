@@ -1,104 +1,87 @@
-/** Run-local admission/diagnostics and ownership; operation lifetimes belong to each client. */
-import { isPromise, isProxy } from "node:util/types";
+/** Job-specific record routing, business logging and service diagnostics. */
+import { isProxy } from "node:util/types";
+import { createAuditScope } from "@lychee-tools/contract";
 import type { JobClients } from "./types.ts";
-import type { AuditValidator } from "../audit-definitions.ts";
 import type { CapturedServices } from "../service-definitions.ts";
-import type { Logger } from "../types.ts";
-import type { AuditCallback } from "@lychee-tools/contract";
-import { captureAsyncDisposable, clientMethods, disposeServices, settleServices } from "../services.ts";
-import { error } from "../errors.ts";
-import { argument, object } from "../value.ts";
+import type { Logger, LogPayload } from "../types.ts";
+import { acquireService, settleServices } from "../services.ts";
+import { error, RunnerError } from "../errors.ts";
 import { diagnostic } from "../diagnostic.ts";
 import type { Writer } from "./writer.ts";
 
-
 export async function bindServices<TClients extends JobClients>(options: { services: CapturedServices }, writer: Writer) {
-  let accepting = true, auditing = true;
-  // Keys are original instance identities. Values retain captured dispose and its original receiver.
-  const owned = new Map<object, AsyncDisposable>();
-  function closed(phase: string) { return writer.fault(error("CONTEXT_CLOSED", phase)); }
-  function ensureOpen(phase: string): void {
-    if (!accepting || !writer.isOpen()) throw closed(phase);
-    if (writer.recordingFailure) throw writer.recordingFailure;
+  let logging = true;
+  const owned: AsyncDisposable[] = [], roots = new WeakSet<object>();
+  const scope = createAuditScope({ record: (source, entry) => writer.audit(source, entry, options.services[source].validateAudit) });
+  // The writer needs the boundary fault even if every caller catches the rejected ACK.
+  scope.createAudit("job").signal.addEventListener("abort", () => {
+    writer.recordingFailure ??= writer.fault(error("INVALID_ARGUMENT", "audit", scope.auditFailure!.cause));
+  }, { once: true });
+  function rejected<T>(cause: unknown): Promise<T> {
+    const operation = Promise.reject<T>(cause); void operation.catch(() => {}); return operation;
   }
   const bindLog = (method: keyof Logger): Logger["info"] => (...args) => {
-    if (accepting && !writer.recordingFailure) return writer[method](...args);
-    const rejected = Promise.reject<void>(accepting && writer.recordingFailure ? writer.recordingFailure : closed("log"));
-    void rejected.catch(() => {}); return rejected;
+    if (logging && !writer.recordingFailure) return writer[method](...args);
+    return rejected(logging ? writer.recordingFailure : writer.fault(error("CONTEXT_CLOSED", "log")));
   };
   const log: Logger = Object.freeze({ info: bindLog("info"), warning: bindLog("warning"), error: bindLog("error") });
-  const bindAudit = (service: string, validate: AuditValidator): AuditCallback => (...args) => {
-    const operation = (async () => {
-      if (!auditing || !writer.isOpen()) throw closed("audit");
-      try {
-        argument(args.length === 1);
-        await writer.audit(service, args[0], validate);
-      }
-      catch (cause) {
-        writer.recordingFailure ??= writer.fault(error("INVALID_ARGUMENT", "audit", cause));
-        throw cause;
-      }
-    })();
-    void operation.catch(() => {}); return operation;
-  };
-  async function report(cause: unknown): Promise<void> {
-    const captured = diagnostic(cause);
+  async function report(captured: LogPayload): Promise<void> {
     try { await writer.runnerLog("service.call_failed", captured); }
     catch { if (writer.isOpen()) writer.unrecordedFailure ??= { diagnostic: captured }; }
   }
-  function call(phase: string, method: (...args: never[]) => unknown, receiver: object, args: unknown[]): unknown {
-    try { ensureOpen(phase); }
-    catch (cause) { const rejected = Promise.reject(cause); void rejected.catch(() => {}); return rejected; }
-    let result: unknown;
-    try { result = Reflect.apply(method, receiver, args); }
-    catch (cause) { void report(cause); throw cause; }
-    // The client contract constrains disposal only: synchronous business results keep their native shape too.
-    if (!isPromise(result)) return result;
-    const operation = result.catch(async cause => { await report(cause); throw cause; });
-    void operation.catch(() => {}); return operation;
+  async function close() {
+    logging = false;
+    const failures = await settleServices(owned);
+    try { await scope[Symbol.asyncDispose](); }
+    catch (cause) { if (!scope.auditFailure) failures.push(cause); }
+    return failures;
   }
   try {
-    const views = new Map<object, object>();
     const services: Record<string, unknown> = Object.create(null);
     for (const [name, definition] of Object.entries(options.services)) {
-      ensureOpen("services");
-      // Sequential creation, undefined receiver and exactly one audit argument, even for definition aliases.
-      const created: unknown = Reflect.apply(definition.createClient, undefined, [bindAudit(name, definition.validateAudit)]);
-      // Do not assimilate synchronous objects, thenables or Proxy Promises.
-      argument(!isProxy(created) && isPromise(created));
-      const client: unknown = await created;
-      argument(object(client) && [Object.prototype, null].includes(Object.getPrototypeOf(client)));
-      const disposable = captureAsyncDisposable(client);
-      // Own the safely disposable root before any remaining capability validation or binding can fail.
-      if (disposable && !owned.has(client)) owned.set(client, disposable);
-      const methods = clientMethods(client);
-      let view = views.get(client);
-      if (!view) {
-        const bindings: Record<string, unknown> = Object.create(null);
-        for (const [method, implementation] of Object.entries(methods)) {
-          argument(typeof implementation === "function" && !isProxy(implementation));
-          bindings[method] = (...args: unknown[]) => call(name, implementation as (...args: never[]) => unknown, client, args);
+      let factoryFailed = false;
+      let managed: Awaited<ReturnType<typeof acquireService>>;
+      try { managed = await acquireService(definition, scope, name, owned, roots, { onFactoryFailure: () => { factoryFailed = true; } }); }
+      catch (cause) {
+        const fault = writer.recordingFailure;
+        if (fault) {
+          if (!isProxy(cause) && cause instanceof AggregateError) {
+            throw writer.fault(error(fault.code, fault.phase, new AggregateError([fault, cause], "Audit and client acquisition failed.")));
+          }
+          throw fault;
         }
-        view = Object.freeze(bindings); views.set(client, view);
+        if (!factoryFailed && !RunnerError.is(cause) && cause instanceof TypeError) throw error("INVALID_ARGUMENT", "services", cause);
+        throw cause;
       }
-      services[name] = view;
+      const bindings: Record<string, unknown> = Object.create(null);
+      for (const [method, implementation] of Object.entries(managed.client) as [string, (...args: unknown[]) => Promise<unknown>][]) {
+        bindings[method] = (...args: unknown[]) => {
+          // A business-log failure is not an ACK failure; the writer still closes Job work.
+          if (writer.recordingFailure && !scope.auditFailure) return rejected(writer.recordingFailure);
+          const closed = !logging;
+          const admitted = scope.active && !closed;
+          let failure: { cause: unknown; captured: LogPayload } | undefined;
+          const operation = admitted ? managed.observeCall(() => implementation(...args), cause => {
+            failure = { cause, captured: diagnostic(cause) };
+          }) : implementation(...args);
+          if (!admitted) {
+            const denied = closed ? operation.catch(cause => { throw writer.fault(error("CONTEXT_CLOSED", name, cause)); }) : operation;
+            void denied.catch(() => {}); return denied;
+          }
+          const observed = operation.catch(async cause => {
+            await report(failure && Object.is(failure.cause, cause) ? failure.captured : diagnostic(cause));
+            throw cause;
+          });
+          void observed.catch(() => {}); return observed;
+        };
+      }
+      services[name] = Object.freeze(bindings);
     }
-    const stop = () => { accepting = false; };
-    return {
-      services: Object.freeze(services) as Readonly<TClients>,
-      logger: log,
-      stop,
-      async close() {
-        stop();
-        try { return await settleServices(owned.values()); }
-        finally { auditing = false; }
-      },
-    };
+    if (writer.recordingFailure) throw writer.recordingFailure;
+    return { services: Object.freeze(services) as Readonly<TClients>, logger: log, close };
   } catch (cause) {
-    accepting = false;
-    try { await disposeServices(owned.values()); }
-    catch (cleanup) { throw new AggregateError([cause, cleanup], "Client creation and cleanup failed."); }
-    finally { auditing = false; }
+    const failures = await close();
+    if (failures.length) throw new AggregateError([cause, ...failures], "Client creation and cleanup failed.");
     throw cause;
   }
 }

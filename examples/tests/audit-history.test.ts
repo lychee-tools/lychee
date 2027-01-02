@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { chmod, cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, cp, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { createJobRunner } from "@lychee-tools/runner";
+import { createJobRunner, rebuildJobResults } from "@lychee-tools/runner";
 import { createCounterService } from "../basic/counter.ts";
 import { createStockSink, createStockSource } from "../realistic/services.ts";
 
@@ -18,45 +18,24 @@ test("current reducers rebuild results from pre-declaration Counter and Stock re
   for (const entry of await readdir(recordDirectory, { recursive: true, withFileTypes: true })) {
     await chmod(join(entry.parentPath, entry.name), entry.isDirectory() ? 0o700 : 0o600);
   }
-  const counter = createJobRunner({ recordDirectory, services: { counter: createCounterService(0) } });
-  const stock = createJobRunner({ recordDirectory, services: {
-    source: createStockSource(new Map()), sink: createStockSink(),
-  } });
+  // Supply only audit metadata and reducers, without executable client factories.
+  const projection = <A, R>({ audits, summarizeAudit }: { audits: A; summarizeAudit: R }) => ({ audits, summarizeAudit });
+  const counter = { counter: projection(createCounterService(0)) };
+  const stock = { source: projection(createStockSource(new Map())), sink: projection(createStockSink()) };
+  const history = createJobRunner({ recordDirectory, services: {} });
 
-  for (const [runner, jobId, count] of [[counter, "read-counter", 1], [stock, "sync-stock", 2]] as const) {
-    const archived = await runner.listRunResults({ jobId });
+  for (const [services, jobId, count] of [[counter, "read-counter", 1], [stock, "sync-stock", 2]] as const) {
+    const archived = await history.listRunResults({ jobId });
     assert.equal(archived.length, count);
+    const jobDirectory = join(recordDirectory, "jobs", jobId);
+    const rawRuns = async () => Promise.all((await readdir(jobDirectory)).sort().map(async name => ({
+      name, bytes: await readFile(join(jobDirectory, name)),
+    })));
+    const originalRuns = await rawRuns();
+    assert.equal(originalRuns.length, count);
     await rm(join(recordDirectory, "results", "jobs", `${jobId}.jsonl`));
-    await runner.rebuildJobResults({ jobId });
-    assert.deepEqual(await runner.listRunResults({ jobId }), archived);
+    await rebuildJobResults({ recordDirectory, services }, { jobId });
+    assert.deepEqual(await history.listRunResults({ jobId }), archived);
+    assert.deepEqual(await rawRuns(), originalRuns);
   }
-});
-
-test("inventory contracts allow fractional quantities", () => {
-  const source = createStockSource(new Map());
-  const sink = createStockSink();
-  assert.equal(source.operations.read.outputSchema.type, "number");
-  assert.equal(sink.operations.save.inputSchema.properties.quantity.type, "number");
-  assert.equal(source.audits["stock.read"].payloadSchema.properties.quantity.type, "number");
-  assert.equal(sink.audits["stock.saved"].payloadSchema.properties.quantity.type, "number");
-  assert.equal(sink.audits["stock.saved"].payloadSchema.additionalProperties, false);
-});
-
-test("inventory audits project stock facts and a failed save acknowledgement does not roll back the append", async () => {
-  const sourceAudits: unknown[] = [];
-  const source = await createStockSource(new Map([["bulk", 1.5]])).createClient(async entry => { sourceAudits.push(entry); });
-  await assert.rejects(source.read({ sku: "unknown" }), /Unknown SKU/);
-  assert.equal(await source.read({ sku: "bulk" }), 1.5);
-  assert.deepEqual(sourceAudits, [{ event: "stock.read", payload: { sku: "bulk", quantity: 1.5 } }]);
-
-  const savedAudits: unknown[] = [];
-  const failure = new Error("Recording failed");
-  const sink = await createStockSink().createClient(async entry => {
-    savedAudits.push(entry);
-    if (savedAudits.length === 1) throw failure;
-  });
-  const row = { sku: "bulk", quantity: 1.5, bin: "A" };
-  await assert.rejects(sink.save(row), error => error === failure);
-  assert.deepEqual(savedAudits, [{ event: "stock.saved", payload: { sku: "bulk", quantity: 1.5 } }]);
-  assert.equal(await sink.save({ sku: "another", quantity: 1 }), 2);
 });

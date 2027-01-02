@@ -1,13 +1,13 @@
 /** Dedicated Responses chat Service. No credential work until an audited request is sent. */
 import { createHash, randomUUID } from "node:crypto";
 import { isProxy } from "node:util/types";
-import { defineService, type AuditCallback } from "@lychee-tools/contract";
+import { createService } from "@lychee-tools/contract";
 import { responseJsonLimits } from "../limits.ts";
 import { LlmCallError, publicError } from "../errors.ts";
 import { PiClient } from "../pi/client.ts";
 import { captureServiceOptions, type ModelSettings } from "../pi/settings.ts";
 import type { LlmServiceOptions } from "../service-options.ts";
-import { captureAbortSignal, isAborted } from "../request-abort.ts";
+import { captureAbortSignal, isAborted, onAbort } from "../request-abort.ts";
 import { clientLifetime } from "../lifecycle.ts";
 import { validTokenUsage } from "../usage.ts";
 import { summarizeChatAudit } from "../summarize-audit.ts";
@@ -85,9 +85,11 @@ export class ChatAuditError extends Error {
 export function createChatService(options: LlmServiceOptions) {
   if (arguments.length !== 1) throw new TypeError("Chat Service requires one options object with credentials, model and timeoutMs.");
   const { credentials, settings, timeoutMs } = captureServiceOptions(options);
-  return Object.freeze(defineService({ description: "Execute an audited Responses model request with explicit tool declarations.", audits: chatAudits, summarizeAudit: summarizeChatAudit, async createClient(audit: AuditCallback<LlmChatAuditEntry>) {
+  return createService({ description: "Execute an audited Responses model request with explicit tool declarations.", audits: chatAudits, summarizeAudit: summarizeChatAudit, async clientFactory(audit) {
     if (typeof audit !== "function" || isProxy(audit)) throw new TypeError("Chat Service requires an audit callback.");
-    const { track, observe, dispose } = clientLifetime(cause => cause instanceof ChatAuditError);
+    const auditSignal = captureAbortSignal(audit.signal);
+    if (!auditSignal) throw new TypeError("Audit requires an AbortSignal.");
+    const { track, observe, dispose } = clientLifetime();
     const client = new PiClient(credentials, settings, observe);
     async function save(entry: LlmChatAuditEntry): Promise<void> {
       try { await audit(structuredClone(entry)); } catch (cause) { throw new ChatAuditError(entry, cause); }
@@ -109,14 +111,21 @@ export function createChatService(options: LlmServiceOptions) {
         return { status: "failed", error };
       }
       const { body, signal, instructions, input } = captured;
-      if (isAborted(signal)) return cancelled();
-      await save({ event: "chat.request", payload: { callId, provider: settings.provider, model: settings.model, timeoutMs,
-        instructionsSha256: createHash("sha256").update(instructions).digest("hex"), toolsSha256: chatToolsSha256(body.tools) } });
-      if (isAborted(signal)) return cancelled();
+      let callerCancelled = false;
+      const unlisten = onAbort(signal, () => {
+        // Latch genuine cancellation so a later scope fault cannot reclassify it at the ACK gate.
+        if (!isAborted(auditSignal)) callerCancelled = true;
+      });
+      try {
+        if (callerCancelled) return cancelled();
+        await save({ event: "chat.request", payload: { callId, provider: settings.provider, model: settings.model, timeoutMs,
+          instructionsSha256: createHash("sha256").update(instructions).digest("hex"), toolsSha256: chatToolsSha256(body.tools) } });
+      } finally { unlisten(); }
+      if (callerCancelled) return cancelled();
       let reply;
       try {
         const prepared = client.prepareResponse(body, values => decodeItems(values, input));
-        reply = await sendChat(prepared, timeoutMs, signal, observe);
+        reply = await sendChat(prepared, timeoutMs, signal, observe, auditSignal);
       } catch (cause) {
         const error = publicError(cause instanceof LlmCallError ? cause.code : "TRANSPORT", "chat");
         await save({ event: "chat.response", payload: { callId, elapsedMs: elapsedMs(), status: "failed", error } });
@@ -138,5 +147,5 @@ export function createChatService(options: LlmServiceOptions) {
       return { status, error };
     }
     return Object.freeze({ chat(request: ChatRequest) { return track(() => perform(request, arguments.length)); }, [Symbol.asyncDispose]: dispose });
-  } }));
+  } });
 }

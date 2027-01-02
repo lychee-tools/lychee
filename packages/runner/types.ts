@@ -1,5 +1,5 @@
 /** Shared Runner public types; execution capabilities live with their model. */
-import type { AuditCallback, AuditEvents, JsonValue, Operation, SummarizeAudit } from "@lychee-tools/contract";
+import type { AuditCallback, AuditEvents, JsonValue, Operation, Service, SummarizeAudit } from "@lychee-tools/contract";
 /** Job result root: an open Service-name mapping; each individual statistic remains any JSON value. */
 export type JobRunSummary = { [service: string]: JsonValue };
 export type LogLevel = "info" | "warning" | "error";
@@ -18,9 +18,20 @@ export interface AuditSummaryService {
 // The registry erases entry types; each definition retains its actual declaration and callbacks.
 export type ServiceDefinitions = Readonly<Record<string, AuditSummaryService & {
   readonly description: string;
-  readonly createClient: (this: void, audit: AuditCallback) => Promise<object & Partial<AsyncDisposable>>;
+  readonly clientFactory: (this: void, audit: AuditCallback) => Promise<object & Partial<AsyncDisposable>>;
   readonly operations?: Readonly<Record<string, Operation | undefined>>;
 }>>;
+
+// Check the inferred client against Contract's public structural factory result. Keep the
+// registry itself as the inference source, so validated methods retain their exact signatures.
+type InvalidClient<C> = C extends object
+  ? C extends Awaited<ReturnType<Service<C>["clientFactory"]>> ? never : C
+  : never;
+export type CheckedServiceDefinitions<S extends ServiceDefinitions> = {
+  [K in keyof S]: [InvalidClient<Awaited<ReturnType<NonNullable<S[K]>["clientFactory"]>>>] extends [never]
+    ? unknown : { readonly clientFactory: never };
+};
+
 export type RunFailure = { errorCode: "JOB_FAILED" | "RECORDING_FAILED"; errorMessage: string };
 export type JobStatus = { status: "completed"; errorCode?: never; errorMessage?: never } | ({ status: "failed" } & RunFailure);
 export interface RunResultFields {
