@@ -4,7 +4,7 @@ import { createLlmClient } from "./client.ts";
 import { captureServiceOptions } from "./pi/settings.ts";
 import type { LlmServiceOptions } from "./service-options.ts";
 import type { LlmAuditEntry, LlmClient } from "./types.ts";
-import { defineService, type AuditCallback } from "@lychee-tools/contract";
+import { createService, type AuditCallback, type Service } from "@lychee-tools/contract";
 import { generateRequestSchema, generateResponseSchema, llmAudits, searchRequestSchema, searchResponseSchema } from "./contracts.ts";
 
 const operations = {
@@ -21,12 +21,16 @@ export interface LlmService {
   readonly operations: typeof operations;
   readonly audits: typeof llmAudits;
   readonly summarizeAudit: typeof summarizeLlmAudit;
-  readonly createClient: (this: void, audit: AuditCallback<LlmAuditEntry>) => Promise<LlmClient>;
+  readonly clientFactory: Service<LlmClient, typeof llmAudits>["clientFactory"];
 }
 export function createLlmService(options: LlmServiceOptions): LlmService {
   if (arguments.length !== 1) throw new TypeError("LLM Service requires one options object with credentials, model and timeoutMs.");
   const { credentials, settings, timeoutMs } = captureServiceOptions(options);
-  return Object.freeze(defineService({ description: "Produce schema-checked judgments from supplied text or a PDF, or research public queries with native sources. Requests specify materials and output schema; service configuration stays with the caller. Inputs are sent externally.",
-    audits: llmAudits, summarizeAudit: summarizeLlmAudit, createClient: async (audit: AuditCallback<LlmAuditEntry>) => createLlmClient(credentials, settings, timeoutMs, { audit }), operations,
-  }));
+  return createService({ description: "Produce schema-checked judgments from supplied text or a PDF, or research public queries with native sources. Requests specify materials and output schema; service configuration stays with the caller. Inputs are sent externally.",
+    audits: llmAudits, summarizeAudit: summarizeLlmAudit, operations,
+    async clientFactory(audit: AuditCallback<LlmAuditEntry>) {
+      if (typeof audit !== "function") throw new TypeError("LLM Service requires an audit callback.");
+      return createLlmClient(credentials, settings, timeoutMs, { audit });
+    }
+  });
 }

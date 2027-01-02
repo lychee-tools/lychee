@@ -1,3 +1,6 @@
+import { createClient } from "@lychee-tools/contract";
+import type { LlmAuditEntry } from "../index.ts";
+import { testAuditScope } from "./fixtures/audit-scope.ts";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createLlmService } from "../index.ts";
@@ -39,7 +42,8 @@ test("refresh HTTP failures and malformed token responses do not leak secrets, r
     : new Response("PRIVATE_SECRET fixture-refresh", { status: 400 }));
   for (const operation of ["generate", "search"] as const) {
     let saved!: LlmResponseRecord;
-    const client = await createLlmService({ credentials: f.http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async (entry) => { const { event, payload: r } = entry;  if (event === "llm.response") { saved = r; } });
+    await using scope = testAuditScope<LlmAuditEntry>(async (entry) => { const { event, payload: r } = entry;  if (event === "llm.response") { saved = r; } });
+    await using client = await createClient({ service: createLlmService({ credentials: f.http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
     const response = operation === "generate" ? await client.generate(generate) : await client.search(search);
     assert.ok("error" in response); assert.equal(response.error.code, "AUTHENTICATION");
     assert.doesNotMatch(JSON.stringify(saved), /PRIVATE_|fixture-refresh/); malformed = true;
@@ -51,7 +55,8 @@ test("refresh HTTP failures and malformed token responses do not leak secrets, r
 test("an upstream HTTP error echoing the bearer token cannot leak it into audit diagnostics", async t => {
   const httpFixture = await mockLlmHttp(t, () => Response.json({ error: { message: `Rejected credential ${fixtureToken}` } }, { status: 401 }));
   let saved!: LlmResponseRecord;
-  await using client = await createLlmService({ credentials: httpFixture.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async (entry) => { const { event, payload: record } = entry;  if (event === "llm.response") { saved = record; } });
+  await using scope = testAuditScope<LlmAuditEntry>(async (entry) => { const { event, payload: record } = entry;  if (event === "llm.response") { saved = record; } });
+  await using client = await createClient({ service: createLlmService({ credentials: httpFixture.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   const response = await client.generate(generate);
   assert.ok("error" in response); assert.equal(response.error.code, "AUTHENTICATION");
   assert.equal(JSON.stringify(saved).includes(fixtureToken), false);
@@ -66,10 +71,11 @@ test("malformed generation usage cannot interrupt SDK business parsing", async t
         usage: { input_tokens: { toString: null, valueOf: null }, output_tokens: 1 } } });
   });
   let saved!: LlmResponseRecord;
-  await using client = await createLlmService({ credentials: http.credentials,
-    model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async ({ event, payload }) => {
+  await using scope = testAuditScope<LlmAuditEntry>(async ({ event, payload }) => {
       if (event === "llm.response") saved = payload;
     });
+  await using client = await createClient({ service: createLlmService({ credentials: http.credentials,
+    model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   assert.deepEqual(await client.generate(generate), { status: "completed", output: { label: "original" } });
   assert.equal(saved.metadata.responseId, "response_fixture");
   assert.equal(saved.metadata.tokenUsage, undefined);
@@ -79,10 +85,11 @@ test("malformed generation usage cannot interrupt SDK business parsing", async t
 test("generation rejects an echoed credential rather than delivering or auditing its structured output", async t => {
   const http = await mockLlmHttp(t, () => jsonResponse({ label: fixtureToken }));
   let saved!: LlmResponseRecord;
-  await using client = await createLlmService({ credentials: http.credentials,
-    model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async ({ event, payload }) => {
+  await using scope = testAuditScope<LlmAuditEntry>(async ({ event, payload }) => {
       if (event === "llm.response") saved = payload;
     });
+  await using client = await createClient({ service: createLlmService({ credentials: http.credentials,
+    model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   const result = await client.generate(generate);
   assert.ok(result.status === "failed" && result.error.code === "TRANSPORT");
   assert.equal(saved.candidate, undefined);
@@ -102,7 +109,8 @@ test("concurrent generation redacts each request's own token across a credential
     return Response.json({ error: { message: `Rejected ${token}` } }, { status: 401 });
   });
   const records: LlmResponseRecord[] = [];
-  const client = await createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async (entry) => { const { event, payload: record } = entry;  if (event === "llm.response") { records.push(record); } });
+  await using scope = testAuditScope<LlmAuditEntry>(async (entry) => { const { event, payload: record } = entry;  if (event === "llm.response") { records.push(record); } });
+  await using client = await createClient({ service: createLlmService({ credentials: http.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   const first = client.generate({ ...generate, input: "first" });
   await started;
   await http.credentials.modify("openai-codex", async credential => {

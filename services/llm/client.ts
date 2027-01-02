@@ -4,6 +4,7 @@ import { PiClient } from "./pi/client.ts";
 import type { CredentialStore } from "./service-options.ts";
 import type { ModelSettings } from "./pi/settings.ts";
 import { clientLifetime } from "./lifecycle.ts";
+import { captureAbortSignal, onAuditFailure } from "./request-abort.ts";
 import { responseJsonLimits } from "./limits.ts";
 import { captureBoundedJson } from "./bounded-json.ts";
 import { validTokenUsage, validWebSearchUsage } from "./usage.ts";
@@ -43,12 +44,14 @@ function metadata(operation: string, reply: Omit<LlmMetadata, "elapsedMs">) {
 }
 
 /** Whole-call deadline, even when transport ignores abort. The SDK's SSE timeout only covers headers. */
-async function send(prepared: PreparedRequest, timeoutMs: number, observe: <T>(invoke: () => Promise<T>) => Promise<T>): Promise<PiReply> {
+async function send(prepared: PreparedRequest, timeoutMs: number, observe: <T>(invoke: () => Promise<T>) => Promise<T>, auditSignal?: AbortSignal): Promise<PiReply> {
   const controller = new AbortController();
+  const unlisten = onAuditFailure(auditSignal, controller);
+  let deadline: LlmCallError | undefined;
   let resolveTimeout!: (reply: PiReply) => void, rejectTimeout!: (reason: unknown) => void;
   const expired = new Promise<PiReply>((resolve, reject) => { resolveTimeout = resolve; rejectTimeout = reject; });
   const timer = setTimeout(() => {
-    const error = new LlmCallError("TIMEOUT", publicError("TIMEOUT").message);
+    const error = deadline = new LlmCallError("TIMEOUT", publicError("TIMEOUT").message);
     controller.abort(error);
     queueMicrotask(() => {
       const partial = prepared.timeoutReply?.();
@@ -57,16 +60,16 @@ async function send(prepared: PreparedRequest, timeoutMs: number, observe: <T>(i
   }, timeoutMs);
   try {
     const pending = observe(() => Promise.resolve().then(() => {
-      if (controller.signal.aborted) throw controller.signal.reason;
+      controller.signal.throwIfAborted();
       return prepared.send({ signal: controller.signal, timeoutMs });
     }));
     const result = await Promise.race([pending, expired]);
-    if (controller.signal.aborted) {
-      if (result.status === "failed" && result.error.code === "TIMEOUT") return result;
-      throw controller.signal.reason;
+    if (deadline && !(result.status === "failed" && result.error.code === "TIMEOUT")) {
+      // Even if an earlier audit fault already aborted transport, the deadline still bounds waiting.
+      throw deadline;
     }
     return result;
-  } finally { clearTimeout(timer); }
+  } finally { unlisten(); clearTimeout(timer); }
 }
 
 /** Structured operations on the host-selected model, with optional audit. */
@@ -85,7 +88,9 @@ export function createLlmClient(credentials: CredentialStore, settings: ModelSet
   const configured = properties(options, ["audit"]);
   if (configured.audit !== undefined && (typeof configured.audit !== "function" || isProxy(configured.audit))) throw new TypeError("Audit must be a function.");
   const audit = configured.audit as AuditCallback<LlmAuditEntry> | undefined;
-  const { track, observe, dispose } = clientLifetime(cause => cause instanceof LlmAuditError);
+  const auditSignal = captureAbortSignal(audit?.signal);
+  if (audit && !auditSignal) throw new TypeError("Audit requires an AbortSignal.");
+  const { track, observe, dispose } = clientLifetime();
   const pi = new PiClient(credentials, settings, observe);
   async function run(operation: "generate", input: LlmGenerateRequest, argumentCount: number): Promise<LlmGenerateResponse>;
   async function run(operation: "search", input: LlmSearchRequest, argumentCount: number): Promise<LlmSearchResponse>;
@@ -127,7 +132,7 @@ export function createLlmClient(credentials: CredentialStore, settings: ModelSet
     try { await audit?.({ event: "llm.request", payload: structuredClone(record) }); }
     catch (cause) { throw new LlmAuditError("beforeRequest", cause, record); }
     try {
-      const reply = await send(prepared, timeoutMs, observe);
+      const reply = await send(prepared, timeoutMs, observe, auditSignal);
       const observedResult = metadata(operation, reply);
       observed = observedResult.value;
       const { usageDiagnostics } = observedResult;

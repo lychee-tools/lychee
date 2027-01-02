@@ -1,3 +1,6 @@
+import { createAuditScope, createClient } from "@lychee-tools/contract";
+import type { LlmAuditEntry } from "../index.ts";
+import { testAuditScope } from "./fixtures/audit-scope.ts";
 import { emptyCredentials } from "./fixtures/credentials.ts";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -91,9 +94,11 @@ test("the sole public entry has exactly the supported type-only exports", () => 
 });
 
 test("public clients expose their declared methods", async () => {
-  await using client = await Llm.createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async () => {});
+  await using scope = createAuditScope({ record: async () => {} });
+  await using client = await createClient({ service: Llm.createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   assert.deepEqual(Object.keys(client), ["generate", "search"]);
-  const chat = await Llm.createChatService({ credentials: emptyCredentials(), model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 }).createClient(async () => {});
+  await using chatScope = createAuditScope({ record: async () => {} });
+  await using chat = await createClient({ service: Llm.createChatService({ credentials: emptyCredentials(), model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs: 300_000 }), scope: chatScope, source: "chat" });
   assert.deepEqual(Object.keys(chat), ["chat"]);
   await chat[Symbol.asyncDispose]();
   // Local schema rejection exercises the bound model without loading credentials or making a network call.
@@ -105,7 +110,7 @@ test("the public Service and internal constructor reject alternate execution bac
   let invoked = 0;
   const backend = { prepare() { invoked++; }, prepareChat() { invoked++; } };
   assert.throws(() => Reflect.apply(Llm.createLlmService, undefined, [backend]), TypeError);
-  await assert.rejects(Reflect.apply(Llm.createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient, undefined, [backend]), TypeError);
+  await assert.rejects(Reflect.apply(Llm.createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).clientFactory, undefined, [backend]), TypeError);
   assert.throws(() => Reflect.apply(createInternalClient, undefined, [emptyCredentials(), settings, 300_000, backend]), TypeError);
   assert.throws(() => Reflect.apply(createInternalClient, undefined, [emptyCredentials(), settings, 300_000, {}, backend]), TypeError);
   assert.throws(() => Reflect.apply(createInternalClient, undefined, [emptyCredentials(), settings, 300_000, { adapter: backend }]), TypeError);
@@ -114,13 +119,14 @@ test("the public Service and internal constructor reject alternate execution bac
 
 test("public client records the bound model before initialization", async () => {
   let saved!: LlmRequestRecord;
-  const client = await Llm.createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async (entry) => {
+  const scope = testAuditScope<LlmAuditEntry>(async (entry) => {
     const { event, payload: record } = entry;
     if (event === "llm.request") {
       saved = structuredClone(record);
       throw new Error("Stop before authentication/inference in this offline test.");
     }
   });
+  await using client = await createClient({ service: Llm.createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
   await assert.rejects(() => client.generate(request()), error => {
     assert.ok(error instanceof Llm.LlmAuditError); assert.equal(error.phase, "beforeRequest");
     assert.deepEqual(error.record, saved); return true;
@@ -128,6 +134,8 @@ test("public client records the bound model before initialization", async () => 
   assert.equal(saved.provider, "openai-codex"); assert.equal(saved.model, "gpt-6-luna");
   assert.equal(saved.parameters.reasoningEffort, "medium"); assert.equal(saved.timeoutMs, 300_000);
   assert.equal("adapter" in saved, false);
+  await client[Symbol.asyncDispose]();
+  await assert.rejects(scope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/);
 });
 
 test("the public Services require an explicit credential store and reject other configuration", async () => {
@@ -137,10 +145,10 @@ test("the public Services require an explicit credential store and reject other 
     for (const options of [{}, { credentials: {} }, { credentials, model: { id: "gpt-6-luna", thinking: "medium" }, provider: "other" }, { get credentials() { return assert.fail("credential getter must not run"); } }])
       assert.throws(() => Reflect.apply(factory, undefined, [options]), TypeError);
   }
-  const createClient = Llm.createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient;
+  const { clientFactory } = Llm.createLlmService({ credentials: emptyCredentials(), model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 });
   for (const options of [{ provider: "other" }, { model: "other" }, { reasoning: "high" }, { profile: "conversation" },
     { adapter: {} }, { timeoutMs: 1 }, { audit: () => {} }, { beforeRequest() {} }, null]) {
     assert.throws(() => Reflect.apply(Llm.createLlmService, undefined, [options]), TypeError);
-    await assert.rejects(Reflect.apply(createClient, undefined, [options]), TypeError);
+    await assert.rejects(Reflect.apply(clientFactory, undefined, [options]), TypeError);
   }
 });

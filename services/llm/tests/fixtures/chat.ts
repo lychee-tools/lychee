@@ -1,14 +1,29 @@
 /** Real Chat Service clients with synthetic preparation, or native Codex SSE fixtures. */
 import type { TestContext } from "node:test";
-import type { AuditCallback, ChatOutputItem, ChatRequest } from "@lychee-tools/contract";
-import type { CredentialStore, JsonObject, LlmChatAuditEntry } from "../../index.ts";
+import { createClient, type AuditScope, type ChatOutputItem, type ChatRequest } from "@lychee-tools/contract";
+import { createChatService, type CredentialStore, type JsonObject, type LlmChatAuditEntry } from "../../index.ts";
+import { testAuditScope } from "./audit-scope.ts";
 import { emptyCredentials } from "./credentials.ts";
 import { PiClient } from "../../pi/client.ts";
 import type { ChatReply, PreparedChat } from "../../pi/types.ts";
 import { mockLlmHttp, type NativeRequest } from "./http.ts";
 export const chatRequest = (): ChatRequest => ({ instructions: "Synthetic policy", input: [{ role: "user", content: "Synthetic question" }], tools: [] });
-export const openChat = async (audit: AuditCallback<LlmChatAuditEntry> = async () => {}, credentials: CredentialStore = emptyCredentials(), timeoutMs = 300_000) =>
-  (await import("../../index.ts")).createChatService({ credentials, model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs }).createClient(audit);
+type ChatRecorder = (entry: LlmChatAuditEntry) => Promise<void>;
+const acquireChat = (scope: AuditScope, credentials: CredentialStore = emptyCredentials(), timeoutMs = 300_000) =>
+  createClient({ service: createChatService({ credentials, model: { id: "gpt-6.1-terra", thinking: "high" }, timeoutMs }), scope, source: "chat" });
+function ownClient(t: TestContext, client: AsyncDisposable, scope: AuditScope) {
+  t.after(async () => {
+    await using ownedScope = scope;
+    await using ownedClient = client;
+    void ownedScope; void ownedClient;
+  });
+}
+export async function openChat(t: TestContext, record: ChatRecorder = async () => {}, credentials?: CredentialStore) {
+  const scope = testAuditScope(record);
+  const client = await acquireChat(scope, credentials);
+  ownClient(t, client, scope);
+  return client;
+}
 export const mockChatHttp = (t: TestContext, response: (body: NativeRequest) => Response | Promise<Response>) =>
   mockLlmHttp(t, response, ["gpt-6.1-terra"]);
 
@@ -16,16 +31,19 @@ export const sumTool = { type: "function" as const, strict: true as const, name:
   properties: { a: { type: "integer" as const }, b: { type: "integer" as const } }, required: ["a", "b"], additionalProperties: false as const } };
 export type ChatResponseAudit = Extract<LlmChatAuditEntry, { event: "chat.response" }>["payload"];
 export async function chatFixture(t: TestContext, reply: ChatReply<ChatOutputItem> = { status: "completed", output: [textItem()] },
-  audit?: AuditCallback<LlmChatAuditEntry>, timeoutMs = 300_000) {
+  audit?: ChatRecorder, { timeoutMs = 300_000, expectAuditFailure = false } = {}) {
   const requests: Extract<LlmChatAuditEntry, { event: "chat.request" }>["payload"][] = [], responses: ChatResponseAudit[] = [];
   const send = t.mock.fn<PreparedChat<ChatOutputItem>["send"]>(async () => reply);
   const prepare = t.mock.method(PiClient.prototype, "prepareResponse", (body: JsonObject) => { if (!body.model) throw new Error("Missing prepared model policy"); return { send, observations: () => ({}) }; });
-  const client = await openChat(async entry => {
+  const record: ChatRecorder = async entry => {
     if (entry.event === "chat.request") requests.push(structuredClone(entry.payload));
     else responses.push(structuredClone(entry.payload));
     await audit?.(entry);
-  }, undefined, timeoutMs);
-  return { client, send, prepare, requests, responses };
+  };
+  const scope = testAuditScope(record);
+  const client = await acquireChat(scope, undefined, timeoutMs);
+  if (!expectAuditFailure) ownClient(t, client, scope);
+  return { client, scope, send, prepare, requests, responses };
 }
 export function textItem(text = "ok", id = "msg_one") { return { type: "message", id, status: "completed", role: "assistant", phase: "final_answer",
   content: [{ type: "output_text", text, annotations: [], logprobs: [] }] } satisfies ChatOutputItem; }

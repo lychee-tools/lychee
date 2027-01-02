@@ -15,7 +15,7 @@ The library supports **OpenAI Codex** using OAuth credentials from a ChatGPT sub
 
 ## Installation and runtime
 
-Use Node.js 24 or later. Install the package with its only peer, a version of `@lychee-tools/contract` that supports Service audit declarations:
+Use Node.js 24 or later. Install the package with its only peer, a version of `@lychee-tools/contract` that supports managed Service clients and audit scopes:
 
 ```sh
 npm install @lychee-tools/service-llm @lychee-tools/contract
@@ -35,26 +35,26 @@ Import both Services from `@lychee-tools/service-llm`, their only public entry. 
 
 Each Service captures its model and deadline by value. Create a separate instance for a different configuration. Individual requests and model tools take only business inputs.
 
-## Services at a glance
+## Use with Runner
 
 | Service | Purpose | Runner integration | Audit |
 | --- | --- | --- | --- |
 | [LLM Service](LLM-SERVICE.md) | Make structured judgments about text or PDFs, or search public information. | Register in `services` under a host-chosen name for use in jobs and as a conversation tool. | `llm.*`; the source name is the registered name, such as `llm`. |
-| [Chat Service](CHAT-SERVICE.md) | Execute a model request with tool declarations. | Use as the [primary Conversation model](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources). | `chat.*`. |
+| [Chat Service](CHAT-SERVICE.md) | Execute a model request with tool declarations. | Register as the primary Conversation model at `services.chat`. | `chat.*`. |
 
-For direct use, get a new client with `await service.createClient(audit)`. The host supplies the [audit callback](#audit) and disposes of the client. When integrated with [Runner](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources), Runner creates and disposes of clients and receives their audit records.
+See the [Runner Service registration guide](https://github.com/lychee-tools/lychee/blob/main/packages/runner/README.md#service-registration-and-audit-sources) for shared setup and audit source rules. The [LLM Job example](LLM-SERVICE.md#use-in-a-job) uses an injected client; the [Chat Conversation example](CHAT-SERVICE.md#use-as-the-primary-conversation-model) shows primary model registration. Runner manages acquisition, recording, and disposal.
 
-## Client lifecycle
-
-Both clients use the same disposal contract. `[Symbol.asyncDispose]()` rejects new calls with `CONTEXT_CLOSED` and waits for accepted operations, audit callbacks, pending credential store operations, and background cleanup. Repeated disposal calls share the same result. Disposal does not cancel requests and may finish after an individual call is cancelled or times out. Disposal collects audit and cleanup failures in an `AggregateError`. Cleanup failures reported as an `AggregateError` by the credential store are included only as safe messages.
+For advanced use without Runner, see [How a Service is used](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#how-a-service-is-used) and the [direct Counter example](https://github.com/lychee-tools/lychee/blob/main/examples/basic/direct.ts).
 
 ## Audit
 
 Both Service definitions follow the [Service audit contract](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#service-audit) and expose read-only [audit declarations](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#declare-audit-events) describing the records these clients emit.
 
-The clients pass independent snapshots to the audit callback. After admission, the client records the intended request and waits for acknowledgement before resolving credentials or starting transport. Each call emits at most one response record and waits for acknowledgement before delivering the result. Follow the [Service contract's acknowledgement rules](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#audit-acknowledgement) when supplying the callback directly.
+The clients pass independent snapshots to the audit callback. After admission, the client records the intended request and waits for acknowledgement before resolving credentials or starting transport. Each call emits at most one response record and waits for acknowledgement before delivering the result.
 
 If the request acknowledgement fails, model work does not start. If the response acknowledgement fails, the call rejects with an audit error. Check its evidence and any saved records before retrying to avoid resending a request that may already have been processed.
+
+On a shared [audit acknowledgement fault](https://github.com/lychee-tools/lychee/blob/main/packages/contract/README.md#audit-acknowledgement), these Services signal already admitted model work to stop without treating the fault as caller cancellation or changing the business deadline. They can still submit known outcomes and usage while the recorder accepts final evidence. Cleanup may finish after a call is cancelled or times out; aggregate credential-store cleanup failures are included only as safe messages.
 
 Records omit credential fields and authentication headers. Hosts restrict access and store records as private data. Record size and structure are governed by the receiver, including [Runner's record rules](https://github.com/lychee-tools/lychee/blob/main/packages/runner/RECORDS.md#general-jsonl-rules) when using Runner.
 

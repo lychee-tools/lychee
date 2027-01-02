@@ -30,9 +30,13 @@ test("abort during beforeRequest awaits persistence, then cancels without initia
 });
 
 test("a beforeRequest audit failure dominates cancellation, without response hook", async t => {
-  const controller = new AbortController(); const f = await chatFixture(t, undefined, async ({ event }) => { if (event === "chat.request") { controller.abort(); throw new Error("disk"); } });
+  const controller = new AbortController(); const cause = new Error("disk");
+  const f = await chatFixture(t, undefined, async ({ event }) => { if (event === "chat.request") { controller.abort(); throw cause; } }, { expectAuditFailure: true });
   await assert.rejects(f.client.chat({ ...chatRequest(), signal: controller.signal }), error => error instanceof ChatAuditError && error.entry.event === "chat.request");
   assert.equal(f.responses.length, 0); assert.equal(f.send.mock.callCount(), 0);
+  assert.deepEqual(f.scope.auditFailure, { source: "chat", cause });
+  await f.client[Symbol.asyncDispose]();
+  await assert.rejects(f.scope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/);
 });
 
 test("in-flight cancellation bounds waiting, aborts transport and discards late results", async t => {
@@ -56,12 +60,13 @@ test("timeout is failed/TIMEOUT, with no external signal, and ignores late rejec
 for (const first of ["cancelled", "timeout"] as const) test(`first established stop wins: ${first}`, async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] }); const controller = new AbortController();
   const timeoutMs = 43;
-  const f = await chatFixture(t, undefined, undefined, timeoutMs); f.send.mock.mockImplementation(() => new Promise(() => {}));
+  const f = await chatFixture(t, undefined, undefined, { timeoutMs });
+  const transport = Promise.withResolvers<ChatResult>(); f.send.mock.mockImplementation(() => transport.promise);
   const pending = f.client.chat({ ...chatRequest(), signal: controller.signal }); await flush();
   assert.equal(f.requests[0].timeoutMs, timeoutMs);
   assert.equal(f.send.mock.calls[0].arguments[0].timeoutMs, timeoutMs);
   if (first === "cancelled") { controller.abort(); t.mock.timers.tick(timeoutMs); } else { t.mock.timers.tick(timeoutMs); controller.abort(); }
-  const result = await pending;
+  const result = await pending; transport.resolve({ status: "completed", output: [textItem()] });
   if (first === "cancelled") assert(result.status === "failed" && result.error.code === "TRANSPORT" && f.responses[0].status === "cancelled"); else assert.ok(result.status === "failed" && result.error.code === "TIMEOUT");
 });
 
@@ -79,6 +84,8 @@ test("shared signals intentionally cancel their calls; independent signal and de
   const calls = [shared, shared, independent].map(controller => f.client.chat({ ...chatRequest(), signal: controller.signal }));
   await flush(); shared.abort(); assert.equal((await calls[0]).status, "failed"); assert.equal((await calls[1]).status, "failed");
   assert.equal(f.send.mock.calls[2].arguments[0].signal.aborted, false);
+  complete[0]({ status: "completed", output: [textItem("late")] });
+  complete[1]({ status: "completed", output: [textItem("late")] });
   complete[2]({ status: "completed", output: [textItem("independent")] }); assert.equal((await calls[2]).status, "completed");
   assert.equal(new Set(f.responses.map(record => record.callId)).size, 3);
 });
@@ -94,12 +101,13 @@ test("unavailable or malformed partial observations cannot override established 
   for (const observations of [() => { throw new Error("private"); }, () => ({ tokenUsage: { inputTokens: -1, outputTokens: 0 } }),
     () => ({ diagnostics: "invalid" as never }), () => null as never]) {
     const controller = new AbortController();
-    const mock = t.mock.method(PiClient.prototype, "prepareResponse", () => ({ send: () => new Promise(() => {}), observations }));
+    const transport = Promise.withResolvers<ChatResult>();
+    const mock = t.mock.method(PiClient.prototype, "prepareResponse", () => ({ send: () => transport.promise, observations }));
     try {
-      const client = await openChat();
+      const client = await openChat(t);
       const pending = client.chat({ ...chatRequest(), signal: controller.signal }); await flush(); controller.abort();
       assert.deepEqual(await pending, stopped);
-    } finally { mock.mock.restore(); }
+    } finally { transport.resolve({ status: "completed", output: [textItem()] }); mock.mock.restore(); }
   }
 });
 
@@ -108,7 +116,7 @@ test("cancellation releases a stalled HTTP error reader as well as successful SS
   const started = new Promise<void>(resolve => { ready = resolve; });
   const httpFixture = await mockChatHttp(t, () => new Response(new ReadableStream({ start(stream) { stream.enqueue(new TextEncoder().encode("partial error")); ready(); },
     cancel() { cancelled++; } }), { status: 500 }));
-  const pending = (await openChat(undefined, httpFixture.credentials)).chat({ ...chatRequest(), signal: controller.signal });
+  const pending = (await openChat(t, undefined, httpFixture.credentials)).chat({ ...chatRequest(), signal: controller.signal });
   await started; await flush(); controller.abort(); assert.deepEqual(await pending, stopped); await flush(); assert.equal(cancelled, 1);
 });
 
@@ -120,7 +128,7 @@ for (const stage of ["initialization", "authentication"] as const) test(`cancell
     getAuth: async () => { auth++; if (stage === "authentication") await gate; authenticationSettled = true; return { auth: { apiKey: fixtureToken } }; } };
   t.mock.method(piRuntime, "load", async () => { loads++; if (stage === "initialization") await gate; return { runtime, model }; });
   t.mock.method(globalThis, "fetch", async () => { sent++; return sse(...chatEvents()); });
-  const client = await openChat();
+  const client = await openChat(t);
   const pending = client.chat({ ...chatRequest(), signal: controller.signal }); await flush(); controller.abort();
   assert.deepEqual(await pending, stopped); assert.equal(sent, 0);
   release(); await flush(); assert.equal(sent, 0); assert.equal(authenticationSettled, stage === "authentication");
@@ -133,7 +141,7 @@ test("chat initialization/configuration failures stay audited and do not expose 
   for (const load of [async () => { throw new LlmCallError("CONFIGURATION", "PRIVATE CONFIG"); },
     async () => ({ model, runtime: { complete: async () => { throw new Error("unexpected"); } } })]) {
     const loading = t.mock.method(piRuntime, "load", load);
-    const client = await openChat(async ({ event, payload }) => { if (event === "chat.response") records.push(payload); });
+    const client = await openChat(t, async ({ event, payload }) => { if (event === "chat.response") records.push(payload); });
     const response = await client.chat(chatRequest()); assert.ok(response.status === "failed" && response.error.code === "CONFIGURATION"); loading.mock.restore();
   }
   assert.equal(records.length, 2); assert.equal(JSON.stringify(records).includes("PRIVATE"), false);
@@ -149,7 +157,7 @@ test("native stream cancellation releases the reader and preserves confirmed usa
       stream.enqueue(new TextEncoder().encode(eventStream(chatEvents()))); observedTerminal();
     }, cancel() { cancelled++; } }));
   });
-  const client = await openChat(async ({ event, payload }) => { if (event === "chat.response") audits.push(payload); }, httpFixture.credentials);
+  const client = await openChat(t, async ({ event, payload }) => { if (event === "chat.response") audits.push(payload); }, httpFixture.credentials);
   const pending = client.chat({ ...chatRequest(), signal: controller.signal });
   await started; await flush(); controller.abort(); assert.deepEqual(await pending, stopped);
   assert.equal(cancelled, 1); assert.equal(audits.length, 1); assert.equal(audits[0].tokenUsage?.inputTokens, 17);

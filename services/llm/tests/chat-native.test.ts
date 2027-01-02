@@ -10,7 +10,7 @@ test("ordered native output and complete input replay stay separate from durable
   const wire = await mockChatHttp(t, () => sse(...chatEvents(wire.calls === 1 ? initial : [textItem("complete", "msg_final")], true)));
   const audits: ChatResponseAudit[] = [];
   const request = { ...chatRequest(), instructions: "Synthetic system", tools: [sumTool] };
-  const chat = await openChat(async ({ event, payload }) => { if (event === "chat.response") audits.push(payload); }, wire.credentials);
+  const chat = await openChat(t, async ({ event, payload }) => { if (event === "chat.response") audits.push(payload); }, wire.credentials);
   const first = await chat.chat(request);
   assert(first.status === "completed");
   assert.deepEqual(structuredClone(first.output), initial);
@@ -21,7 +21,7 @@ test("ordered native output and complete input replay stay separate from durable
     { type: "function_call_output" as const, call_id: "call_bad", output: JSON.stringify({ status: "failed", result: { code: "INVALID_ARGUMENT" }, review: { decision: "reject", reason: "" } }) },
   ];
   const replay = JSON.parse(JSON.stringify([...request.input, ...first.output, ...results, { role: "user", content: "Finish" }]));
-  assert.equal((await (await openChat(undefined, wire.credentials)).chat({ instructions: request.instructions, input: replay, tools: [] })).status, "completed");
+  assert.equal((await (await openChat(t, undefined, wire.credentials)).chat({ instructions: request.instructions, input: replay, tools: [] })).status, "completed");
   assert.equal(wire.requests[1].instructions, "Synthetic system");
   assert.deepEqual(wire.requests[1].input, replay);
   assert.deepEqual(wire.requests[1].tools, []);
@@ -33,7 +33,7 @@ test("native text part boundaries survive decoding; item completion arrival does
   const events = chatEvents([item, textItem("other", "msg_other")], true);
   [events[1], events[2]] = [events[2], events[1]];
   const httpFixture = await mockChatHttp(t, () => sse(...events));
-  const result = await (await openChat(undefined, httpFixture.credentials)).chat(chatRequest());
+  const result = await (await openChat(t, undefined, httpFixture.credentials)).chat(chatRequest());
   assert(result.status === "completed");
   assert.deepEqual(structuredClone(result.output), [item, textItem("other", "msg_other")]);
 });
@@ -42,7 +42,7 @@ test("SSE supports UTF-8 byte splits, CRLF, comments, multiline data and final E
   const text = eventStream(chatEvents([textItem("你好 🦊")]), "\r\n\r\n").replace('data: {"type":', ': heartbeat\r\nevent: message\r\ndata: {\r\ndata: "type":').trimEnd();
   const bytes = new TextEncoder().encode(text);
   const httpFixture = await mockChatHttp(t, () => new Response(new ReadableStream({ start(controller) { for (const byte of bytes) controller.enqueue(Uint8Array.of(byte)); controller.close(); } })));
-  assert.equal((await (await openChat(undefined, httpFixture.credentials)).chat(chatRequest())).status, "completed");
+  assert.equal((await (await openChat(t, undefined, httpFixture.credentials)).chat(chatRequest())).status, "completed");
 });
 
 const noIdCall = { type: "function_call", call_id: "call_one", name: "sum", arguments: '{"a":2,"b":3}', status: "completed" };
@@ -50,7 +50,7 @@ const addedCall = (item: object) => ({ type: "response.output_item.added", outpu
 test("streamed function calls are associated by index without fabricating an optional id", async t => {
   let events: unknown[] = [];
   const httpFixture = await mockChatHttp(t, () => sse(...events));
-  const client = await openChat(undefined, httpFixture.credentials);
+  const client = await openChat(t, undefined, httpFixture.credentials);
   for (const [added, completed, terminal, expected] of [
     [noIdCall, noIdCall, [noIdCall], noIdCall],
     [noIdCall, noIdCall, [], noIdCall],
@@ -92,7 +92,7 @@ const invalidCases: Record<string, { events: unknown[]; request?: ChatRequest }>
 };
 for (const [label, scenario] of Object.entries(invalidCases)) test(`native chat rejects ${label}`, async t => {
   const state = await mockChatHttp(t, () => sse(...scenario.events));
-  const result = await (await openChat(undefined, state.credentials)).chat(scenario.request ?? chatRequest());
+  const result = await (await openChat(t, undefined, state.credentials)).chat(scenario.request ?? chatRequest());
   assert.ok(result.status === "failed", JSON.stringify(result)); assert.equal(result.error.code, "INVALID_OUTPUT"); assert.equal(state.calls, 1);
 });
 
@@ -104,7 +104,7 @@ test("a native call ID or item ID may not be reused across request history", asy
     { type: "function_call", id: "fc_old", call_id: "old", name: "sum", arguments: '{"a":1,"b":1}' },
     { type: "function_call_output", call_id: "old", output: '{"status":"completed","result":2}' },
   ], tools: [sumTool] };
-  const client = await openChat(undefined, state.credentials);
+  const client = await openChat(t, undefined, state.credentials);
   for (const duplicate of [item, toolItem('{"a":1,"b":1}', "fc_old", "new")]) {
     item = duplicate;
     const result = await client.chat(request);
@@ -119,7 +119,7 @@ for (const [label, response, expected] of [
   ["failed", { id: "resp_one", status: "failed", output: [], error: { message: fixtureToken } }, "failed"],
 ] as const) test(`native ${label} never exposes partial tools as success`, async t => {
   const httpFixture = await mockChatHttp(t, () => sse({ type: "response.completed", response })); const audit: ChatResponseAudit[] = [];
-  const result = await (await openChat(async ({ event, payload }) => { if (event === "chat.response") audit.push(payload); }, httpFixture.credentials)).chat(chatRequest());
+  const result = await (await openChat(t, async ({ event, payload }) => { if (event === "chat.response") audit.push(payload); }, httpFixture.credentials)).chat(chatRequest());
   assert.equal(result.status, expected); assert.equal("output" in result, false); assert.equal(JSON.stringify(audit).includes(fixtureToken), false);
 });
 
@@ -127,7 +127,7 @@ test("invalid token usage does not override Chat refusal or completion", async t
   let respond!: () => Response;
   const httpFixture = await mockChatHttp(t, () => respond());
   const records: ChatResponseAudit[] = [];
-  const client = await openChat(async ({ event, payload }) => { if (event === "chat.response") records.push(payload); }, httpFixture.credentials);
+  const client = await openChat(t, async ({ event, payload }) => { if (event === "chat.response") records.push(payload); }, httpFixture.credentials);
   for (const [status, output, usage] of [
     ["refused", [{ ...textItem(), content: [{ type: "refusal", refusal: "synthetic refusal" }] }], { input_tokens: -1, output_tokens: 2 }],
     ["completed", [textItem()], { input_tokens: 1, output_tokens: 2, input_tokens_details: { cached_tokens: 3 } }],
@@ -145,11 +145,11 @@ test("invalid token usage does not override Chat refusal or completion", async t
 test("stream truncation is incomplete and transport corruption/overflow terminate without retries", async t => {
   let respond = () => sse({ type: "response.created", response: { id: "resp_one" } });
   const state = await mockChatHttp(t, () => respond());
-  assert.equal((await (await openChat(undefined, state.credentials)).chat(chatRequest())).status, "incomplete");
+  assert.equal((await (await openChat(t, undefined, state.credentials)).chat(chatRequest())).status, "incomplete");
   respond = () => sse(...chatEvents([toolItem()]).slice(0, -1));
-  assert.equal((await (await openChat(undefined, state.credentials)).chat({ ...chatRequest(), tools: [sumTool] })).status, "incomplete");
+  assert.equal((await (await openChat(t, undefined, state.credentials)).chat({ ...chatRequest(), tools: [sumTool] })).status, "incomplete");
   for (const body of ["data: {bad json}\n\n", ":" + "x".repeat(10_000_000), new Uint8Array([0xff])]) {
-    respond = () => new Response(body, { headers: { "Content-Type": "text/event-stream" } }); const result = await (await openChat(undefined, state.credentials)).chat(chatRequest());
+    respond = () => new Response(body, { headers: { "Content-Type": "text/event-stream" } }); const result = await (await openChat(t, undefined, state.credentials)).chat(chatRequest());
     assert.ok(result.status === "failed" && result.error.code === "TRANSPORT");
   }
   assert.equal(state.calls, 5);
@@ -158,7 +158,7 @@ test("stream truncation is incomplete and transport corruption/overflow terminat
 test("credential echoes fail instead of corrupting opaque replay; HTTP diagnostics are bounded and redacted", async t => {
   let respond = () => sse(...chatEvents([textItem(fixtureToken)]));
   const state = await mockChatHttp(t, () => respond()), audit: ChatResponseAudit[] = [];
-  const client = await openChat(async ({ event, payload }) => { if (event === "chat.response") audit.push(payload); }, state.credentials);
+  const client = await openChat(t, async ({ event, payload }) => { if (event === "chat.response") audit.push(payload); }, state.credentials);
   assert.equal((await client.chat(chatRequest())).status, "failed");
   respond = () => new Response(fixtureToken + "x".repeat(30_000), { status: 429 });
   const result = await client.chat(chatRequest()); assert.ok(result.status === "failed" && result.error.code === "RATE_LIMIT");
@@ -167,7 +167,7 @@ test("credential echoes fail instead of corrupting opaque replay; HTTP diagnosti
 
 test("HTTP error clipping never adds provider diagnostics to chat audit", async t => {
   const httpFixture = await mockChatHttp(t, () => new Response("x".repeat(16_383) + "🦊tail", { status: 429 }));
-  const records: ChatResponseAudit[] = [], client = await openChat(async ({ event, payload }) => { if (event === "chat.response") records.push(payload); }, httpFixture.credentials);
+  const records: ChatResponseAudit[] = [], client = await openChat(t, async ({ event, payload }) => { if (event === "chat.response") records.push(payload); }, httpFixture.credentials);
   const result = await client.chat(chatRequest());
   assert(result.status === "failed" && result.error.code === "RATE_LIMIT" && result.error.message.isWellFormed());
   assert.equal("diagnostics" in records[0], false);
@@ -181,7 +181,7 @@ test("native error codes, rather than free text, classify rate limits and authen
     for (const terminal of [false, true]) {
       event = terminal ? { type: "response.failed", response: { id: "resp_one", status: "failed", output: [], error: { code, message: "rate limit authentication" } } }
         : { type: "error", code, message: "rate limit authentication" };
-      const result = await (await openChat(undefined, state.credentials)).chat(chatRequest()); assert.ok(result.status === "failed"); assert.equal(result.error.code, expected);
+      const result = await (await openChat(t, undefined, state.credentials)).chat(chatRequest()); assert.ok(result.status === "failed"); assert.equal(result.error.code, expected);
     }
   }
   assert.equal(state.calls, 6);
@@ -194,7 +194,7 @@ test("bare CR framing and a long split comment are consumed without rebuilding a
     for (let offset = 0; offset < bytes.length; offset += 7) controller.enqueue(bytes.subarray(offset, offset + 7));
     controller.close();
   } })));
-  assert.equal((await (await openChat(undefined, httpFixture.credentials)).chat(chatRequest())).status, "completed");
+  assert.equal((await (await openChat(t, undefined, httpFixture.credentials)).chat(chatRequest())).status, "completed");
 });
 
 test("native chat forwards optional-root, open and negation schemas without enabling strict", async t => {
@@ -203,7 +203,7 @@ test("native chat forwards optional-root, open and negation schemas without enab
     submitted.push(...body.tools);
     return sse(...chatEvents([textItem("Synthetic response")]));
   });
-  const client = await openChat(undefined, state.credentials);
+  const client = await openChat(t, undefined, state.credentials);
   const schemas = [
     { type: "object", properties: { a: { type: "number" } }, required: [], additionalProperties: false },
     { type: "object", properties: {}, required: [], additionalProperties: true },
@@ -224,7 +224,7 @@ test("omitted, true and false strict hints all select the same compatible or pro
     submitted.push(...body.tools);
     return sse(...chatEvents());
   });
-  const client = await openChat(undefined, state.credentials);
+  const client = await openChat(t, undefined, state.credentials);
   const { strict: _fixtureStrict, ...tool } = sumTool;
   void _fixtureStrict;
   // An unsupported string constraint is dropped; the authored schema remains unchanged.

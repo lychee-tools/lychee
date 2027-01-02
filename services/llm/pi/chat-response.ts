@@ -1,5 +1,6 @@
 /** Bounded native chat SSE decoding; complete items are ordered by output_index, never by arrival time. */
 import { isDeepStrictEqual } from "node:util";
+import { modelAbortCode } from "../request-abort.ts";
 import { isResponseItemId } from "../chat/input.ts";
 import { LlmCallError, publicError } from "../errors.ts";
 import { responseByteLimits } from "../limits.ts";
@@ -155,6 +156,6 @@ export async function decodeResponse<Item>(response: Response, signal: AbortSign
   } catch (cause) {
     cancel();
     return { ...usage, status: "failed",
-      error: publicError(signal.aborted ? "TIMEOUT" : cause instanceof LlmCallError ? cause.code : "TRANSPORT", "chat") };
+      error: publicError(signal.aborted ? modelAbortCode(signal) : cause instanceof LlmCallError ? cause.code : "TRANSPORT", "chat") };
   } finally { signal.removeEventListener("abort", cancel); reader?.releaseLock(); observe(usage); }
 }

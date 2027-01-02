@@ -1,3 +1,6 @@
+import { createClient } from "@lychee-tools/contract";
+import type { LlmAuditEntry } from "../index.ts";
+import { testAuditScope } from "./fixtures/audit-scope.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createLlmService, LlmAuditError } from "../index.ts";
@@ -25,13 +28,14 @@ test("a request audit rejected by the sink's byte limit fails closed before prov
   const events: string[] = [];
   let captured: LlmRequestRecord | undefined;
   const input = request("x".repeat(2_048));
-  const client = await createLlmService({ credentials: wire.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }).createClient(async ({ event, payload }) => {
+  const scope = testAuditScope<LlmAuditEntry>(async ({ event, payload }) => {
     events.push(event);
     if (event === "llm.request" && Buffer.byteLength(JSON.stringify(payload)) > limit) {
       captured = payload;
       throw rejected;
     }
   });
+  await using client = await createClient({ service: createLlmService({ credentials: wire.credentials, model: { id: "gpt-6-luna", thinking: "medium" }, timeoutMs: 300_000 }), scope, source: "llm" });
 
   await assert.rejects(client.generate(input), error => {
     assert.ok(error instanceof LlmAuditError);
@@ -45,7 +49,9 @@ test("a request audit rejected by the sink's byte limit fails closed before prov
   assert.deepEqual(events, ["llm.request"]);
   assert.equal(credentials.mock.callCount(), 0);
   assert.equal(fetch.mock.callCount(), 0);
-  await assert.rejects(client[Symbol.asyncDispose](), AggregateError);
+  assert.deepEqual(scope.auditFailure, { source: "llm", cause: rejected });
+  await client[Symbol.asyncDispose]();
+  await assert.rejects(scope[Symbol.asyncDispose](), /Audit scope acknowledgement failed/);
 });
 
 test("all response variants expose only the result, with observability confined to the audit metadata", async () => {
