@@ -14,7 +14,7 @@ Read current UTC time and calendar fields in an IANA time zone using Node.js 24 
 Install the package with its only peer, `@lychee-tools/contract`:
 
 ```sh
-npm install @lychee-tools/service-clock "@lychee-tools/contract@^0.3.0"
+npm install @lychee-tools/service-clock @lychee-tools/contract
 ```
 
 ## Usage

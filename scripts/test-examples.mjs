@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const npm = "npm";
+const contract = "@lychee-tools/contract";
 const scenarios = ["basic", "realistic", "file-system-pdf"];
 
 function run(command, args, { cwd = root, capture = false } = {}) {
@@ -13,6 +14,10 @@ function run(command, args, { cwd = root, capture = false } = {}) {
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${[command, ...args].join(" ")} failed (${result.signal ?? `exit ${result.status}`})${result.stdout ? `:\n${result.stdout}` : ""}`);
   return result.stdout;
+}
+
+function installTarballs(cwd, ...tarballs) {
+  run(npm, ["install", "--include=dev", "--ignore-scripts", "--strict-peer-deps", "--legacy-peer-deps=false", "--no-audit", "--no-fund", ...tarballs], { cwd });
 }
 
 const readJson = async (path) => JSON.parse(await readFile(path, "utf8"));
@@ -31,18 +36,30 @@ published.sort((a, b) => a.name.localeCompare(b.name));
 const scratch = await mkdtemp(join(tmpdir(), "lychee-examples-"));
 try {
   run(npm, ["run", "build"]);
-  const tarballs = published.map(({ directory }) => {
+  const tarballs = new Map(published.map(({ name, directory }) => {
     const packed = run(npm, ["pack", "--pack-destination", scratch, "--json"], {
       cwd: directory,
       capture: true,
     });
     const [{ filename }] = Object.values(JSON.parse(packed));
     console.log(`Packed ${filename}`);
-    return join(scratch, filename);
-  });
+    return [name, join(scratch, filename)];
+  }));
 
   // Copy the sources, not the workspace's dependencies or build outputs.
-  const source = join(root, "examples"), consumer = join(scratch, "consumer");
+  const source = join(root, "examples");
+  const standalone = join(scratch, "standalone");
+  const contractTarball = tarballs.get(contract);
+  if (!contractTarball) throw new Error(`Missing tarball for ${contract}`);
+  await mkdir(join(standalone, "basic"), { recursive: true });
+  await cp(join(source, "package.json"), join(standalone, "package.json"));
+  for (const entry of ["basic/direct.ts", "basic/counter.ts"]) {
+    await cp(join(source, entry), join(standalone, entry));
+  }
+  installTarballs(standalone, contractTarball);
+  run(process.execPath, ["basic/direct.ts"], { cwd: standalone });
+
+  const consumer = join(scratch, "consumer");
   const { dependencies: { "pdf-lib": pdfLib } } = await manifest(join(root, "services", "pdf"));
   await mkdir(consumer);
   await writeFile(join(consumer, "package.json"), JSON.stringify({
@@ -64,12 +81,13 @@ try {
   await cp(join(root, "scripts", "validate-example-records.mjs"), join(consumer, "validate-example-records.mjs"));
 
   const options = { cwd: consumer };
-  run(npm, ["install", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund", ...tarballs], options);
+  installTarballs(consumer, ...tarballs.values());
+  run(npm, ["ls", "--all", contract], options);
   const installedConsumer = await manifest(consumer);
   if (installedConsumer.dependencies?.typebox || installedConsumer.devDependencies?.typebox) throw new Error("Consumer must not depend directly on TypeBox");
   for (const { name } of published) {
     const { peerDependencies = {} } = await manifest(join(consumer, "node_modules", name));
-    const expected = name === "@lychee-tools/contract" ? [] : ["@lychee-tools/contract"];
+    const expected = name === contract ? [] : [contract];
     if (JSON.stringify(Object.keys(peerDependencies)) !== JSON.stringify(expected)) throw new Error(`${name}: unexpected packed peers: ${JSON.stringify(peerDependencies)}`);
   }
   run(npm, ["rebuild", "fs-ext"], options);
